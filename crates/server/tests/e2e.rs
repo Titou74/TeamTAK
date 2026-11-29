@@ -1031,6 +1031,48 @@ async fn reconciliation_repairs_drift_and_reports_it() {
     assert_eq!(newest, after_repair, "no new correction: {}", again["events"][0]);
 }
 
+/// TAK Server's enrollment profile names the group of every active team, with or without a
+/// TAK access: approving a team, creating one without approval and deleting an active one
+/// change it in TAK Server when the call returns. Left to the next periodic pass, the change
+/// would be reported as drift.
+#[tokio::test]
+#[ignore = "needs the running stack"]
+async fn the_enrollment_profile_follows_the_active_teams_at_once() {
+    let admin = Session::admin().await;
+    admin.post("/admin/reconciliation/run", json!({})).await.ok();
+
+    // Approved by an administrator.
+    let approved = approved_team(&admin, "shared", 5).await;
+    assert_nothing_left_for_the_enrollment_profile(&admin, "after an approval").await;
+
+    // Active at once, without approval.
+    let free = SettingsChanged::apply(&admin, json!({ "team_approval": false })).await;
+    let leader = Session::new_account("leader").await;
+    let team = leader.post("/teams", json!({ "name": unique("Free "), "mode": "shared" })).await.ok();
+    drop(free);
+    assert_eq!(team["status"], "active");
+    assert_nothing_left_for_the_enrollment_profile(&admin, "after a team created without approval").await;
+
+    // Deleted while active, without ever having had a TAK access.
+    approved.leader.delete(&format!("/teams/{}", approved.id)).await.ok();
+    leader.delete(&format!("/teams/{}", team["id"].as_str().unwrap())).await.ok();
+    assert_nothing_left_for_the_enrollment_profile(&admin, "after deleting active teams").await;
+}
+
+/// Runs a check and asserts it found nothing to correct in the enrollment profile: what the
+/// call before it changed was already in TAK Server.
+async fn assert_nothing_left_for_the_enrollment_profile(admin: &Session, when: &str) {
+    let before = admin.get("/admin/reconciliation").await.ok()["events"][0]["id"].as_i64().unwrap_or(0);
+    let report = admin.post("/admin/reconciliation/run", json!({})).await.ok();
+    let corrected: Vec<&Value> = report["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["id"].as_i64().unwrap() > before && e["subject"] == "teamtak-enrollment")
+        .collect();
+    assert!(corrected.is_empty(), "{when}, the check still had to correct the enrollment profile: {corrected:?}");
+}
+
 #[tokio::test]
 #[ignore = "needs the running stack"]
 async fn suspending_a_team_cuts_its_sessions_and_reactivating_restores_them() {

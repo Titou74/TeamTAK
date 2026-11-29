@@ -174,6 +174,8 @@ pub async fn request_team(
     if !approval {
         tracing::info!(team = %team.slug, by = %account.email, "team created without approval");
         audit::record(&state.db, audit::Actor::Account(&account), AuditAction::TeamCreated, Target::team(&team), details).await;
+        // Active at once: its group joins TAK Server's enrollment profile, as at an approval.
+        apply_change(&state).await;
         // Nothing waits for the administrators: they are not e-mailed.
         return Ok((StatusCode::CREATED, Json(team)));
     }
@@ -309,10 +311,13 @@ pub async fn delete_team(
     tracing::info!(team = %ctx.team.slug, removed, by = %account.email, "team deleted");
     let details = Details::new().number(Detail::RemovedAccesses, removed as i64);
     audit::record(&state.db, audit::Actor::Account(&account), AuditAction::TeamDeleted, Target::team(&ctx.team), details).await;
-    let synced = if removed > 0 {
+    // An active team is in TAK Server even without any access: its group is in the enrollment
+    // profile, and its maps have a profile of their own.
+    let synced = if removed > 0 || ctx.team.status() == TeamStatus::Active {
         apply_change(&state).await
     } else {
-        // Nothing to change in the directory, but the dates the scheduler waits for may be gone.
+        // Nothing to change in the directory or TAK Server, but the dates the scheduler waits
+        // for may be gone.
         state.reconciler.schedule_changed();
         true
     };
