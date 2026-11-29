@@ -70,6 +70,15 @@ impl SourceChain for reqwest::Error {
     }
 }
 
+/// Longest time a connection to TAK Server waits in the pool for its next request.
+///
+/// TAK Server closes a connection after 60 seconds without a request (it answers
+/// `Keep-Alive: timeout=60`), and the periodic reconciliation also comes every 60 seconds by
+/// default. With reqwest's own 90 seconds, a pass could send its first call on a connection
+/// at the very moment TAK Server closed it, and fail with "connection closed before message
+/// completed". Dropped well before, a connection is never reused near that moment.
+const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Characters that may appear in a path segment sent to TAK Server. Platform usernames and
 /// subscription identifiers (`tls:12`) only use these; anything else is percent-encoded.
 fn encode_segment(segment: &str) -> String {
@@ -123,6 +132,7 @@ impl HttpTakServer {
                 .tls_backend_preconfigured(tls)
                 .connect_timeout(Duration::from_secs(5))
                 .timeout(Duration::from_secs(timeout))
+                .pool_idle_timeout(POOL_IDLE_TIMEOUT)
                 .build()
                 .map_err(crypto)
         };

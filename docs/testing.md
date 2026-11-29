@@ -55,7 +55,8 @@ leaders pick a team's maps; that a leader's own source reaches the team's device
 team can see or pick it; that a device of the team, asking for its profiles as ATAK does when it
 connects, gets the team's map and a device of another team does not; that a phone enrolling with
 a username and password gets the preference that turns those profiles on, and every zip carries
-it; that a map replaced in the catalogue reaches the device and one taken off no longer does; and
+it; that approving a team, creating one without approval and deleting an active one update that
+enrollment profile in TAK Server at once, so that no later check has anything left to correct; that a map replaced in the catalogue reaches the device and one taken off no longer does; and
 that an event's map reaches the devices of its teams from its start to its end, and no other team,
 without the journal counting it as drift. These tests fetch tiles from IGN's Géoplateforme and
 OpenTopoMap: they need the Internet.

@@ -116,6 +116,12 @@ pub async fn decide_team(
         (AuditAction::TeamRejected, Details::new())
     };
     audit::record(&state.db, Actor::Account(&admin), action, Target::team(&team), details).await;
+    // An approved team has no TAK access yet, but TAK Server's enrollment profile names the
+    // group of every active team: applied now, it is not left to the next periodic pass,
+    // which would report it as drift.
+    if body.approve {
+        apply_change(&state).await;
+    }
 
     if let Some((email, language)) = requester(&state, &team).await? {
         let url = format!("{}/teams/{}", state.config.public_url, team.id);
