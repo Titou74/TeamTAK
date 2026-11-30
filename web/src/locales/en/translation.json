@@ -461,7 +461,7 @@
         "title": "New group in “{{event}}”",
         "description": "The teams you place in it see each other and do not see the other groups. Observers see it like the others.",
         "nameHelp": "Shown here and in the e-mails. You can change it later.",
-        "channelHelp": "Proposed from the name; you can change the part in the field. The channel is definitive: it never changes afterwards, even if the group is renamed, and its name is never given twice. A group can only be deleted before the event starts.",
+        "channelHelp": "Proposed from the name; you can change the part in the field. The channel is definitive: it never changes afterwards, even if the group is renamed, and its name is never given twice.",
         "channelInvalid": "Lowercase letters, digits and single dashes, 12 characters at most.",
         "submit": "Add the group",
         "done": "Group “{{group}}” added."
@@ -477,7 +477,14 @@
       "delete": {
         "action": "Delete {{group}}",
         "title": "Delete the group “{{group}}”?",
-        "text": "The teams and the accesses placed in it go back to the first group. Once the event has started, a group can no longer be deleted.",
+        "teams_one": "{{teams}} goes to the first group, “{{first}}”.",
+        "teams_other": "{{teams}} go to the first group, “{{first}}”.",
+        "accesses_one": "{{accesses}} goes back with its team. The leaders of its team are told by e-mail.",
+        "accesses_other": "{{accesses}} go back with their team. The leaders of their teams are told by e-mail.",
+        "empty": "Nobody is placed in it.",
+        "channel": "Its channel",
+        "channelFreed": " never existed on the TAK server: its name is free again.",
+        "channelKept": " leaves the devices at once, without disconnecting anyone, and its name will never be given again. What was shared on it (Data Sync missions, files) stays on the TAK server, where no device of the event sees it any more.",
         "confirm": "Delete the group",
         "done": "Group deleted."
       }
@@ -1741,7 +1748,6 @@
     "invalid_group_name": "A group's name has between 1 and 40 characters.",
     "group_name_taken": "Another group of this event already has this name.",
     "too_many_event_groups": "This event already has the maximum number of groups.",
-    "event_started": "The event has started: its groups can no longer be deleted.",
     "first_event_group": "The first group of an event cannot be deleted.",
     "shared_access_follows_team": "A shared access is the whole team: it cannot be placed apart from it. Place the team instead.",
     "observers_send_nothing": "Your team observes this event: it sends nothing to it from TeamTAK, where its name would show to every group it watches.",

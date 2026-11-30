@@ -298,8 +298,9 @@ do not see each other.
   during the event, each with a display name that can change and a channel
   (`<event's channel>-<slug of the group's name>`, 48 characters at most) that cannot. They place
   each team in a group, at the invitation or later; a team nobody placed is in the first one. The
-  teams of a group see each other and nothing of the other groups. A group is deleted only before
-  the event starts, never the first.
+  teams of a group see each other and nothing of the other groups. A group can be deleted at any
+  time while the event is open, never the first: its teams go to the first group, its accesses
+  back with their team; from the start its channel is never given again.
 - **Observers.** The organisers can place a team, or a single individual or external access of a
   participating team, among the observers: while the event runs it sees every group of the event,
   and none of them sees it. A shared access always follows its team. To be seen by a group, the
@@ -575,6 +576,16 @@ seen. Built on TAK Server's group directions:
     teams deleted before it are unknown to the database and are not covered;
   - a group can be deleted only before the event starts, while nothing exists in TAK Server for it;
     from the start it stays until the end of the event.
+
+    **Changed by the user on 2026-11-30, after version 1.5.0:** a group other than the first can
+    be deleted at any time while the event is open, during it too. The teams placed in it go to
+    the first group and its accesses back with their team, on their open connections; the leaders
+    of the team of each such access get the e-mail of an access put back with its team. Before
+    the start its channel is given back to the registry, as before. From the start it stays in
+    the registry for good (`events::group_channel_released`): the reconciliation takes it out of
+    the directory and the device profiles like a group of an event that ended, and what hangs on
+    it in TAK Server (missions, files) stays there, seen by no device of the event. The
+    confirmation names who moves and says what becomes of the channel.
 - **Placements.** The organisers place each participating team, the host included, in a group or
   among the observers; a team not placed is in the first group. The group can be chosen when the
   team is invited or put in the event. They can also place a single access (individual or external)

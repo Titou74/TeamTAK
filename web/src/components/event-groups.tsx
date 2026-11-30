@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, type EventGroupsApi, type Synced } from "@/lib/api";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
+import { formatList } from "@/lib/format";
 import { isChannelPart, MAX_GROUP_PART_LEN, slugify, typedChannelPart } from "@/lib/names";
 import type { EventGroup, EventStream, EventTeamStatus, PlacedAccess, Placement, TeamChannel, TeamEvent } from "@/lib/types";
 
@@ -720,6 +721,11 @@ export function EventBoard({
   }
 
   const apart: ApartAccess[] = teams.flatMap((team) => team.accesses.filter((access) => access.placement !== null).map((access) => ({ access, team })));
+  // Who deleting a group moves: its teams to the first group, its accesses back with their team.
+  const leaving = (group: EventGroup) => ({
+    teams: teams.filter((team) => columnOf(team.placement, groups) === group.id).map((team) => team.name),
+    accesses: apart.filter((item) => columnOf(item.access.placement, groups) === group.id).map((item) => item.access.name || item.access.username),
+  });
   const lines = (column: string): ReactNode[] => [
     ...teams
       .filter((team) => columnOf(team.placement, groups) === column)
@@ -817,12 +823,29 @@ export function EventBoard({
         open={deleting !== null}
         onOpenChange={(next) => !next && setDeleting(null)}
         title={t("events.groups.delete.title", { group: deleting?.name ?? "" })}
-        description={<p>{t("events.groups.delete.text")}</p>}
+        description={deleting && <DeleteGroupText group={deleting} first={groups[0]} leaving={leaving(deleting)} running={event.phase === "running"} />}
         confirmLabel={t("events.groups.delete.confirm")}
         destructive
         onConfirm={() => (deleting && groupsApi ? change(() => groupsApi.deleteGroup(deleting.id), t("events.groups.delete.done")) : Promise.resolve())}
       />
     </div>
+  );
+}
+
+/** What deleting a group does: who moves where, and what becomes of its channel. */
+function DeleteGroupText({ group, first, leaving, running }: { group: EventGroup; first?: EventGroup; leaving: { teams: string[]; accesses: string[] }; running: boolean }) {
+  const { t } = useTranslation();
+  const channel = <span className="font-mono wrap-anywhere text-foreground">{group.channel}</span>;
+  return (
+    <>
+      {leaving.teams.length > 0 && <p>{t("events.groups.delete.teams", { count: leaving.teams.length, teams: formatList(leaving.teams), first: first?.name ?? "" })}</p>}
+      {leaving.accesses.length > 0 && <p>{t("events.groups.delete.accesses", { count: leaving.accesses.length, accesses: formatList(leaving.accesses) })}</p>}
+      {leaving.teams.length + leaving.accesses.length === 0 && <p>{t("events.groups.delete.empty")}</p>}
+      <p>
+        {t("events.groups.delete.channel")} {channel}
+        {running ? t("events.groups.delete.channelKept") : t("events.groups.delete.channelFreed")}
+      </p>
+    </>
   );
 }
 

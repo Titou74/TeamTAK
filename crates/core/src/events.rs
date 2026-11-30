@@ -104,9 +104,6 @@ pub enum EventError {
     NotInvited,
     /// The team does not take part in the event.
     NotParticipating,
-    /// The event has started: its channels exist in TAK Server, and missions, points and
-    /// files may hang on them. No group can be deleted any more.
-    Started,
     /// The first group is the event's own: a team nobody placed is in it.
     FirstGroup,
 }
@@ -125,15 +122,21 @@ pub fn same_group_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
-/// Whether a group can be deleted. Only before the event starts, while nothing exists in TAK
-/// Server for it; from the start it stays until the end. Never the first group.
+/// Whether a group can be deleted: at any time while the event is open, before or during
+/// it, never the first. Once the event has started its channel stays taken for good, since
+/// missions, points and files may hang on it (see [`group_channel_released`]).
 pub fn group_deletion(event: EventPhase, is_first: bool) -> Result<(), EventError> {
     match event {
         EventPhase::Ended | EventPhase::Cancelled => Err(EventError::Closed),
         _ if is_first => Err(EventError::FirstGroup),
-        EventPhase::Running => Err(EventError::Started),
-        EventPhase::Scheduled => Ok(()),
+        EventPhase::Scheduled | EventPhase::Running => Ok(()),
     }
+}
+
+/// Whether deleting a group gives its channel back. Only before the event starts: nothing
+/// ever existed in TAK Server under it. From the start, the name is never given again.
+pub fn group_channel_released(event: EventPhase) -> bool {
+    event == EventPhase::Scheduled
 }
 
 /// Checks the dates of a new event and returns them as they will be stored. A missing start,
@@ -581,16 +584,19 @@ mod tests {
     }
 
     #[test]
-    fn a_group_can_be_deleted_only_before_the_start_and_never_the_first() {
-        assert_eq!(group_deletion(EventPhase::Scheduled, false), Ok(()));
-        assert_eq!(group_deletion(EventPhase::Scheduled, true), Err(EventError::FirstGroup));
-        assert_eq!(group_deletion(EventPhase::Running, false), Err(EventError::Started));
-        assert_eq!(group_deletion(EventPhase::Running, true), Err(EventError::FirstGroup));
+    fn a_group_can_be_deleted_while_the_event_is_open_and_never_the_first() {
+        for open in [EventPhase::Scheduled, EventPhase::Running] {
+            assert_eq!(group_deletion(open, false), Ok(()));
+            assert_eq!(group_deletion(open, true), Err(EventError::FirstGroup));
+        }
         for over in [EventPhase::Ended, EventPhase::Cancelled] {
             for first in [true, false] {
                 assert_eq!(group_deletion(over, first), Err(EventError::Closed));
             }
         }
+        // Its channel is free again only if it never existed in TAK Server.
+        assert!(group_channel_released(EventPhase::Scheduled));
+        assert!(!group_channel_released(EventPhase::Running));
     }
 
     #[test]

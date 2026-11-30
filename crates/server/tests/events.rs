@@ -899,8 +899,7 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     open_connections(&everyone);
 
     // A group added while the event runs: the observer watches it at once, and a team moved
-    // into it leaves its former group, all on the same connections. No group is deleted
-    // once the event has started.
+    // into it leaves its former group, all on the same connections.
     let (staff_id, staff) = add_group(&alpha.leader, &on("/groups"), "Staff", Some("hq")).await;
     assert_eq!(staff, format!("{blue}-hq"), "the name part its organiser chose");
     let mut watched = observer_groups.clone();
@@ -918,8 +917,26 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     let crossed = crossings(&[("alpha", &a1)], &[("charlie", &c1)], SILENCE).await;
     assert!(crossed.is_empty(), "charlie plays in another group now: {crossed:?}");
     open_connections(&everyone);
-    alpha.leader.delete(&on(&format!("/groups/{staff_id}"))).await.expect_error(409, "event_started");
-    alpha.leader.delete(&on(&format!("/groups/{red_id}"))).await.expect_error(409, "event_started");
+
+    // Deleted while the event runs: the team placed in it is back in the first group, and the
+    // observer no longer watches it, still on the same connections. Its channel leaves the
+    // directory and is never given again. The first group cannot be deleted.
+    let first_id = event_seen_by(&alpha.leader, &alpha.id, &event.id).await["groups"][0]["id"].as_str().unwrap().to_string();
+    alpha.leader.delete(&on(&format!("/groups/{first_id}"))).await.expect_error(409, "first_event_group");
+    assert_eq!(alpha.leader.delete(&on(&format!("/groups/{staff_id}"))).await.ok()["synced"], true);
+    assert_eq!(ldap_group_members(&blue), in_blue, "charlie is back in the first group");
+    for group in [staff.clone(), format!("{staff}_READ")] {
+        assert!(ldap_search("ou=Group", &format!("(cn={group})"), &["cn"]).trim().is_empty(), "{group} is left in the directory");
+    }
+    assert_eq!(ldap_member_of(&supervisor_username), observer_groups, "the observer no longer watches it");
+    assert!(a1.sees(&c1, SEES).await && c1.sees(&a1, SEES).await, "charlie plays with alpha again");
+    assert!(supervisor.sees(&c1, SEES).await, "the observer still receives charlie");
+    open_connections(&everyone);
+    alpha
+        .leader
+        .post(&on("/groups"), json!({ "name": "Staff again", "channel_name": "hq" }))
+        .await
+        .expect_error(409, "channel_name_taken");
 
     // The end, with nobody doing anything: the channels go, the observer is an ordinary
     // access of its team again, and the groups that were apart stay apart from each other.
@@ -1348,9 +1365,22 @@ async fn groups_and_placements_follow_their_rules() {
         player_of(&first_id),
         "no longer an observer"
     );
-    // Deleting a group puts what was in it back where it would be without it.
+    // Deleting a group puts what was in it back where it would be without it: its teams in
+    // the first group, its accesses with their team, whose leaders are told.
+    let mails = mail_count(&bravo.leader.email).await;
+    alpha.leader.put(&access_place(&bravo_own), player_of(&staff_id)).await.ok();
+    assert!(next_mail(&bravo.leader.email, mails).await.text.contains(&format!("(channel {staff})")));
+    let mails = mail_count(&bravo.leader.email).await;
     assert_eq!(alpha.leader.delete(&on(&format!("/groups/{staff_id}"))).await.ok()["synced"], true);
-    assert_eq!(team_in(&alpha.leader.get(&on("/placements")).await.ok(), &bravo)["placement"], player_of(&first_id));
+    let returned = team_in(&alpha.leader.get(&on("/placements")).await.ok(), &bravo);
+    assert_eq!(returned["placement"], player_of(&first_id));
+    assert!(returned["accesses"].as_array().unwrap().iter().all(|a| a["placement"].is_null()), "{returned}");
+    let mail = next_mail(&bravo.leader.email, mails).await;
+    assert!(
+        mail.subject.contains(&format!("{}-leader", bravo.slug)) && mail.text.contains("It follows your team again"),
+        "{}",
+        mail.text
+    );
 
     // ---- The audit log.
     let of_host = audit_entries(&admin, &format!("team_id={}", alpha.id)).await;

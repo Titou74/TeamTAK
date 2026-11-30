@@ -471,7 +471,7 @@
         "title": "Nouveau groupe dans « {{event}} »",
         "description": "Les équipes que vous y placez se voient entre elles et ne voient pas les autres groupes. Les observateurs le voient comme les autres.",
         "nameHelp": "Affiché ici et dans les e-mails. Vous pourrez le changer plus tard.",
-        "channelHelp": "Proposé à partir du nom ; vous pouvez changer la partie dans le champ. Le canal est définitif : il ne change plus ensuite, même si le groupe est renommé, et son nom n'est jamais donné deux fois. Un groupe ne peut être supprimé qu'avant le début de l'événement.",
+        "channelHelp": "Proposé à partir du nom ; vous pouvez changer la partie dans le champ. Le canal est définitif : il ne change plus ensuite, même si le groupe est renommé, et son nom n'est jamais donné deux fois.",
         "channelInvalid": "Lettres minuscules, chiffres et tirets simples, 12 caractères au plus.",
         "submit": "Ajouter le groupe",
         "done": "Groupe « {{group}} » ajouté."
@@ -487,7 +487,16 @@
       "delete": {
         "action": "Supprimer {{group}}",
         "title": "Supprimer le groupe « {{group}} » ?",
-        "text": "Les équipes et les accès qui y sont placés reviennent dans le premier groupe. Une fois l'événement commencé, un groupe ne peut plus être supprimé.",
+        "teams_one": "{{teams}} passe dans le premier groupe, « {{first}} ».",
+        "teams_other": "{{teams}} passent dans le premier groupe, « {{first}} ».",
+        "teams_many": "{{teams}} passent dans le premier groupe, « {{first}} ».",
+        "accesses_one": "{{accesses}} revient avec son équipe. Les chefs de son équipe sont prévenus par e-mail.",
+        "accesses_other": "{{accesses}} reviennent avec leur équipe. Les chefs de leurs équipes sont prévenus par e-mail.",
+        "accesses_many": "{{accesses}} reviennent avec leur équipe. Les chefs de leurs équipes sont prévenus par e-mail.",
+        "empty": "Personne n'y est placé.",
+        "channel": "Son canal",
+        "channelFreed": " n'a jamais existé sur le serveur TAK : son nom redevient libre.",
+        "channelKept": " quitte aussitôt les appareils, sans déconnecter personne, et son nom ne sera plus jamais donné. Ce qui y a été partagé (missions Data Sync, fichiers) reste sur le serveur TAK, où plus aucun appareil de l'événement ne le voit.",
         "confirm": "Supprimer le groupe",
         "done": "Groupe supprimé."
       }
@@ -1795,7 +1804,6 @@
     "invalid_group_name": "Le nom d'un groupe compte entre 1 et 40 caractères.",
     "group_name_taken": "Un autre groupe de cet événement porte déjà ce nom.",
     "too_many_event_groups": "Cet événement a déjà le nombre maximal de groupes.",
-    "event_started": "L'événement a commencé : ses groupes ne peuvent plus être supprimés.",
     "first_event_group": "Le premier groupe d'un événement ne peut pas être supprimé.",
     "shared_access_follows_team": "Un accès partagé, c'est toute l'équipe : il ne peut pas être placé à part. Placez plutôt l'équipe.",
     "observers_send_nothing": "Votre équipe observe cet événement : elle n'y envoie rien depuis TeamTAK, où son nom apparaîtrait à tous les groupes qu'elle observe.",
