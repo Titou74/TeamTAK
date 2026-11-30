@@ -366,7 +366,6 @@
       "help": "Chaque équipe cochée participe immédiatement, sans avoir à accepter : ses chefs d'équipe reçoivent un e-mail. Vous pourrez ajouter ou retirer des équipes ensuite."
     },
     "removeTeam": {
-      "action": "Retirer {{team}} de l'événement",
       "title": "Retirer {{team}} de l'événement ?",
       "text": "Si l'équipe participe, ses membres cessent immédiatement de voir les autres équipes et d'être vus par elles. Ses chefs d'équipe sont prévenus par e-mail. Vous pourrez l'inviter de nouveau.",
       "textAdmin": "Ses membres cessent immédiatement de voir les autres équipes et d'être vus par elles. Ses chefs d'équipe sont prévenus par e-mail. Vous pourrez l'ajouter de nouveau.",
@@ -404,9 +403,6 @@
       "confirm": "Quitter l'événement",
       "done": "Votre équipe a quitté l'événement."
     },
-    "maps": {
-      "action": "Cartes"
-    },
     "channelField": {
       "label": "Canal dans ATAK et iTAK"
     },
@@ -436,23 +432,11 @@
       }
     },
     "groups": {
-      "title": "Groupes et observateurs",
       "count_one": "{{count}} groupe",
       "count_many": "{{count}} groupes",
       "count_other": "{{count}} groupes",
-      "intro": "Les équipes d'un même groupe se voient et ne voient pas les autres groupes. Les groupes et les placements peuvent changer avant et pendant l'événement.",
-      "readOnly": "L'équipe organisatrice gère cet événement : ses chefs d'équipe fixent les groupes et les placements. Vous pouvez les consulter ici.",
       "first": "premier groupe",
       "name": "Nom du groupe",
-      "teams": "Équipes et leurs accès",
-      "placeHelp": "Une équipe qui n'est pas placée est dans le premier groupe. Un accès suit son équipe sauf si vous le placez à part ; un accès partagé suit toujours son équipe.",
-      "accesses_one": "{{count}} accès",
-      "accesses_many": "{{count}} accès",
-      "accesses_other": "{{count}} accès",
-      "apart_one": "· {{count}} placé à part",
-      "apart_many": "· {{count}} placés à part",
-      "apart_other": "· {{count}} placés à part",
-      "placeTeam": "Place de {{team}}",
       "placeAccess": "Place de {{access}}",
       "kind": {
         "individual": "membre",
@@ -506,6 +490,86 @@
         "text": "Les équipes et les accès qui y sont placés reviennent dans le premier groupe. Une fois l'événement commencé, un groupe ne peut plus être supprimé.",
         "confirm": "Supprimer le groupe",
         "done": "Groupe supprimé."
+      }
+    },
+    "list": {
+      "observes": "Observe : tous les canaux de l'événement",
+      "group": "Groupe « {{group}} »",
+      "channel": "canal",
+      "teams_one": "{{count}} équipe participe",
+      "teams_many": "{{count}} équipes participent",
+      "teams_other": "{{count}} équipes participent",
+      "waiting_one": "{{count}} invitation sans réponse",
+      "waiting_many": "{{count}} invitations sans réponse",
+      "waiting_other": "{{count}} invitations sans réponse",
+      "details": "Voir l'événement"
+    },
+    "page": {
+      "backAdmin": "Administration · événements",
+      "notFound": "Cet événement n'existe pas, ou votre équipe n'est plus concernée.",
+      "when": "Quand",
+      "place": "Votre équipe dans cet événement",
+      "placeIfAccepted": "Votre équipe, si elle accepte",
+      "rights": {
+        "titleManage": "Vous organisez cet événement",
+        "titleRead": "Lecture seule",
+        "manage": "Vous pouvez changer ses dates, ses groupes, les équipes qui y participent et la place de chacune, et ses cartes.",
+        "ended": "Cet événement est terminé : plus rien ne peut y changer.",
+        "cancelled": "Cet événement a été annulé : plus rien ne peut y changer.",
+        "adminWatch": "{{host}} organise cet événement : seuls ses chefs d'équipe le modifient. En tant qu'administrateur, vous pouvez l'annuler.",
+        "invited": "{{host}} organise cet événement : ses chefs d'équipe fixent les groupes et placent les équipes. Répondez à l'invitation ci-dessus.",
+        "hostMember": "Ce sont les chefs de votre équipe qui organisent cet événement : ils fixent ses dates, ses groupes et les équipes qui y participent.",
+        "byAdminLeader": "L'administration de la plateforme organise cet événement et place les équipes. Vous pouvez en retirer votre équipe plus bas.",
+        "byAdminMember": "L'administration de la plateforme organise cet événement et place les équipes. Les chefs de votre équipe peuvent l'en retirer.",
+        "participantLeader": "{{host}} organise cet événement : ses chefs d'équipe fixent les groupes et placent les équipes. Vous pouvez en retirer votre équipe plus bas.",
+        "participantMember": "{{host}} organise cet événement : ses chefs d'équipe fixent les groupes et placent les équipes. Les chefs de votre équipe peuvent l'en retirer."
+      },
+      "board": {
+        "title": "Groupes et équipes",
+        "description": "Les équipes d'un même groupe se voient entre elles et ne voient pas les autres groupes. Les observateurs voient tous les groupes et ne sont vus par aucun.",
+        "descriptionOwn": "Le groupe de votre équipe et ceux qui y jouent avec vous. Les autres groupes de l'événement, s'il y en a, ne vous sont pas montrés.",
+        "notTakingPart": "Ne participent pas :",
+        "help": "Une équipe que personne n'a placée est dans le premier groupe. Pour déplacer une équipe ou un accès, ouvrez son menu (…) à droite. Les groupes et les places peuvent changer avant et pendant l'événement."
+      },
+      "add": {
+        "team": "Équipe",
+        "inviteHelp": "Ses chefs d'équipe reçoivent un e-mail et acceptent ou refusent. En attendant leur réponse, l'équipe apparaît comme invitée dans le groupe choisi.",
+        "assignHelp": "L'équipe participe immédiatement, sans avoir à accepter ; ses chefs d'équipe reçoivent un e-mail."
+      },
+      "maps": {
+        "title": "Cartes",
+        "choose": "Choisir les cartes",
+        "none": "Aucune carte choisie pour cet événement."
+      },
+      "stop": {
+        "title": "Arrêter l'événement",
+        "titleLeave": "Ne plus participer"
+      }
+    },
+    "board": {
+      "channel": "Canal",
+      "yours": "votre équipe",
+      "apart_one": "{{count}} accès placé à part",
+      "apart_many": "{{count}} accès placés à part",
+      "apart_other": "{{count}} accès placés à part",
+      "accessOf": "accès {{kind}} de {{team}}, placé à part",
+      "emptyGroup": "Personne dans ce groupe pour l'instant.",
+      "observersSubtitle": "Voient tous les groupes, vus par aucun",
+      "emptyObservers": "Personne n'observe. Une équipe ou un accès placé ici voit tous les groupes sans être vu.",
+      "menu": {
+        "team": "Changer la place de {{team}}",
+        "access": "Changer la place de {{access}}",
+        "move": "Déplacer vers",
+        "toGroup": "Groupe « {{group}} »",
+        "teamObserves": "Observateurs : voit tous les groupes, sans être vue",
+        "accessObserves": "Observateurs : voit tous les groupes, sans être vu",
+        "accesses": "Placer ses accès un par un…",
+        "withTeam": "Remettre avec {{team}}",
+        "remove": "Retirer de l'événement"
+      },
+      "accesses": {
+        "title": "Accès de {{team}}",
+        "description": "Un accès individuel ou externe suit son équipe, sauf si vous le placez à part : dans un autre groupe, ou parmi les observateurs. Un accès partagé suit toujours son équipe. Les chefs de l'équipe sont prévenus par e-mail."
       }
     }
   },

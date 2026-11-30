@@ -583,6 +583,9 @@ fn event_view(event: &EventRow, links: &[&TeamLink], composition: &Composition, 
             "cancel": open && (in_admin_area || (hosts && can(actor, Action::CancelEvent))),
             "answer": open && relation == Some(Relation::Invited) && can(actor, Action::AnswerEventInvitation),
             "leave": open && relation == Some(Relation::Accepted) && can(actor, Action::AnswerEventInvitation),
+            // The whole composition (`…/placements`), through the routes the viewer looks from:
+            // the host team's, or the administration area's. Also once the event is over.
+            "composition": (hosts || in_admin_area) && can(actor, Action::ViewEventComposition),
         },
     })
 }
@@ -684,6 +687,22 @@ pub async fn list_team_events(
             "create": ctx.team.require_active().is_ok() && can(ctx.actor, Action::CreateEvent),
         },
     })))
+}
+
+/// `GET /api/teams/{id}/events/{event_id}`: one event as the team sees it, the same view as in
+/// its list: the event's own page. An invitation is there only while it can be answered.
+pub async fn get_team_event(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    let EventContext { ctx, relation, event } = event_context(&state, team_id, event_id, &account).await?;
+    let now = clock_now();
+    if relation == Relation::Invited && !event.phase(now).is_open() {
+        return Err(ApiError::NotFound);
+    }
+    let mut view = views(&state, &[(event, Some(relation))], Some(team_id), &account, ctx.actor, now).await?;
+    Ok(Json(view.remove(0)))
 }
 
 /// `GET /api/teams/{id}/invitable-teams`: the names of the other active teams, for a leader
@@ -865,6 +884,7 @@ async fn insert_first_group(
 struct EventContext {
     ctx: TeamContext,
     relation: Relation,
+    event: EventRow,
 }
 
 impl EventContext {
@@ -904,7 +924,7 @@ async fn event_context(state: &SharedState, team_id: Uuid, event_id: Uuid, accou
     if relation == Relation::Invited && !can(ctx.actor, Action::ViewEventInvitations) {
         return Err(ApiError::NotFound);
     }
-    Ok(EventContext { ctx, relation })
+    Ok(EventContext { ctx, relation, event })
 }
 
 /// Reads an event again inside a transaction, locked, so the checks that follow hold until
@@ -1317,6 +1337,18 @@ pub async fn admin_list_events(State(state): State<SharedState>, AdminAccount(ac
     sort_events(&mut events, now);
     let admin = Actor { is_admin: true, team_role: None };
     Ok(Json(json!({ "events": views(&state, &events, None, &account, admin, now).await? })))
+}
+
+/// `GET /api/admin/events/{id}`: one event, as the administration area lists it.
+pub async fn admin_get_event(
+    State(state): State<SharedState>,
+    AdminAccount(account): AdminAccount,
+    Path(event_id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let event = event_row(&state, event_id).await?;
+    let admin = Actor { is_admin: true, team_role: None };
+    let mut view = views(&state, &[(event, None)], None, &account, admin, clock_now()).await?;
+    Ok(Json(view.remove(0)))
 }
 
 /// `POST /api/admin/events/{id}/cancel`: an administrator calls an event off, whoever
@@ -2611,6 +2643,25 @@ mod tests {
         let v = view(&event(-1, 2), None, ADMIN);
         assert_eq!(names(&v).len(), 4);
         assert_eq!(allowed(&v), ["cancel"]);
+    }
+
+    #[test]
+    fn the_whole_composition_is_offered_where_its_route_answers() {
+        // The leaders of the host and the administrators in their area, the event over too.
+        for (relation, actor) in [(Some(Relation::Host), LEADER), (None, ADMIN)] {
+            assert_eq!(view(&event(-1, 2), relation, actor)["permissions"]["composition"], true, "{relation:?}");
+            assert_eq!(view(&event(-3, -2), relation, actor)["permissions"]["composition"], true, "{relation:?}: ended");
+        }
+        // A member of the host, a participating or invited team, and an administrator looking
+        // from a team that only takes part: the composition route of that team refuses them.
+        for (relation, actor) in [
+            (Some(Relation::Host), MEMBER),
+            (Some(Relation::Accepted), LEADER),
+            (Some(Relation::Invited), LEADER),
+            (Some(Relation::Accepted), ADMIN),
+        ] {
+            assert_eq!(view(&event(-1, 2), relation, actor)["permissions"]["composition"], false, "{relation:?}");
+        }
     }
 
     /// The same event, organised by the administrators: no host.

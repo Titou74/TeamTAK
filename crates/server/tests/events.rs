@@ -586,7 +586,10 @@ async fn event_rules_invitations_and_emails() {
     // Who sees the invitation: the leaders of the invited team, not its members.
     let invited = event_seen_by(&bravo.leader, &bravo.id, &event.id).await;
     assert_eq!((invited["relation"].as_str(), invited["phase"].as_str()), (Some("invited"), Some("scheduled")));
-    assert_eq!(invited["permissions"], json!({ "manage": false, "end": false, "cancel": false, "answer": true, "leave": false }));
+    assert_eq!(
+        invited["permissions"],
+        json!({ "manage": false, "end": false, "cancel": false, "answer": true, "leave": false, "composition": false })
+    );
     assert_eq!(
         event_teams(&invited),
         teams([format!("{}:host", alpha.name)]),
@@ -604,7 +607,10 @@ async fn event_rules_invitations_and_emails() {
     // The host's leaders see the whole invitation list; its members only who takes part.
     let hosted = event_seen_by(&alpha.leader, &alpha.id, &event.id).await;
     assert_eq!(event_teams(&hosted), teams([format!("{}:host", alpha.name), format!("{}:invited", bravo.name)]));
-    assert_eq!(hosted["permissions"], json!({ "manage": true, "end": false, "cancel": true, "answer": false, "leave": false }));
+    assert_eq!(
+        hosted["permissions"],
+        json!({ "manage": true, "end": false, "cancel": true, "answer": false, "leave": false, "composition": true })
+    );
     assert_eq!(event_teams(&event_seen_by(&alpha_member, &alpha.id, &event.id).await), teams([format!("{}:host", alpha.name)]));
 
     // Declining, being invited again, accepting, leaving; the host is told each time.
@@ -1138,6 +1144,9 @@ async fn groups_and_placements_follow_their_rules() {
     let listed = admin.get("/admin/events").await.ok();
     let row = listed["events"].as_array().unwrap().iter().find(|e| e["id"] == event_id.as_str()).expect("listed").clone();
     assert_eq!((group_names(&row).len(), placement_of(&row, &bravo)), (4, player_of(&red_id)), "an administrator sees it whole");
+    assert_eq!(admin.get(&format!("/admin/events/{event_id}")).await.ok(), row, "on its page too");
+    assert_eq!(row["permissions"]["composition"], true, "and its composition");
+    outsider.get(&format!("/admin/events/{event_id}")).await.expect_error(403, "forbidden");
     assert!(row["groups"].as_array().unwrap().iter().all(|g| g["deletable"] == false), "and changes nothing in a team's event");
     // A participating team: its own group, and nothing about the teams of the others or
     // about who observes.
@@ -1513,7 +1522,10 @@ async fn an_administrator_organises_an_event_and_puts_teams_in_it() {
     assert_eq!((seen["organizer"].as_str(), seen["relation"].as_str()), (Some("admin"), Some("accepted")));
     assert!(seen["host_team_name"].is_null());
     assert_eq!(event_teams(&seen), teams([format!("{}:accepted", alpha.name), format!("{}:accepted", bravo.name)]));
-    assert_eq!(seen["permissions"], json!({ "manage": false, "end": false, "cancel": false, "answer": false, "leave": true }));
+    assert_eq!(
+        seen["permissions"],
+        json!({ "manage": false, "end": false, "cancel": false, "answer": false, "leave": true, "composition": false })
+    );
     assert_eq!(event_seen_by(&alpha_member, &alpha.id, &event_id).await["permissions"]["leave"], false);
     let on = |team: &TeamFixture, action: &str| format!("/teams/{}/events/{event_id}{action}", team.id);
     alpha.leader.post(&on(&alpha, "/teams"), json!({ "team_id": charlie.id })).await.expect_error(403, "forbidden");
@@ -1524,7 +1536,11 @@ async fn an_administrator_organises_an_event_and_puts_teams_in_it() {
     let admin_row =
         |list: &Value| list["events"].as_array().unwrap().iter().find(|e| e["id"] == event_id.as_str()).cloned().unwrap();
     let row = admin_row(&admin.get("/admin/events").await.ok());
-    assert_eq!(row["permissions"], json!({ "manage": true, "end": true, "cancel": true, "answer": false, "leave": false }));
+    assert_eq!(
+        row["permissions"],
+        json!({ "manage": true, "end": true, "cancel": true, "answer": false, "leave": false, "composition": true })
+    );
+    assert_eq!(admin.get(&format!("/admin/events/{event_id}")).await.ok(), row, "its page shows what the list does");
     assert!(row["teams"].as_array().unwrap().iter().all(|t| t["team_id"].is_string()));
     let path = |action: &str| format!("/admin/events/{event_id}{action}");
 
