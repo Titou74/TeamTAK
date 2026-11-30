@@ -41,13 +41,26 @@
     "team": "l'équipe « {{host}} »",
     "admin": "l'administration de la plateforme"
   },
+  "event_visibility": {
+    "player": "les membres de votre équipe et ceux des autres équipes du même canal se voient sur le serveur TAK, du début à la fin de l'événement. Le canal s'appelle {{channel}} : il apparaît tout seul dans ATAK et iTAK et disparaît à la fin.",
+    "observer": "votre équipe est observatrice : du début à la fin de l'événement, ses membres voient toutes les équipes de l'événement sur le serveur TAK et aucune équipe de l'événement ne les voit ; ils se voient toujours entre eux sur le canal de votre équipe. Canaux de l'événement : {{channel}}. Ils apparaissent tout seuls dans ATAK et iTAK et disparaissent à la fin."
+  },
+  "event_standing": {
+    "player": "Ses membres sont sur le canal {{channel}} pendant la durée de l'événement.",
+    "observer": "Elle participe en observatrice : ses membres voient toutes les équipes de l'événement et aucune d'elles ne les voit."
+  },
+  "event_access_placement": {
+    "observer": "Il est maintenant observateur : pendant l'événement, il voit toutes les équipes de l'événement et aucune d'elles ne le voit. Votre équipe le voit toujours sur le canal de l'équipe, sauf si la personne coupe ce canal sur son appareil (dans ATAK : outil Channels). Avant et après l'événement, c'est un accès ordinaire de votre équipe.",
+    "group": "Il joue maintenant dans le groupe « {{group}} » (canal {{channel}}), quel que soit le groupe de votre équipe : pendant l'événement, il voit les équipes de ce groupe et elles le voient.",
+    "with_team": "Il suit de nouveau votre équipe : dans l'événement, il est là où se trouve votre équipe."
+  },
   "event_invitation": {
     "subject": "{{host}} invite votre équipe à l'événement {{event}}",
-    "body": "Bonjour,\n\nL'équipe « {{host}} » invite votre équipe « {{team}} » à l'événement « {{event}} ».\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nSi vous acceptez, les membres de votre équipe et ceux des autres équipes participantes se voient sur le serveur TAK pendant la durée de l'événement, par un canal nommé {{channel}} qui apparaît tout seul dans ATAK et iTAK et disparaît à la fin. Il n'y a rien à installer ni à configurer sur les appareils.\n\nEn tant que chef d'équipe, acceptez ou refusez sur la page de votre équipe (les dates y sont affichées dans votre fuseau horaire) :\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'équipe « {{host}} » invite votre équipe « {{team}} » à l'événement « {{event}} ».\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nSi vous acceptez, {{visibility}} Il n'y a rien à installer ni à configurer sur les appareils.\n\nEn tant que chef d'équipe, acceptez ou refusez sur la page de votre équipe (les dates y sont affichées dans votre fuseau horaire) :\n\n    {{url}}"
   },
   "event_accepted": {
     "subject": "{{team}} rejoint votre événement {{event}}",
-    "body": "Bonjour,\n\nL'équipe « {{team}} » a accepté votre invitation à l'événement « {{event}} » (du {{start}} au {{end}}).\n\nSes membres partagent le canal {{channel}} avec les vôtres pendant la durée de l'événement.\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'équipe « {{team}} » a accepté votre invitation à l'événement « {{event}} » (du {{start}} au {{end}}).\n\n{{standing}}\n\n    {{url}}"
   },
   "event_declined": {
     "subject": "{{team}} a refusé votre événement {{event}}",
@@ -59,15 +72,15 @@
   },
   "event_cancelled": {
     "subject": "L'événement {{event}} est annulé",
-    "body": "Bonjour,\n\nL'événement « {{event}} » organisé par {{organizer}} (du {{start}} au {{end}}) a été annulé.\n\nSon canal {{channel}} n'existe plus : les équipes qui y participaient ne se voient plus sur le serveur TAK.\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'événement « {{event}} » organisé par {{organizer}} (du {{start}} au {{end}}) a été annulé.\n\nIl n'en reste rien sur le serveur TAK (canal : {{channel}}) : les équipes qui y participaient ne se voient plus.\n\n    {{url}}"
   },
   "event_rescheduled": {
     "subject": "Nouvelles dates pour l'événement {{event}}",
-    "body": "Bonjour,\n\nLes dates de l'événement « {{event}} » ont été modifiées par {{organizer}}. Il se déroule désormais :\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nLe canal {{channel}} apparaît et disparaît tout seul à ces dates. La page de votre équipe les affiche dans votre fuseau horaire :\n\n    {{url}}"
+    "body": "Bonjour,\n\nLes dates de l'événement « {{event}} » ont été modifiées par {{organizer}}. Il se déroule désormais :\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nDans ATAK et iTAK, il apparaît et disparaît tout seul à ces dates (canal : {{channel}}). La page de votre équipe les affiche dans votre fuseau horaire :\n\n    {{url}}"
   },
   "event_ended_early": {
     "subject": "L'événement {{event}} est terminé",
-    "body": "Bonjour,\n\nL'événement « {{event}} » a été arrêté avant la fin prévue par {{organizer}}.\n\nSon canal {{channel}} n'existe plus : les équipes qui y participaient ne se voient plus sur le serveur TAK.\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'événement « {{event}} » a été arrêté avant la fin prévue par {{organizer}}.\n\nIl n'en reste rien sur le serveur TAK (canal : {{channel}}) : les équipes qui y participaient ne se voient plus.\n\n    {{url}}"
   },
   "event_team_removed": {
     "subject": "Votre équipe ne fait plus partie de l'événement {{event}}",
@@ -75,7 +88,11 @@
   },
   "event_assigned": {
     "subject": "Votre équipe participe à l'événement {{event}}",
-    "body": "Bonjour,\n\nL'administration de la plateforme a ajouté votre équipe « {{team}} » à l'événement « {{event}} ».\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nPendant la durée de l'événement, les membres de votre équipe et ceux des autres équipes participantes se voient sur le serveur TAK, par un canal nommé {{channel}} qui apparaît tout seul dans ATAK et iTAK et disparaît à la fin. Il n'y a rien à installer ni à configurer sur les appareils.\n\nLa page de votre équipe affiche l'événement, les autres équipes et les dates dans votre fuseau horaire. En tant que chef d'équipe, vous pouvez aussi y faire quitter l'événement à votre équipe :\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'administration de la plateforme a ajouté votre équipe « {{team}} » à l'événement « {{event}} ».\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nDans cet événement, {{visibility}} Il n'y a rien à installer ni à configurer sur les appareils.\n\nLa page de votre équipe affiche l'événement et les dates dans votre fuseau horaire. En tant que chef d'équipe, vous pouvez aussi y faire quitter l'événement à votre équipe :\n\n    {{url}}"
+  },
+  "event_access_placed": {
+    "subject": "Événement {{event}} : la place de {{access}} a changé",
+    "body": "Bonjour,\n\nDans l'événement « {{event}} » (du {{start}} au {{end}}), {{organizer}} a changé la place d'un accès TAK de votre équipe « {{team}} » :\n\n    {{access}}\n\n{{placement}}\n\nLa page de votre équipe indique où se trouve chacun de ses accès dans l'événement :\n\n    {{url}}"
   },
   "alert_digest": {
     "subject": "{{subject}}",

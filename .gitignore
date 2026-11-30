@@ -10,7 +10,7 @@ takserver-docker-*/
 *.jks
 *.pem
 *.key
-spike/work/
+spike/work
 # Everything install.sh generates: certificates, TAK Server configuration, logs
 deploy/data/
 # Backup archives: they hold every secret of the platform

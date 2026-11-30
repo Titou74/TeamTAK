@@ -11,8 +11,24 @@ which groups an account gets at a given time, reconciliation against in-memory b
 PKCS#12 generation, e-mail texts, the alert rules, the reading of what a host reports with output
 captured from real Debian and Ubuntu systems, what the host agent refuses, and the check that
 every API error code, reconciliation event, alert kind and audit action is translated in every
-language) and the web checks (translation files, lint rule against hard-coded text, type check).
-It needs no running service.
+language) and the web checks (translation files, lint rule against hard-coded text, type check,
+and the unit tests of `web/tests`). It needs no running service.
+
+For the groups of an event, the Rust tests cover every case of the groups an access gets
+(`crates/core/src/events.rs`: a player, an observer, a whole team that observes, an access placed
+apart from its team, a shared access, a team nobody placed, a placement in a group that is gone,
+observing one event while playing in another, before the start and after the end), the channel
+names and their limits (`names.rs`), sessions compared on the direction of each group, a player
+made an observer and back without a cut, a channel switched off on the device left alone by the
+reconciliation, what each viewer of an event is shown, the channels a
+team has in an event, the groups a video stream is listed to and when its feed is registered
+again (`video.rs`, `reconcile.rs`), and what the schedule of an event explains in the journal
+(`crates/server/src/reconciler.rs`).
+
+`web/tests` holds the unit tests of the web side (`pnpm --dir web test:unit`): Node runs the
+TypeScript files as they are (Node 22.6 or later), without a test framework. `names.test.ts`
+checks that the channel names the forms propose are those the server builds: it carries the
+vectors of the Rust tests of `crates/core/src/names.rs`, to keep in step with them.
 
 ## Integration tests
 
@@ -30,7 +46,24 @@ and that an account is asked again when they change, that two members of a team 
 not see them, that a device reads its team's channel, and only it, on TAK Server's API on 8443 as
 ATAK and iTAK do, that regenerating a shared identity cuts every old certificate, and that two teams
 see each other from the scheduled start of an event to its scheduled end and not a moment outside
-it, without reconnecting, and that teams an administrator puts in an event see each other at once. For the monitoring they prove that the host agent reports this stack and
+it, without reconnecting, and that teams an administrator puts in an event see each other at once.
+
+For the groups of an event they prove, on connections opened before the event and never reopened,
+that two teams of a group see each other and not the team of another group; that an access
+placed as an observer receives every team, that no team of the event receives it and that its
+own team still does; that once its device switches the team's channel off, as ATAK's Channels
+tool does, its team no longer receives it either, it still receives the event, nobody is cut and
+a reconciliation pass neither undoes nor reports it, and that the channel comes back on the same
+way; that all of it comes with the scheduled start and goes with the end; that an observer made
+a player and an observer again, a group added while the event runs and a team moved into it
+follow within seconds; that no group is deleted once the event runs; and that the journal counts
+none of it as drift. Without a TAK client, they prove the rules of the routes: the channel an
+organiser confirms and its refusals, the names of groups, who may call what, what the organisers, the
+administrators, a team of another group, a team that observes and an invited team are shown, the
+audit entries and the e-mails; that the name of an event refused once stays refused when the
+event is cancelled, and the name of a deleted team too.
+
+For the monitoring they prove that the host agent reports this stack and
 refuses every other container, that a stopped service raises one alert e-mail in each
 administrator's language and one more when it is back, who sees which connected devices, what the
 audit log records, that a backup asked from the API is written and readable, and that the test
@@ -45,8 +78,12 @@ nothing else (a wrong key, the view key to publish, a path nobody declared, no c
 keys cut the device publishing and retire the old ones; only the team's members see the keys; TAK
 Server lists a stream to its channel's devices and to no other team's; an event's stream works and
 is listed from the event's start to its end, its publisher is cut at the end, and the journal
-counts none of that as drift; the platform's answers to the video server cannot be reached through
-the web port.
+counts none of that as drift; in an event with several groups, a stream is listed to the devices
+of the group its team plays in and to those that observe, not to another group; when its team is
+moved, the group it left stops listing it and the one it joined lists it, with the same address
+and the same key, which still publishes; only the organisers show it to every group, a group
+added while the event runs included, and back; the stream of a team that observes is listed to
+every group; the platform's answers to the video server cannot be reached through the web port.
 
 For the maps they prove that the catalogue takes an ATAK data package of map sources as it is and
 refuses what is not a map source, a source whose tiles do not come back (with the provider's
@@ -58,8 +95,10 @@ a username and password gets the preference that turns those profiles on, and ev
 it; that approving a team, creating one without approval and deleting an active one update that
 enrollment profile in TAK Server at once, so that no later check has anything left to correct; that a map replaced in the catalogue reaches the device and one taken off no longer does; and
 that an event's map reaches the devices of its teams from its start to its end, and no other team,
-without the journal counting it as drift. These tests fetch tiles from IGN's Géoplateforme and
-OpenTopoMap: they need the Internet.
+without the journal counting it as drift; and that in an event with several groups every group
+gets the map, through one device profile per channel, a group added while the event runs
+included, and that every profile leaves with the event. These tests fetch tiles from IGN's
+Géoplateforme and OpenTopoMap: they need the Internet.
 
 For the team files they prove that a data package a device sends is seen by its team and not by
 another, nor by an administrator outside the team; that a plain file a member sends is wrapped
@@ -67,6 +106,13 @@ in a data package that the team's devices list and another team's do not, and co
 was through the platform; that a member removes only what they sent and a leader what the team
 sent; that the size setting applies; that a mission's files are listed and can be added to and
 taken out, but nothing of a password-protected mission, and nothing goes into a read-only one.
+In an event with several groups they prove that a file sent from TeamTAK goes to the channel of
+the sender's group and to no other, on the devices as on the pages; that a team that observes
+sees and downloads the files of every group and sends nothing to the event, nor to a mission of
+a group it watches; that what a device that observes sends is stored for every channel it
+watches, shown to each team with the channel it has and a mark that there are others, and
+removed by its own team only, for everyone; and that a team moved to another group sees the files
+of its new group.
 
 For the deletion of an account they prove that an administrator cannot delete their own account,
 a team's only leader or an unknown one, and that nobody else can delete any; that once deleted, the
@@ -79,6 +125,28 @@ The tests use random names and can be replayed on the same stack. A word after t
 only the tests whose name contains it. The whole suite takes about ten minutes; it stops and
 restarts the `app` container, stops the reverse proxy for a minute, and stops and restarts the mail
 catcher.
+
+## Checks against a bare TAK Server
+
+The folder `spike/` holds the stack of phase 0: TAK Server and OpenLDAP alone, without the
+platform, and scripted TAK clients in Python (`spike/README.md` says how to start it; its ports
+can be moved in `spike/work/.env` so that it runs beside a local TeamTAK). It is where a
+behaviour of TAK Server is established before the platform relies on it.
+
+```bash
+spike/tests/run-all.sh
+```
+
+`spike/tests/t9_group_directions.py` is the one behind the groups of an event: 80 checks of what
+TAK Server 5.8 does with LDAP groups named `X`, `X_READ` and `X_WRITE` (who receives whom, chat,
+a direction changed on an open session without a cut, an observer, the JSON of
+`subscriptions/all`, what a member that only receives gets of a video feed, a device profile, a
+file and a mission, what a player can learn of an observer through the API, a 48-character
+name, and an observer that stays in its team's group and switches the team's channel off and on
+as ATAK's Channels tool does). Run it again on a new version of TAK Server: a check that fails
+says what changed.
+`python3 tests/t9_group_directions.py --phone 1` keeps a scene running for a real ATAK (its
+header says how).
 
 ## Restore proof
 

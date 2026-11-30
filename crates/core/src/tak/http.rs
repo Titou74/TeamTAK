@@ -16,8 +16,8 @@ use time::OffsetDateTime;
 
 use super::enroll;
 use super::{
-    normalize_fingerprint, DeviceProfile, EnrolledCertificate, FileUpload, IssuedCertificate, ProfileFile, ProfileKind, Subscription,
-    TakError, TakFiles, TakServer, VideoFeed,
+    normalize_fingerprint, DeviceProfile, DirectedGroups, Direction, EnrolledCertificate, FileUpload, IssuedCertificate,
+    ProfileFile, ProfileKind, Subscription, TakError, TakFiles, TakServer, VideoFeed,
 };
 use crate::files::{join_listings, EnterpriseFile, MetadataRow, Mission, MissionFile, SearchRow};
 
@@ -383,18 +383,36 @@ pub fn hash_of_upload_answer(answer: &str) -> Option<String> {
     (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
 }
 
-/// Reads one element of `subscriptions/all`.
+/// Adds one group element (`{"name": "alpha", "direction": "IN", …}`) to a set of groups.
+fn add_group_element(groups: &mut DirectedGroups, group: &Value) {
+    let Some(name) = text(group, "name") else { return };
+    match text(group, "direction").as_deref() {
+        Some("IN") => groups.extend([(name, Direction::In)]),
+        Some("OUT") => groups.extend([(name, Direction::Out)]),
+        // No direction given: taken as both, as before directions were read.
+        _ => groups.extend([(name.clone(), Direction::In), (name, Direction::Out)]),
+    }
+}
+
+/// Reads the answer of `GET /Marti/api/groups/user?username=`: the groups of an account, each
+/// with the `active` flag its device set (ATAK's Channels tool). Returns those switched off.
+pub fn parse_switched_off(items: &[Value]) -> DirectedGroups {
+    let mut off = DirectedGroups::new();
+    for group in items.iter().filter(|g| g.get("active").and_then(Value::as_bool) == Some(false)) {
+        add_group_element(&mut off, group);
+    }
+    off
+}
+
+/// Reads one element of `subscriptions/all`. Its `groups` hold one element per group and
+/// direction (`{"name": "alpha", "direction": "IN", …}`), the name without any suffix: a
+/// member in both directions has two elements of the same name, an observer one (`OUT`).
+/// A group the account switched off on its device is not listed at all.
 pub fn parse_subscription(v: &Value) -> Option<Subscription> {
-    let groups = v
-        .get("groups")
-        .and_then(|g| g.as_array())
-        .map(|items| {
-            let mut names: Vec<String> = items.iter().filter_map(|g| text(g, "name")).collect();
-            names.sort();
-            names.dedup();
-            names
-        })
-        .unwrap_or_default();
+    let mut groups = DirectedGroups::new();
+    for group in v.get("groups").and_then(|g| g.as_array()).into_iter().flatten() {
+        add_group_element(&mut groups, group);
+    }
     // TAK Server writes "unknown" where a client said nothing about itself.
     let said = |key: &str| text(v, key).map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "unknown");
     let client = match (said("takClient"), said("takVersion")) {
@@ -424,6 +442,11 @@ impl TakServer for HttpTakServer {
     async fn refresh_groups(&self, username: &str) -> Result<(), TakError> {
         let path = format!("/Marti/api/groups/update/{}", encode_segment(username));
         self.api_call(reqwest::Method::GET, &path).await.map(|_| ())
+    }
+
+    async fn switched_off_groups(&self, username: &str) -> Result<DirectedGroups, TakError> {
+        let path = format!("/Marti/api/groups/user?username={}", encode_segment(username));
+        Ok(parse_switched_off(&self.api_data(&path).await?))
     }
 
     async fn subscriptions(&self) -> Result<Vec<Subscription>, TakError> {
@@ -493,8 +516,13 @@ impl TakServer for HttpTakServer {
         parse_video_collections(&body)
     }
 
-    async fn add_video_feed(&self, feed: &VideoFeed, group: &str) -> Result<(), TakError> {
-        let path = format!("/Marti/api/video?group={}", encode_segment(group));
+    async fn add_video_feed(&self, feed: &VideoFeed, groups: &[String]) -> Result<(), TakError> {
+        // Without a group, TAK Server would store the feed for every group of the caller: all of them.
+        if groups.is_empty() {
+            return Err(TakError::Protocol(format!("video feed {}: no group to list it to", feed.uid)));
+        }
+        let query: Vec<String> = groups.iter().map(|group| format!("group={}", encode_segment(group))).collect();
+        let path = format!("/Marti/api/video?{}", query.join("&"));
         self.api_send(reqwest::Method::POST, &path, &serde_json::json!({ "videoConnections": [video_collection(feed)] })).await
     }
 
@@ -655,6 +683,7 @@ impl TakFiles for HttpTakServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tak::directed_groups;
     use serde_json::json;
 
     #[test]
@@ -691,7 +720,26 @@ mod tests {
             "groups": [{"name": "team-bravo", "direction": "IN"}, {"name": "team-bravo", "direction": "OUT"}]});
         let s = parse_subscription(&v).unwrap();
         assert_eq!(s.subscription_uid, "tls:11");
-        assert_eq!(s.groups, vec!["team-bravo".to_string()]);
+        assert_eq!(s.groups, directed_groups(["team-bravo"]));
+        assert_eq!(s.group_names(), ["team-bravo"]);
+        // As listed on TAK Server 5.8-RELEASE-103 for an observer (`cn=evt-t9-blue_READ`,
+        // `cn=team_READ`), a member seen without seeing (`_WRITE`), and a player.
+        let element = |name: &str, direction: &str| json!({"name": name, "direction": direction, "active": true, "bitpos": 6, "created": "2026-11-30", "type": "SYSTEM"});
+        let listed = |groups: Vec<Value>| {
+            parse_subscription(&json!({"subscriptionUid": "tls:13", "username": "obs", "groups": groups})).unwrap().groups
+        };
+        let observer = listed(vec![element("evt-t9-blue", "OUT"), element("team", "OUT")]);
+        assert_eq!(observer, directed_groups(["evt-t9-blue_READ", "team_READ"]));
+        assert_ne!(observer, directed_groups(["evt-t9-blue", "team"]), "the same names as a player, not the same groups");
+        assert_eq!(listed(vec![element("evt-t9-blue", "IN")]), directed_groups(["evt-t9-blue_WRITE"]));
+        let player = listed(vec![
+            element("team", "OUT"),
+            element("evt-t9-blue", "IN"),
+            element("team", "IN"),
+            element("evt-t9-blue", "OUT"),
+        ]);
+        assert_eq!(player, directed_groups(["evt-t9-blue", "team"]), "whatever the order");
+        assert_eq!(listed(vec![json!({"name": "team"})]), directed_groups(["team"]), "no direction: both");
         let none = parse_subscription(&json!({"subscriptionUid": "tls:12", "username": "x", "groups": []})).unwrap();
         assert!(none.groups.is_empty());
         assert_eq!((none.last_report_at, none.ip_address, none.client), (None, None, None));
@@ -712,6 +760,21 @@ mod tests {
             "takVersion": "", "role": "unknown", "ipAddress": "", "groups": []});
         let s = parse_subscription(&ghost).unwrap();
         assert_eq!((s.username.as_str(), s.client, s.ip_address), ("", None, None));
+    }
+
+    #[test]
+    fn channels_switched_off_are_read_as_the_server_lists_them() {
+        // Shape observed on TAK Server 5.8 (`GET /Marti/api/groups/user?username=`) for an
+        // observer that switched its team's channel off in ATAK's Channels tool.
+        let data = json!([
+            {"name": "alpha", "distinguishedName": "cn=alpha", "direction": "OUT", "created": "2026-11-30", "type": "SYSTEM", "bitpos": 8, "active": false},
+            {"name": "alpha", "distinguishedName": "cn=alpha", "direction": "IN", "created": "2026-11-30", "type": "SYSTEM", "bitpos": 8, "active": false},
+            {"name": "evt-drill", "distinguishedName": "cn=evt-drill", "direction": "OUT", "created": "2026-11-30", "type": "SYSTEM", "bitpos": 6, "active": true},
+            {"name": "evt-old", "direction": "OUT"},
+        ]);
+        let off = parse_switched_off(data.as_array().unwrap());
+        assert_eq!(off, DirectedGroups::from([("alpha".to_string(), Direction::In), ("alpha".to_string(), Direction::Out)]));
+        assert!(parse_switched_off(&[]).is_empty(), "nothing switched off");
     }
 
     #[test]

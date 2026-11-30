@@ -112,6 +112,16 @@ audit_actions! {
     EventRescheduled => "event_rescheduled",
     EventEndedEarly => "event_ended_early",
     EventCancelled => "event_cancelled",
+    /// A group was added to an event: its channel is set for good.
+    EventGroupCreated => "event_group_created",
+    /// The display name of a group changed; its channel never does.
+    EventGroupRenamed => "event_group_renamed",
+    /// A group was deleted before its event started.
+    EventGroupDeleted => "event_group_deleted",
+    /// The organisers put a team in a group of an event, or among its observers.
+    EventTeamPlaced => "event_team_placed",
+    /// The organisers placed a single access apart from its team, or put it back with it.
+    EventAccessPlaced => "event_access_placed",
 
     /// A video stream was declared, for the team's channel or an event's.
     VideoStreamCreated => "video_stream_created",
@@ -119,6 +129,10 @@ audit_actions! {
     VideoStreamKeysViewed => "video_stream_keys_viewed",
     VideoStreamRegenerated => "video_stream_regenerated",
     VideoStreamRemoved => "video_stream_removed",
+    /// The organisers of an event show a video stream to every group of the event.
+    VideoStreamShownToEveryGroup => "video_stream_shown_to_every_group",
+    /// The organisers of an event show a video stream to the group of its team only again.
+    VideoStreamShownToItsGroup => "video_stream_shown_to_its_group",
 
     /// A map source joined the catalogue (uploaded, or a suggested one added).
     MapSourceAdded => "map_source_added",
@@ -198,6 +212,13 @@ pub enum Detail {
     Maps,
     /// The Data Sync mission a file belongs to.
     Mission,
+    /// Display name of a group of an event.
+    Group,
+    /// Name of the event an entry recorded on a team's access is about.
+    Event,
+    /// Where a team or an access stands in an event: `player`, `observer`, or `with_team`
+    /// for an access that follows its team again.
+    Placement,
 }
 
 impl Detail {
@@ -225,6 +246,9 @@ impl Detail {
         Detail::Channel,
         Detail::Maps,
         Detail::Mission,
+        Detail::Group,
+        Detail::Event,
+        Detail::Placement,
     ];
 
     pub fn name(self) -> &'static str {
@@ -251,6 +275,9 @@ impl Detail {
             Detail::Channel => "channel",
             Detail::Maps => "maps",
             Detail::Mission => "mission",
+            Detail::Group => "group",
+            Detail::Event => "event",
+            Detail::Placement => "placement",
         }
     }
 }

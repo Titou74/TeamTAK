@@ -1,8 +1,12 @@
 //! Video streams: declared by teams, carried by the video server (MediaMTX), listed by TAK
-//! Server to the members of their group.
+//! Server to the members of their groups.
 //!
-//! A team declares a stream for its own channel or for the channel of an event it takes part
-//! in; the rules (paths, keys, who may publish or watch) are in `teamtak_core::video`. Here:
+//! A team declares a stream for its own channel or for an event it takes part in; the rules
+//! (paths, keys, who may publish or watch, the groups a stream is listed to) are in
+//! `teamtak_core::video`. A stream of an event is listed to the channel of the group its team
+//! plays in, to every channel of the event when the team observes or when the organisers
+//! show it to every group ([`set_every_group`]); its path and its addresses never change.
+//! Here:
 //!
 //! - the API of the team page: list, declare, show the addresses, regenerate, delete;
 //! - [`authorize`], which the video server asks about every device that connects, on the
@@ -11,7 +15,7 @@
 //!   the devices to disconnect from streams that are no longer valid ([`stop_invalid`]);
 //! - [`VideoServer`], the client of the video server's control API.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use axum::extract::{Path, State};
@@ -20,12 +24,13 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use teamtak_core::events::{clock_now, phase, EventPhase};
+use teamtak_core::events::{clock_now, phase, EventPhase, ScheduledEvent};
 use teamtak_core::policy::{can, Action, VideoStreamRef};
 use teamtak_core::reconcile::Change;
 use teamtak_core::tak::VideoFeed;
 use teamtak_core::video::{
-    clean_label, feed_uid, may, split_path, stream_name, stream_path, DesiredFeed, StreamKeys, VideoAction, VideoEndpoints,
+    clean_label, event_feed_groups, feed_uid, may, split_path, stream_name, stream_path, DesiredFeed, StreamKeys, VideoAction,
+    VideoEndpoints, FEED_UID_PREFIX,
 };
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -35,6 +40,7 @@ use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, CurrentAccount};
 use crate::config::VideoConfig;
 use crate::error::{is_unique_violation, ApiError, ApiResult};
+use crate::events::{self, TeamEvent};
 use crate::state::SharedState;
 use crate::teams::{apply_change, team_context, TeamContext};
 
@@ -198,6 +204,10 @@ pub struct StreamRow {
     pub cancelled_at: Option<OffsetDateTime>,
     /// The team hosts the event or accepted to take part.
     pub takes_part: bool,
+    /// The organisers of the event show it to every group, not only to its team's.
+    pub every_group: bool,
+    /// The TAK groups its feed was last registered for; `None` when nothing is remembered.
+    pub listed_groups: Option<Vec<String>>,
 }
 
 /// Columns of [`StreamRow`]. A macro, because sqlx only accepts SQL known at compile time.
@@ -208,7 +218,8 @@ macro_rules! stream_select {
                 e.name AS event_name, e.starts_at, e.ends_at, e.cancelled_at,
                 COALESCE(e.host_team_id = s.team_id OR EXISTS (
                     SELECT 1 FROM event_teams p WHERE p.event_id = s.event_id AND p.team_id = s.team_id AND p.status = 'accepted'
-                ), false) AS takes_part
+                ), false) AS takes_part,
+                s.every_group, s.listed_groups
            FROM video_streams s JOIN teams t ON t.id = s.team_id LEFT JOIN events e ON e.id = s.event_id"
     };
 }
@@ -233,6 +244,19 @@ impl StreamRow {
             }
     }
 
+    /// The TAK groups TAK Server must list it to: its team's for a stream of the team's
+    /// channel; for a stream of an event, the channels its team has in the event, or every
+    /// channel when the organisers show it to every group. None for an event the caller
+    /// does not know.
+    pub fn feed_groups(&self, events: &BTreeMap<Uuid, ScheduledEvent>) -> BTreeSet<String> {
+        match self.event_id {
+            None => BTreeSet::from([self.group_name.clone()]),
+            Some(event_id) => {
+                events.get(&event_id).map(|e| event_feed_groups(e, self.team_id, self.every_group)).unwrap_or_default()
+            }
+        }
+    }
+
     pub fn keys(&self, mac_key: &[u8]) -> StreamKeys {
         StreamKeys::derive(mac_key, self.id, self.generation)
     }
@@ -255,17 +279,43 @@ pub async fn valid_streams(db: &PgPool, now: OffsetDateTime) -> sqlx::Result<Vec
     Ok(rows.into_iter().filter(|s| s.is_valid(now)).collect())
 }
 
-/// The feeds TAK Server must list: one per valid stream, for its group, with the address to
-/// watch it from.
-pub fn desired_feeds(streams: &[StreamRow], endpoints: &VideoEndpoints, mac_key: &[u8]) -> Vec<DesiredFeed> {
+/// The feeds TAK Server must list: one per valid stream, for its groups, with the address to
+/// watch it from. `events` holds the events that may be running, by identifier: a stream
+/// of an event that is not among them is listed to nobody.
+pub fn desired_feeds(
+    streams: &[StreamRow],
+    events: &BTreeMap<Uuid, ScheduledEvent>,
+    endpoints: &VideoEndpoints,
+    mac_key: &[u8],
+) -> Vec<DesiredFeed> {
     streams
         .iter()
-        .map(|s| {
+        .filter_map(|s| {
+            let groups = s.feed_groups(events);
+            if groups.is_empty() {
+                tracing::warn!(stream = %s.id, "video: a valid stream has no group to be listed to");
+                return None;
+            }
             let path = s.path();
             let url = endpoints.view_urls(&path, &s.keys(mac_key).view).rtsp;
-            DesiredFeed { feed: VideoFeed { uid: feed_uid(s.id), alias: s.alias(), url }, group: s.group_name.clone(), path }
+            let registered_for = s.listed_groups.as_ref().map(|g| g.iter().cloned().collect());
+            Some(DesiredFeed { feed: VideoFeed { uid: feed_uid(s.id), alias: s.alias(), url }, groups, path, registered_for })
         })
         .collect()
+}
+
+/// Remembers the groups a pass registered feeds for: TAK Server will not say. A feed whose
+/// groups could not be written is registered again by the next pass.
+pub async fn remember_registered(db: &PgPool, registered: &[(String, BTreeSet<String>)]) {
+    for (uid, groups) in registered {
+        let Some(id) = uid.strip_prefix(FEED_UID_PREFIX).and_then(|id| Uuid::parse_str(id).ok()) else { continue };
+        let groups: Vec<&str> = groups.iter().map(String::as_str).collect();
+        if let Err(e) =
+            sqlx::query("UPDATE video_streams SET listed_groups = $2 WHERE id = $1").bind(id).bind(&groups).execute(db).await
+        {
+            tracing::warn!(stream = %id, error = %e, "video: the groups of a feed were not recorded");
+        }
+    }
 }
 
 /// Disconnects the devices that publish to or watch a path of no valid stream: a stream
@@ -297,37 +347,6 @@ fn video_of(state: &SharedState) -> ApiResult<&VideoServer> {
     state.video.as_deref().ok_or(ApiError::VideoOff)
 }
 
-/// The events of a team that are not over and that it takes part in (hosts or accepted).
-#[derive(Debug, sqlx::FromRow)]
-struct TeamEvent {
-    id: Uuid,
-    name: String,
-    group_name: String,
-    starts_at: OffsetDateTime,
-    ends_at: OffsetDateTime,
-    cancelled_at: Option<OffsetDateTime>,
-}
-
-impl TeamEvent {
-    fn phase(&self, now: OffsetDateTime) -> EventPhase {
-        phase(self.starts_at, self.ends_at, self.cancelled_at, now)
-    }
-}
-
-async fn open_events_of(state: &SharedState, team_id: Uuid, now: OffsetDateTime) -> ApiResult<Vec<TeamEvent>> {
-    let rows: Vec<TeamEvent> = sqlx::query_as(
-        "SELECT e.id, e.name, e.group_name, e.starts_at, e.ends_at, e.cancelled_at
-           FROM events e LEFT JOIN event_teams p ON p.event_id = e.id AND p.team_id = $1
-          WHERE (e.host_team_id = $1 OR p.status = 'accepted') AND e.cancelled_at IS NULL AND e.ends_at > $2
-          ORDER BY e.starts_at, e.id",
-    )
-    .bind(team_id)
-    .bind(now)
-    .fetch_all(&state.db)
-    .await?;
-    Ok(rows.into_iter().filter(|e| e.phase(now).is_open()).collect())
-}
-
 /// A stream in a list: no key in it.
 fn stream_view(
     stream: &StreamRow,
@@ -350,6 +369,8 @@ fn stream_view(
         "created_at": rfc3339(stream.created_at),
         "regenerated_at": stream.regenerated_at.map(rfc3339),
         "valid": stream.is_valid(now),
+        // Shown to every group of its event by the organisers.
+        "every_group": stream.event_id.is_some() && stream.every_group,
         "live": live.get(&path).map(LivePath::view),
         // The keys of a stream are its team's: the other teams of an event watch it in ATAK.
         "can_use": own && can(ctx.actor, Action::UseVideoStream),
@@ -357,8 +378,10 @@ fn stream_view(
     })
 }
 
-/// `GET /api/teams/{id}/video`: the streams of the team's channel and of the channels of the
-/// events it takes part in that are not over, with what the video server says of them.
+/// `GET /api/teams/{id}/video`: the streams of the team's channel and of the events it takes
+/// part in that are not over, with what the video server says of them. Of the other teams of
+/// an event, the team sees the streams TAK Server lists to its own devices: those of the
+/// teams of its group, and those the organisers show to every group.
 pub async fn team_video(
     State(state): State<SharedState>,
     CurrentAccount(account): CurrentAccount,
@@ -369,7 +392,7 @@ pub async fn team_video(
         return Ok(Json(json!({ "enabled": false })));
     };
     let now = clock_now();
-    let events = open_events_of(&state, team_id, now).await?;
+    let events = events::open_events_of(&state.db, team_id, now).await?;
     let event_ids: Vec<Uuid> = events.iter().map(|e| e.id).collect();
     let streams: Vec<StreamRow> = sqlx::query_as(concat!(
         stream_select!(),
@@ -387,17 +410,26 @@ pub async fn team_video(
         }
     };
     let active = ctx.team.require_active().is_ok();
-    let views = |event_id: Option<Uuid>| -> Vec<Value> {
+    let views = |event: Option<&TeamEvent>| -> Vec<Value> {
         streams
             .iter()
-            .filter(|s| s.event_id == event_id)
-            // Another team's stream is shown while it is valid: it is then in ATAK too.
-            .filter(|s| s.team_id == team_id || s.is_valid(now))
+            .filter(|s| s.event_id == event.map(|e| e.id))
+            // Another team's stream is shown while it is valid and listed to a channel this
+            // team has: it is then in ATAK too.
+            .filter(|s| {
+                s.team_id == team_id
+                    || event.is_some_and(|e| {
+                        s.is_valid(now)
+                            && event_feed_groups(&e.standing, s.team_id, s.every_group).iter().any(|g| e.channels.contains(g))
+                    })
+            })
             .map(|s| stream_view(s, &ctx, &account, &live, now))
             .collect()
     };
     let mut channels = vec![json!({
         "group": ctx.team.slug,
+        "groups": [ctx.team.slug],
+        "observes": false,
         "kind": "team",
         "name": ctx.team.name,
         "event_id": null,
@@ -405,14 +437,9 @@ pub async fn team_video(
         "streams": views(None),
     })];
     for event in &events {
-        channels.push(json!({
-            "group": event.group_name,
-            "kind": "event",
-            "name": event.name,
-            "event_id": event.id,
-            "phase": event.phase(now).as_str(),
-            "streams": views(Some(event.id)),
-        }));
+        let mut channel = event.channel_json();
+        channel.insert("streams".into(), json!(views(Some(event))));
+        channels.push(Value::Object(channel));
     }
     let endpoints = &video.endpoints;
     Ok(Json(json!({
@@ -440,9 +467,10 @@ pub struct Created {
     synced: bool,
 }
 
-/// `POST /api/teams/{id}/video`: declares a stream. Its name comes from its label; its group
-/// is the team's, or the event's when one is given, which must not be over and must count
-/// the team among its participants.
+/// `POST /api/teams/{id}/video`: declares a stream. Its name comes from its label; its path
+/// starts with the team's channel, or with the event's own when one is given, which must not
+/// be over and must count the team among its participants. The path says nothing of the
+/// group the team plays in, and stays when the team is moved to another.
 pub async fn create_stream(
     State(state): State<SharedState>,
     CurrentAccount(account): CurrentAccount,
@@ -459,9 +487,9 @@ pub async fn create_stream(
         None => ctx.team.slug.clone(),
         Some(event_id) => {
             let now = clock_now();
-            let event = open_events_of(&state, team_id, now).await?.into_iter().find(|e| e.id == event_id);
+            let event = events::open_events_of(&state.db, team_id, now).await?.into_iter().find(|e| e.id == event_id);
             match event {
-                Some(event) => event.group_name,
+                Some(event) => event.channel,
                 // Over, or the team does not take part: tell which without saying more.
                 None => {
                     let (exists,): (bool,) = sqlx::query_as(
@@ -565,17 +593,31 @@ pub async fn stream_detail(
         Ok(paths) => paths.iter().find(|p| p.name == path).map(LivePath::view),
         Err(_) => None,
     };
+    // Of the groups it is listed to, the team is told its own: a stream shown to every
+    // group says so without naming the channels of the others.
+    let (listed_to, observes) = match stream.event_id {
+        None => (vec![stream.group_name.clone()], false),
+        Some(event_id) => match events::standings(&state.db, &[event_id]).await?.remove(&event_id) {
+            Some(standing) => (standing.team_channels(stream.team_id), standing.team_is_observer(stream.team_id)),
+            None => (Vec::new(), false),
+        },
+    };
     Ok(Json(json!({
         "id": stream.id,
         "label": stream.label,
         "name": stream.name,
         "path": path,
         "channel": {
-            "group": stream.group_name,
+            // The channel TAK Server lists it to among those its team has: the team's, or in
+            // an event the one of its group (every channel for a team that observes).
+            "group": listed_to.first().unwrap_or(&stream.group_name),
+            "groups": listed_to,
+            "observes": observes,
             "kind": if stream.event_id.is_some() { "event" } else { "team" },
             "name": stream.event_name.clone().unwrap_or_else(|| ctx.team.name.clone()),
             "phase": stream.event_phase(now).map(EventPhase::as_str),
         },
+        "every_group": stream.event_id.is_some() && stream.every_group,
         "valid": stream.is_valid(now),
         "live": live,
         "server": { "host": endpoints.host, "rtsp_port": endpoints.rtsp_port, "rtmp_port": endpoints.rtmp_port, "srt_port": endpoints.srt_port },
@@ -642,6 +684,82 @@ pub async fn delete_stream(
     .await;
     let synced = apply_change(&state).await;
     Ok(Json(json!({ "synced": synced })))
+}
+
+// ------------------------------------------------------------------------------- the organisers of an event
+
+/// The streams declared for an event by the teams that take part in it, for its organisers:
+/// which team each is from and the groups TAK Server lists it to. No key, no address.
+pub async fn event_streams_view(db: &PgPool, event_id: Uuid, standing: &ScheduledEvent) -> sqlx::Result<Vec<Value>> {
+    let streams: Vec<StreamRow> =
+        sqlx::query_as(concat!(stream_select!(), " WHERE s.event_id = $1 ORDER BY t.name, s.created_at"))
+            .bind(event_id)
+            .fetch_all(db)
+            .await?;
+    Ok(streams
+        .iter()
+        .filter(|s| s.takes_part)
+        .map(|s| {
+            let listed_to = event_feed_groups(standing, s.team_id, s.every_group);
+            let groups: Vec<Uuid> = standing.groups.iter().filter(|g| listed_to.contains(&g.channel)).map(|g| g.id).collect();
+            json!({
+                "id": s.id,
+                "label": s.label,
+                "path": s.path(),
+                "team_id": s.team_id,
+                "team_name": s.team_name,
+                "every_group": s.every_group,
+                // The team observes: its stream is listed to every group whatever is chosen.
+                "team_observes": standing.team_is_observer(s.team_id),
+                "group_ids": groups,
+            })
+        })
+        .collect())
+}
+
+#[derive(Deserialize)]
+pub struct StreamAudienceBody {
+    /// True: TAK Server lists the stream to every group of the event; false: to the group of
+    /// its team only.
+    every_group: bool,
+}
+
+/// Shows a stream declared for an event to every group of the event, or to the group of its
+/// team only again. For the organisers of the event, which must not be over (the caller
+/// checked both). The stream keeps its path, its keys and its addresses.
+pub async fn set_every_group(
+    state: &SharedState,
+    event_id: Uuid,
+    event_name: &str,
+    stream_id: Uuid,
+    body: StreamAudienceBody,
+    by: &Account,
+) -> ApiResult<Value> {
+    video_of(state)?;
+    let stream: Option<StreamRow> = sqlx::query_as(concat!(stream_select!(), " WHERE s.id = $1 AND s.event_id = $2"))
+        .bind(stream_id)
+        .bind(event_id)
+        .fetch_optional(&state.db)
+        .await?;
+    // A stream of another event, or of the team's own channel, is not this event's to show.
+    let stream = stream.filter(|s| s.takes_part).ok_or(ApiError::NotFound)?;
+    let changed = stream.every_group != body.every_group;
+    if changed {
+        sqlx::query("UPDATE video_streams SET every_group = $2 WHERE id = $1")
+            .bind(stream.id)
+            .bind(body.every_group)
+            .execute(&state.db)
+            .await?;
+        let path = stream.path();
+        tracing::info!(path, every_group = body.every_group, by = %by.email, "video stream of an event shown to other groups");
+        let action =
+            if body.every_group { AuditAction::VideoStreamShownToEveryGroup } else { AuditAction::VideoStreamShownToItsGroup };
+        // Recorded on the team of the stream: it is the one whose stream is shown.
+        let target = Target::in_team_named(stream.team_id, &stream.team_name, &path);
+        audit::record(&state.db, audit::Actor::Account(by), action, target, Details::new().text(Detail::Event, event_name)).await;
+    }
+    let synced = apply_change(state).await;
+    Ok(json!({ "id": stream.id, "every_group": body.every_group, "synced": synced }))
 }
 
 // ------------------------------------------------------------------------------- the video server's questions
@@ -737,6 +855,8 @@ mod tests {
             ends_at: event.map(|e| e.1),
             cancelled_at: event.and_then(|e| e.2),
             takes_part,
+            every_group: false,
+            listed_groups: None,
         }
     }
 
@@ -758,17 +878,69 @@ mod tests {
 
     #[test]
     fn feeds_carry_the_view_address_and_the_team() {
-        let s = stream("active", None, false);
+        let mut s = stream("active", None, false);
         let endpoints = VideoEndpoints { host: "tak.example.org".into(), rtsp_port: 8554, rtmp_port: 1935, srt_port: 8890 };
-        let feeds = desired_feeds(std::slice::from_ref(&s), &endpoints, b"key");
+        let feeds = desired_feeds(std::slice::from_ref(&s), &BTreeMap::new(), &endpoints, b"key");
         assert_eq!(feeds.len(), 1);
         let feed = &feeds[0];
-        assert_eq!((feed.group.as_str(), feed.path.as_str()), ("alpha", "alpha/drone-1"));
+        assert_eq!(feed.groups, BTreeSet::from(["alpha".to_string()]));
+        assert_eq!(feed.path, "alpha/drone-1");
+        assert_eq!(feed.registered_for, None, "nothing remembered of a stream never registered");
         assert_eq!(feed.feed.alias, "Drone 1 · Alpha");
         assert_eq!(feed.feed.uid, feed_uid(s.id));
         let view = s.keys(b"key").view;
         assert_eq!(feed.feed.url, format!("rtsp://view:{view}@tak.example.org:8554/alpha/drone-1"));
         assert!(!feed.feed.url.contains(&s.keys(b"key").publish), "the publish key never goes to TAK Server");
+        s.listed_groups = Some(vec!["alpha".into()]);
+        let feeds = desired_feeds(std::slice::from_ref(&s), &BTreeMap::new(), &endpoints, b"key");
+        assert_eq!(feeds[0].registered_for, Some(feeds[0].groups.clone()));
+    }
+
+    #[test]
+    fn the_feed_of_an_event_stream_follows_its_team_and_keeps_its_address() {
+        use teamtak_core::events::{GroupChannel, Placement};
+        let now = datetime!(2026-11-21 10:00 UTC);
+        let (before, after) = (datetime!(2026-11-21 09:00 UTC), datetime!(2026-11-21 11:00 UTC));
+        let mut s = stream("active", Some((before, after, None)), true);
+        let event_id = s.event_id.unwrap();
+        let (blue, red) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut event = ScheduledEvent {
+            id: event_id,
+            starts_at: before,
+            ends_at: after,
+            cancelled_at: None,
+            groups: vec![
+                GroupChannel { id: blue, channel: "evt-exercise".into() },
+                GroupChannel { id: red, channel: "evt-exercise-red".into() },
+            ],
+            teams: [s.team_id].into(),
+            team_placements: Default::default(),
+            access_placements: Default::default(),
+        };
+        let endpoints = VideoEndpoints { host: "tak.example.org".into(), rtsp_port: 8554, rtmp_port: 1935, srt_port: 8890 };
+        let feed_of = |s: &StreamRow, event: &ScheduledEvent| {
+            let events = BTreeMap::from([(event.id, event.clone())]);
+            desired_feeds(std::slice::from_ref(s), &events, &endpoints, b"key").remove(0)
+        };
+        let groups = |names: &[&str]| -> BTreeSet<String> { names.iter().map(|g| g.to_string()).collect() };
+        assert!(s.is_valid(now));
+        let first = feed_of(&s, &event);
+        assert_eq!(first.groups, groups(&["evt-exercise"]), "a team nobody placed: the first group");
+        assert_eq!(first.path, "evt-exercise/drone-1");
+
+        event.team_placements.insert(s.team_id, Placement::Group(red));
+        let moved = feed_of(&s, &event);
+        assert_eq!(moved.groups, groups(&["evt-exercise-red"]), "listed to the group its team was moved to");
+        assert_eq!((moved.path.as_str(), &moved.feed), (first.path.as_str(), &first.feed), "same path, same name, same address");
+
+        s.every_group = true;
+        assert_eq!(feed_of(&s, &event).groups, groups(&["evt-exercise", "evt-exercise-red"]), "shown to every group");
+        s.every_group = false;
+        event.team_placements.insert(s.team_id, Placement::Observer);
+        assert_eq!(feed_of(&s, &event).groups, groups(&["evt-exercise", "evt-exercise-red"]), "a team that observes");
+
+        // An event the pass does not know: listed to nobody rather than to the wrong group.
+        assert!(desired_feeds(std::slice::from_ref(&s), &BTreeMap::new(), &endpoints, b"key").is_empty());
     }
 
     #[test]

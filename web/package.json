@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "check:i18n": "node scripts/check-i18n.mjs",
-    "test": "node scripts/check-i18n.mjs && eslint . && tsc -b"
+    "test:unit": "node --experimental-strip-types --test \"tests/*.test.ts\"",
+    "test": "node scripts/check-i18n.mjs && eslint . && tsc -b && pnpm test:unit"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

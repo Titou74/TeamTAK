@@ -543,6 +543,10 @@ impl Session {
         self.call("PATCH", path, Some(body)).await
     }
 
+    pub async fn put(&self, path: &str, body: Value) -> Answer {
+        self.call("PUT", path, Some(body)).await
+    }
+
     pub async fn delete(&self, path: &str) -> Answer {
         self.call("DELETE", path, None).await
     }
@@ -768,6 +772,24 @@ pub async fn answer_event(team: &TeamFixture, event: &EventFixture, accept: bool
     let answer =
         team.leader.post(&format!("/teams/{}/events/{}/answer", team.id, event.id), json!({ "accept": accept })).await.ok();
     assert_eq!(answer["synced"], true, "an answer must be applied when the call returns");
+}
+
+/// A leader of the host adds a group to an event; returns its identifier and its channel.
+pub async fn add_event_group(host: &TeamFixture, event: &EventFixture, name: &str) -> (String, String) {
+    let added = host.leader.post(&format!("/teams/{}/events/{}/groups", host.id, event.id), json!({ "name": name })).await.ok();
+    assert_eq!(added["synced"], true, "{added}");
+    (added["id"].as_str().unwrap().to_string(), added["channel"].as_str().unwrap().to_string())
+}
+
+/// A leader of the host places a team in a group of the event, or among its observers
+/// (`None`); the change must be live when the call returns.
+pub async fn place_in_event(host: &TeamFixture, event: &EventFixture, team: &TeamFixture, group: Option<&str>) {
+    let placement = match group {
+        Some(id) => json!({ "role": "player", "group_id": id }),
+        None => json!({ "role": "observer" }),
+    };
+    let path = format!("/teams/{}/events/{}/placements/teams/{}", host.id, event.id, team.id);
+    assert_eq!(host.leader.put(&path, placement).await.ok()["synced"], true, "a placement must be applied when the call returns");
 }
 
 /// An event as `session` sees it from the team `team_id`; `Null` when it is not listed.
@@ -1042,6 +1064,29 @@ pub async fn device_request(identity: &Identity, method: &str, path: &str, file:
     let answer = request.send().await.unwrap_or_else(|e| panic!("{url}: {e:?}"));
     let status = answer.status().as_u16();
     (status, answer.bytes().await.unwrap().to_vec())
+}
+
+/// A device switches one of its channels off or back on, as ATAK's Channels tool does: it
+/// sends its groups back with their `active` flags (`PUT /Marti/api/groups/active`, with its
+/// own certificate). TAK Server keeps the choice with the account. Returns the HTTP status.
+pub async fn device_switch_channel(identity: &Identity, device_uid: &str, channel: &str, on: bool) -> u16 {
+    let mut groups = device_channels(identity).await.unwrap_or_else(|e| panic!("channels: {e}"));
+    assert!(groups.iter().any(|g| g["name"] == channel), "the device has no channel {channel}: {groups:?}");
+    for group in groups.iter_mut().filter(|g| g["name"] == channel) {
+        group["active"] = json!(on);
+    }
+    let chain: Vec<CertificateDer<'static>> = identity.chain.iter().cloned().map(CertificateDer::from).collect();
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(identity.key.clone()));
+    let tls = tls_builder().with_root_certificates(root_store(&identity.roots)).with_client_auth_cert(chain, key).unwrap();
+    let address = tak_api_address();
+    let http = reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .resolve(TAK_SERVER_NAME, address)
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap();
+    let url = format!("https://{TAK_SERVER_NAME}:{}/Marti/api/groups/active?clientUid={device_uid}", address.port());
+    http.put(&url).json(&groups).send().await.unwrap_or_else(|e| panic!("{url}: {e:?}")).status().as_u16()
 }
 
 /// What TAK Server hands a phone that enrolls with a username and a password: the

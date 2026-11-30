@@ -1,23 +1,34 @@
 //! Video streams on the video server (MediaMTX): their names and paths, their keys, who may
 //! publish or watch, the addresses handed to devices, and the feeds registered in TAK Server.
 //!
-//! A team declares a stream for one TAK group: its own, or the group of an event it takes
-//! part in. The stream's path on the video server is `<group>/<name>`. It has two keys of its
-//! own, derived from the application key: one to publish, one to watch. Neither is a TAK
-//! password: RTSP, RTMP and SRT carry them unencrypted, and a key that leaks opens that one
-//! stream, never a TAK account.
+//! A team declares a stream for its own channel or for an event it takes part in. The
+//! stream's path on the video server is `<channel>/<name>`, with the team's channel or the
+//! event's own (the channel of its first group); it is set when the stream is declared and
+//! never changes, so a drone keeps publishing to the same address whatever happens to its
+//! team in the event. It has two keys of its own, derived from the application key: one to
+//! publish, one to watch. Neither is a TAK password: RTSP, RTMP and SRT carry them
+//! unencrypted, and a key that leaks opens that one stream, never a TAK account.
 //!
-//! A stream is valid while its group exists for its team: the team is active and, for an
-//! event's stream, the event runs and the team takes part. Only then does the video server
-//! accept its keys, and only then does TAK Server list it among the video feeds of that group,
-//! so that ATAK shows it to the group's members and to nobody else.
+//! A stream is valid while its team has the channel: the team is active and, for an event's
+//! stream, the event runs and the team takes part. Only then does the video server accept its
+//! keys, and only then does TAK Server list it among its video feeds.
+//!
+//! Whom TAK Server lists it to is a matter of groups ([`event_feed_groups`]): the team's group
+//! for a team's stream; for an event's stream, the channel of the group its team plays in
+//! (every channel of the event for a team that observes), or every channel when the
+//! organisers chose to show it to every group. These follow the team when it is moved to
+//! another group. TAK Server gives a feed to every account that has one of its groups,
+//! whatever the direction: observers get the feeds of the groups they watch.
+
+use std::collections::BTreeSet;
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use uuid::Uuid;
 
+use crate::events::ScheduledEvent;
 use crate::login::hashes_equal;
-use crate::names::{is_valid_event_group, is_valid_slug, slugify};
+use crate::names::{is_valid_event_channel, is_valid_slug, slugify};
 use crate::tak::VideoFeed;
 
 /// Longest stream name, the last segment of its path.
@@ -107,7 +118,7 @@ pub fn stream_path(group: &str, name: &str) -> String {
 /// without a leading slash). `None` for anything that cannot be a stream's path.
 pub fn split_path(path: &str) -> Option<(&str, &str)> {
     let (group, name) = path.strip_prefix('/').unwrap_or(path).split_once('/')?;
-    let group_ok = is_valid_slug(group) || is_valid_event_group(group);
+    let group_ok = is_valid_slug(group) || is_valid_event_channel(group);
     (group_ok && is_valid_stream_name(name)).then_some((group, name))
 }
 
@@ -206,13 +217,34 @@ pub fn path_of_url(url: &str) -> Option<String> {
     (!path.is_empty()).then(|| path.to_string())
 }
 
-/// A feed TAK Server must list, and the group it must list it to.
+/// The TAK groups the stream a team declared for an event is listed to: the channels the
+/// team has in the event (the one of its group, or every channel when it observes), or every
+/// channel of the event when its organisers show the stream to every group. None for a team
+/// that does not take part.
+pub fn event_feed_groups(event: &ScheduledEvent, team_id: Uuid, every_group: bool) -> BTreeSet<String> {
+    let of_team = event.team_channels(team_id);
+    if every_group && !of_team.is_empty() {
+        event.channels().into_iter().collect()
+    } else {
+        of_team.into_iter().collect()
+    }
+}
+
+/// The groups of a feed as the journal names them: `evt-drill`, or `evt-drill, evt-drill-red`.
+pub fn said_groups(groups: &BTreeSet<String>) -> String {
+    groups.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
+}
+
+/// A feed TAK Server must list, and the groups it must list it to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesiredFeed {
     pub feed: VideoFeed,
-    pub group: String,
+    pub groups: BTreeSet<String>,
     /// Path of the stream on the video server.
     pub path: String,
+    /// The groups the platform last registered the feed for, when it remembers: TAK Server
+    /// does not give the groups of a feed back.
+    pub registered_for: Option<BTreeSet<String>>,
 }
 
 /// What a pass does to TAK Server's video feeds.
@@ -221,18 +253,25 @@ pub enum FeedAction {
     Add(DesiredFeed),
     /// Same identifier, another name or address (the keys were regenerated).
     Update(DesiredFeed),
+    /// Same identifier, other groups (its team was moved to another group of the event, or
+    /// the organisers show it to every group): TAK Server never changes the groups of a
+    /// feed, so it is removed and registered again.
+    Relist(DesiredFeed),
     /// A feed of TeamTAK whose stream is gone or not valid any more.
     Remove(VideoFeed),
 }
 
 /// Compares the feeds TAK Server lists with those it must list. Only TeamTAK's own feeds
-/// ([`FEED_UID_PREFIX`]) are ever removed. The group of a listed feed cannot be read back,
-/// and never needs to change: a stream keeps its path, hence its group, for its whole life.
+/// ([`FEED_UID_PREFIX`]) are ever removed. The groups of a listed feed cannot be read back:
+/// they are those the platform remembers having registered it for
+/// ([`DesiredFeed::registered_for`]), and a feed it remembers nothing of is registered again.
 pub fn plan_feeds(desired: &[DesiredFeed], listed: &[VideoFeed]) -> Vec<FeedAction> {
     let mut actions = Vec::new();
     for want in desired {
         match listed.iter().find(|f| f.uid == want.feed.uid) {
             None => actions.push(FeedAction::Add(want.clone())),
+            // Registered again with its name and address of now: no update is needed besides.
+            Some(_) if want.registered_for.as_ref() != Some(&want.groups) => actions.push(FeedAction::Relist(want.clone())),
             Some(have) if have.alias != want.feed.alias || have.url != want.feed.url => {
                 actions.push(FeedAction::Update(want.clone()))
             }
@@ -330,8 +369,17 @@ mod tests {
         VideoFeed { uid: uid.into(), alias: "Drone 1 · Alpha".into(), url: url.into() }
     }
 
+    fn groups(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|g| g.to_string()).collect()
+    }
+
     fn desired(uid: &str, url: &str) -> DesiredFeed {
-        DesiredFeed { feed: feed(uid, url), group: "alpha".into(), path: "alpha/drone-1".into() }
+        DesiredFeed {
+            feed: feed(uid, url),
+            groups: groups(&["alpha"]),
+            path: "alpha/drone-1".into(),
+            registered_for: Some(groups(&["alpha"])),
+        }
     }
 
     #[test]
@@ -350,5 +398,75 @@ mod tests {
             vec![FeedAction::Remove(leftover)],
             "only TeamTAK's own feeds are removed"
         );
+    }
+
+    #[test]
+    fn a_feed_is_registered_again_when_its_groups_change() {
+        let uid = format!("{FEED_UID_PREFIX}1");
+        let url = "rtsp://view:k@h:8554/evt-drill/drone-1";
+        let listed = [feed(&uid, url)];
+        let mut want = desired(&uid, url);
+        want.groups = groups(&["evt-drill-red"]);
+        want.registered_for = Some(groups(&["evt-drill"]));
+        assert_eq!(
+            plan_feeds(std::slice::from_ref(&want), &listed),
+            vec![FeedAction::Relist(want.clone())],
+            "its team was moved"
+        );
+        want.registered_for = Some(groups(&["evt-drill-red"]));
+        assert_eq!(plan_feeds(std::slice::from_ref(&want), &listed), vec![], "listed to the right group: nothing to do");
+        want.groups = groups(&["evt-drill", "evt-drill-red"]);
+        assert_eq!(
+            plan_feeds(std::slice::from_ref(&want), &listed),
+            vec![FeedAction::Relist(want.clone())],
+            "shown to every group"
+        );
+        want.registered_for = None;
+        assert_eq!(
+            plan_feeds(std::slice::from_ref(&want), &listed),
+            vec![FeedAction::Relist(want.clone())],
+            "nothing remembered"
+        );
+        // New keys and new groups at once: registering it again carries both.
+        want.feed.url = "rtsp://view:new@h:8554/evt-drill/drone-1".into();
+        assert_eq!(plan_feeds(std::slice::from_ref(&want), &listed), vec![FeedAction::Relist(want.clone())]);
+        // Not listed at all: added, whatever is remembered.
+        want.registered_for = Some(groups(&["evt-drill"]));
+        assert_eq!(plan_feeds(std::slice::from_ref(&want), &[]), vec![FeedAction::Add(want.clone())]);
+        assert_eq!(said_groups(&want.groups), "evt-drill, evt-drill-red");
+    }
+
+    #[test]
+    fn an_event_stream_is_listed_to_the_group_of_its_team() {
+        use crate::events::{GroupChannel, Placement};
+        use time::macros::datetime;
+        let (blue, red, staff) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let (alpha, bravo, charlie, delta) = (Uuid::from_u128(10), Uuid::from_u128(11), Uuid::from_u128(12), Uuid::from_u128(13));
+        let mut event = ScheduledEvent {
+            id: Uuid::from_u128(100),
+            starts_at: datetime!(2026-12-05 08:00 UTC),
+            ends_at: datetime!(2026-12-05 18:00 UTC),
+            cancelled_at: None,
+            groups: vec![
+                GroupChannel { id: blue, channel: "evt-drill".into() },
+                GroupChannel { id: red, channel: "evt-drill-red".into() },
+                GroupChannel { id: staff, channel: "evt-drill-staff".into() },
+            ],
+            teams: [alpha, bravo, charlie].into(),
+            team_placements: [(bravo, Placement::Group(red)), (charlie, Placement::Observer)].into(),
+            access_placements: Default::default(),
+        };
+        let every = groups(&["evt-drill", "evt-drill-red", "evt-drill-staff"]);
+        assert_eq!(event_feed_groups(&event, alpha, false), groups(&["evt-drill"]), "a team nobody placed: the first group");
+        assert_eq!(event_feed_groups(&event, bravo, false), groups(&["evt-drill-red"]));
+        assert_eq!(event_feed_groups(&event, charlie, false), every, "a team that observes: every channel");
+        assert_eq!(event_feed_groups(&event, bravo, true), every, "the organisers show it to every group");
+        assert!(event_feed_groups(&event, delta, true).is_empty(), "a team that does not take part: listed to nobody");
+        // Moved to another group: listed there, and no longer where it was.
+        event.team_placements.insert(bravo, Placement::Group(staff));
+        assert_eq!(event_feed_groups(&event, bravo, false), groups(&["evt-drill-staff"]));
+        // A group added during the event is among "every group" at once.
+        event.groups.push(GroupChannel { id: Uuid::from_u128(4), channel: "evt-drill-press".into() });
+        assert!(event_feed_groups(&event, alpha, true).contains("evt-drill-press"));
     }
 }

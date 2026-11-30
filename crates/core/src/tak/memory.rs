@@ -7,7 +7,10 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use time::{Duration, OffsetDateTime};
 
-use super::{DeviceProfile, EnrolledCertificate, IssuedCertificate, ProfileFile, ProfileKind, Subscription, TakError, TakServer, VideoFeed};
+use super::{
+    directed_groups, DeviceProfile, DirectedGroups, EnrolledCertificate, IssuedCertificate, ProfileFile, ProfileKind,
+    Subscription, TakError, TakServer, VideoFeed,
+};
 
 #[derive(Default)]
 struct State {
@@ -21,8 +24,12 @@ struct State {
     /// Sessions whose next cut answers an error: its status, and whether the session is
     /// closed anyway.
     faulty_cuts: BTreeMap<String, (u16, bool)>,
-    /// Video feeds and the group each one was registered for.
-    video_feeds: Vec<(VideoFeed, String)>,
+    /// Channels each account switched off on its device, as LDAP group names.
+    switched_off: BTreeMap<String, Vec<String>>,
+    /// The next call whose name starts with this fails, once.
+    failing: Option<String>,
+    /// Video feeds and the groups each one was registered for.
+    video_feeds: Vec<(VideoFeed, Vec<String>)>,
     /// Sessions listed with no connection behind them: no cut or revocation removes them.
     leftovers: BTreeSet<String>,
     /// Device profiles and their files.
@@ -61,15 +68,39 @@ impl MemoryTakServer {
         id
     }
 
-    pub fn add_subscription(&self, uid: &str, username: &str, groups: &[&str]) {
+    /// Adds a session of an account that was in these LDAP groups when its groups were last
+    /// read: as TAK Server does, a plain name gives the group in both directions, `X_READ`
+    /// gives `X` OUT only and `X_WRITE` gives `X` IN only.
+    pub fn add_subscription(&self, uid: &str, username: &str, ldap_groups: &[&str]) {
         self.state.lock().unwrap().subscriptions.push(Subscription {
             subscription_uid: uid.into(),
             username: username.into(),
             callsign: None,
             client_uid: None,
-            groups: groups.iter().map(|g| g.to_string()).collect(),
+            groups: directed_groups(ldap_groups.iter().copied()),
             ..Default::default()
         });
+    }
+
+    /// Makes the open sessions of `username` hold what these LDAP groups give, as TAK Server
+    /// does within a second of a refresh of the account's groups.
+    pub fn set_session_groups(&self, username: &str, ldap_groups: &[&str]) {
+        let groups = directed_groups(ldap_groups.iter().copied());
+        for session in self.state.lock().unwrap().subscriptions.iter_mut().filter(|s| s.username == username) {
+            session.groups = groups.clone();
+        }
+    }
+
+    /// The account switches these channels off on its device (the others on), as ATAK's
+    /// Channels tool does: TAK Server keeps the choice with the account, and its open
+    /// sessions no longer list those groups.
+    pub fn switch_off(&self, username: &str, channels: &[&str]) {
+        let mut s = self.state.lock().unwrap();
+        let off = directed_groups(channels.iter().copied());
+        for session in s.subscriptions.iter_mut().filter(|x| x.username == username) {
+            session.groups.retain(|g| !off.contains(g));
+        }
+        s.switched_off.insert(username.into(), channels.iter().map(|c| c.to_string()).collect());
     }
 
     /// Adds an entry TAK Server 5.8 keeps listing after the connection is gone, as it does when
@@ -92,14 +123,19 @@ impl MemoryTakServer {
         self.state.lock().unwrap().faulty_cuts.insert(uid.into(), (status, closes));
     }
 
-    /// The video feeds registered, with their group.
-    pub fn video_feeds_by_group(&self) -> Vec<(VideoFeed, String)> {
+    /// Makes the next call whose name starts with `call` (`add_video_feed`) fail, once.
+    pub fn fail_call(&self, call: &str) {
+        self.state.lock().unwrap().failing = Some(call.into());
+    }
+
+    /// The video feeds registered, with their groups.
+    pub fn video_feeds_by_group(&self) -> Vec<(VideoFeed, Vec<String>)> {
         self.state.lock().unwrap().video_feeds.clone()
     }
 
     /// Adds a feed, as if someone had registered it in TAK Server's own pages.
     pub fn add_foreign_video_feed(&self, feed: VideoFeed, group: &str) {
-        self.state.lock().unwrap().video_feeds.push((feed, group.into()));
+        self.state.lock().unwrap().video_feeds.push((feed, vec![group.into()]));
     }
 
     /// The device profiles, each with its files.
@@ -153,6 +189,10 @@ impl MemoryTakServer {
         if s.down {
             return Err(TakError::Unavailable("memory TAK Server set unavailable".into()));
         }
+        if s.failing.as_ref().is_some_and(|failing| call.starts_with(failing.as_str())) {
+            s.failing = None;
+            return Err(TakError::Status { call, status: 500 });
+        }
         s.calls.push(call);
         Ok(s)
     }
@@ -167,6 +207,11 @@ impl TakServer for MemoryTakServer {
 
     async fn refresh_groups(&self, username: &str) -> Result<(), TakError> {
         self.enter(format!("refresh_groups {username}")).map(|_| ())
+    }
+
+    async fn switched_off_groups(&self, username: &str) -> Result<DirectedGroups, TakError> {
+        let s = self.enter(format!("switched_off_groups {username}"))?;
+        Ok(directed_groups(s.switched_off.get(username).into_iter().flatten().map(String::as_str)))
     }
 
     async fn subscriptions(&self) -> Result<Vec<Subscription>, TakError> {
@@ -245,8 +290,14 @@ impl TakServer for MemoryTakServer {
         Ok(self.enter("video_feeds".into())?.video_feeds.iter().map(|(f, _)| f.clone()).collect())
     }
 
-    async fn add_video_feed(&self, feed: &VideoFeed, group: &str) -> Result<(), TakError> {
-        self.enter(format!("add_video_feed {} {group}", feed.uid))?.video_feeds.push((feed.clone(), group.into()));
+    async fn add_video_feed(&self, feed: &VideoFeed, groups: &[String]) -> Result<(), TakError> {
+        let mut s = self.enter(format!("add_video_feed {} {}", feed.uid, groups.join(",")))?;
+        // As TAK Server does: a feed it already lists for one of these groups is updated, and
+        // keeps the groups it has.
+        match s.video_feeds.iter_mut().find(|(f, g)| f.uid == feed.uid && g.iter().any(|g| groups.contains(g))) {
+            Some((f, _)) => *f = feed.clone(),
+            None => s.video_feeds.push((feed.clone(), groups.to_vec())),
+        }
         Ok(())
     }
 

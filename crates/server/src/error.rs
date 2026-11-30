@@ -97,6 +97,29 @@ api_errors! {
     TeamAlreadyInEvent => ("team_already_in_event", CONFLICT),
     /// No invitation to this event is waiting for the team's answer.
     EventInvitationNotPending => ("event_invitation_not_pending", CONFLICT),
+    /// The name part of a channel is not lowercase letters, digits and single dashes, or is
+    /// too short or too long.
+    InvalidChannelName => ("invalid_channel_name", BAD_REQUEST),
+    /// The day sent for an event's channel is not a date, or not the day the event starts.
+    InvalidChannelDate => ("invalid_channel_date", BAD_REQUEST),
+    /// The channel was given before, to a group of this event or to another event: a channel
+    /// is never given twice.
+    ChannelNameTaken => ("channel_name_taken", CONFLICT),
+    /// The display name of a group is empty or longer than 40 characters.
+    InvalidGroupName => ("invalid_group_name", BAD_REQUEST),
+    /// Another group of the event has this display name.
+    GroupNameTaken => ("group_name_taken", CONFLICT),
+    /// The event already has the maximum number of groups.
+    TooManyEventGroups => ("too_many_event_groups", CONFLICT),
+    /// The event has started: its groups can no longer be deleted.
+    EventStarted => ("event_started", CONFLICT),
+    /// The first group of an event cannot be deleted.
+    FirstEventGroup => ("first_event_group", CONFLICT),
+    /// A shared access is its team: it cannot be placed apart from it.
+    SharedAccessFollowsTeam => ("shared_access_follows_team", CONFLICT),
+    /// The team observes the event: it sends nothing to its channels from TeamTAK, where
+    /// its name would show to the groups it watches.
+    ObserversSendNothing => ("observers_send_nothing", CONFLICT),
     /// The host agent is not installed or does not answer: nothing was done.
     AgentUnavailable => ("agent_unavailable", SERVICE_UNAVAILABLE),
     /// The host agent is in the middle of another action (a backup, a restart).
@@ -220,6 +243,8 @@ impl From<teamtak_core::events::EventError> for ApiError {
             EventError::NotInvited => ApiError::EventInvitationNotPending,
             // A team that does not take part is not in the event for the caller.
             EventError::NotParticipating => ApiError::NotFound,
+            EventError::Started => ApiError::EventStarted,
+            EventError::FirstGroup => ApiError::FirstEventGroup,
         }
     }
 }

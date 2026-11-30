@@ -67,6 +67,11 @@ copy, then restored to their original content.
 | 8446 | Enrollment, LDAP username + password |
 | 3890 | OpenLDAP (for the tests) |
 
+When another stack holds these ports (the local TeamTAK stack has 8089, 8443 and 8446), add
+`TAK_COT_HOST_PORT`, `TAK_API_HOST_PORT` and `TAK_ENROLL_HOST_PORT` to `work/.env` before
+`docker compose up -d`: the tests read them too. `SPIKE_BIND_ADDR` publishes the three TAK Server
+ports on another address of the machine, its LAN address for a check with a real phone.
+
 The server certificate is issued for the name `takserver`. The test scripts connect to `127.0.0.1`
 and verify that name. To open the admin UI in a browser: import `work/tak/certs/admin.p12` (password:
 `TAK_CERT_PASSWORD` in `work/.env`), add `127.0.0.1 takserver` to `/etc/hosts`, then open
@@ -91,6 +96,7 @@ About ten minutes. Full output goes to `work/results/`. Each script also runs on
 | `t6_data_package.py` | 6 — connection zips and QR strings |
 | `t7_ldap_ui.py` | 7 — API behind the "Manage LDAP Users" UI (restarts TAK Server twice) |
 | `t8_monitoring.py` | 8 — monitoring APIs |
+| `t9_group_directions.py` | Event groups and observers, step A (`docs/PLAN.md`) — `_READ` and `_WRITE` LDAP groups: who sees whom, a direction changed on an open session, what the API and Enterprise Sync give by direction, a 48-character group name. `--phone 1`, `--phone 2`, `--phone off`: the scene for the check on a real ATAK |
 
 ATAK and iTAK clients are simulated by `tests/taklib.py`: a TLS connection to 8089 with a client
 certificate, one position sent per second, every received message recorded.

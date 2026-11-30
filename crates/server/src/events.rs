@@ -2,9 +2,21 @@
 //! duration the TAK accounts of the host and of every team that accepted share a dedicated
 //! group, shown as a channel in ATAK.
 //!
+//! An event is created with one group (`event_groups`), whose channel is the event's and is
+//! never given to another event (`channel_names`). `events.group_name` holds that first
+//! channel. Its organisers (the leaders of the host team, or the administrators for an event
+//! they organise) add other groups, and place each participating team, or a single access
+//! of one, in a group or among the observers (`event_placements`). They see the whole
+//! composition; a participating team sees where it stands itself and nothing of the other
+//! groups.
+//!
 //! An administrator can also organise an event: it has no host team, and the teams the
 //! administrator puts in it take part at once, without an invitation to answer
 //! (`/admin/events/…`).
+//!
+//! Video, maps and files follow the groups: the pages of a team ask [`open_events_of`] where
+//! the team stands in each event, and name the channel of its group (every channel of the
+//! event for a team that observes), never `events.group_name`.
 //!
 //! Nothing here writes to OpenLDAP or TAK Server. A handler changes the database, then runs
 //! a reconciliation pass, which gives each account the groups it must have at that instant
@@ -14,7 +26,7 @@
 //! Every request of a team names the team the caller acts for (`/teams/{id}/events/…`): the
 //! same account can lead the host team and be a plain member of an invited one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -22,29 +34,32 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use teamtak_core::events::{
-    changed_event_dates, clock_now, end_now, new_event_dates, next_participation, EventPhase, Participation,
-    ParticipationChange,
+    changed_event_dates, clock_now, end_now, group_deletion, group_display_name, new_event_dates, next_participation,
+    same_group_name, EventPhase, GroupChannel, Participation, ParticipationChange, Placement, ScheduledEvent, TakAccess,
+    MAX_EVENT_GROUPS,
 };
-use teamtak_core::names::event_group_name;
-use teamtak_core::policy::{can, Action, Actor};
+use teamtak_core::names::{
+    channel_date_fits, event_channel, event_channel_of_part, group_channel, group_channel_of_part, parse_channel_date, AccessKind,
+};
+use teamtak_core::policy::{can, AccessRef, Action, Actor};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, AdminAccount, CurrentAccount};
+use crate::channels;
 use crate::error::{ApiError, ApiResult};
-use crate::locale::{self, Template};
+use crate::locale::{self, AccessPlace, Template};
 use crate::maps;
 use crate::state::SharedState;
 use crate::teams::{apply_change, team_context, TeamContext};
+use crate::video;
 
 /// Events a team may host at the same time (scheduled or running).
 const MAX_OPEN_EVENTS_PER_TEAM: i64 = 20;
 /// Finished events shown in a team's list.
 const SHOWN_PAST_EVENTS: usize = 20;
-/// Serialises event creations, so two requests cannot take the same group name.
-const EVENT_NAME_LOCK: i64 = 7205002;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct EventRow {
@@ -143,17 +158,341 @@ fn rfc3339(t: OffsetDateTime) -> String {
     t.format(&Rfc3339).unwrap_or_default()
 }
 
-/// An event as JSON for one viewer. `relation` is `None` in the administration area, where
-/// the event is not looked at from a team.
+// ------------------------------------------------------------------ groups and placements
+
+/// A group of an event: its display name, which can change, and its channel, which cannot.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct GroupRow {
+    id: Uuid,
+    event_id: Uuid,
+    name: String,
+    channel: String,
+    position: i32,
+}
+
+/// An access of a team, as much of it as the organisers of an event need to recognise it:
+/// no secret, no e-mail address.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct AccessLine {
+    id: Uuid,
+    team_id: Uuid,
+    kind: String,
+    username: String,
+    /// The member an individual access belongs to; `None` for the others.
+    account_id: Option<Uuid>,
+    /// The label of an external access, the display name of the member for an individual
+    /// one (empty when the member gave none).
+    name: String,
+}
+
+/// Columns of [`AccessLine`], from `tak_accesses a` with its member in `accounts o`.
+macro_rules! access_line_columns {
+    () => {
+        "a.id, a.team_id, a.kind, a.username, a.account_id, \
+         CASE WHEN a.kind = 'external' THEN a.label ELSE coalesce(o.display_name, '') END AS name"
+    };
+}
+
+impl AccessLine {
+    fn kind(&self) -> AccessKind {
+        AccessKind::parse(&self.kind).unwrap_or(AccessKind::External)
+    }
+
+    /// The access as the rules of the groups look at it. Its team's own group plays no part
+    /// in where it stands in an event.
+    fn rules(&self) -> TakAccess<'_> {
+        TakAccess { id: self.id, kind: self.kind(), team_id: self.team_id, team_slug: "", team_is_active: true }
+    }
+
+    /// How an e-mail names it: its TAK username, and who it is for when that is known.
+    fn said(&self) -> String {
+        if self.name.is_empty() {
+            self.username.clone()
+        } else {
+            format!("{} ({})", self.username, self.name)
+        }
+    }
+
+    fn json(&self, placement: Option<Placement>) -> Value {
+        json!({
+            "id": self.id,
+            "kind": self.kind,
+            "name": self.name,
+            "username": self.username,
+            "placement": placement.map(placement_json),
+        })
+    }
+}
+
+/// A row of `event_placements`: a team, or an access with what names it (the columns of
+/// [`AccessLine`], empty for a team's row).
+#[derive(Debug, sqlx::FromRow)]
+struct PlacementRow {
+    event_id: Uuid,
+    placed_team_id: Option<Uuid>,
+    role: String,
+    group_id: Option<Uuid>,
+    id: Option<Uuid>,
+    team_id: Option<Uuid>,
+    kind: Option<String>,
+    username: Option<String>,
+    account_id: Option<Uuid>,
+    name: Option<String>,
+}
+
+impl PlacementRow {
+    /// The access this row places, when it places one.
+    fn access(&self) -> Option<AccessLine> {
+        Some(AccessLine {
+            id: self.id?,
+            team_id: self.team_id?,
+            kind: self.kind.clone()?,
+            username: self.username.clone()?,
+            account_id: self.account_id,
+            name: self.name.clone().unwrap_or_default(),
+        })
+    }
+}
+
+/// The groups of an event and where its organisers placed teams and single accesses, as
+/// stored. Where a team or an access stands is told by the rule of the core
+/// ([`ScheduledEvent::team_placement`], [`ScheduledEvent::access_placement`]), never
+/// recomputed here: see [`Composition::standing`].
+#[derive(Debug, Clone, Default)]
+struct Composition {
+    /// In their order: the first one is the event's first group.
+    groups: Vec<GroupRow>,
+    team_placements: BTreeMap<Uuid, Placement>,
+    /// The accesses placed apart from their team, and where.
+    placed: Vec<(AccessLine, Placement)>,
+}
+
+impl Composition {
+    /// The event as the rules of the groups read it, with `teams` as the teams that stand
+    /// in it. The reconciliation counts the host and the teams that accepted; a view or an
+    /// e-mail also asks where an invited team would stand.
+    fn standing(&self, event: &EventRow, teams: impl IntoIterator<Item = Uuid>) -> ScheduledEvent {
+        ScheduledEvent {
+            id: event.id,
+            starts_at: event.starts_at,
+            ends_at: event.ends_at,
+            cancelled_at: event.cancelled_at,
+            groups: self.groups.iter().map(|g| GroupChannel { id: g.id, channel: g.channel.clone() }).collect(),
+            teams: teams.into_iter().collect(),
+            team_placements: self.team_placements.clone(),
+            access_placements: self.placed.iter().map(|(access, placement)| (access.id, *placement)).collect(),
+        }
+    }
+
+    fn group(&self, id: Uuid) -> Option<&GroupRow> {
+        self.groups.iter().find(|g| g.id == id)
+    }
+
+    /// The channel a placement gives: the one of its group, or every channel of the event
+    /// for an observer.
+    fn channels(&self, placement: Option<Placement>) -> String {
+        match placement {
+            Some(Placement::Group(id)) => self.group(id).map(|g| g.channel.clone()).unwrap_or_default(),
+            Some(Placement::Observer) => self.groups.iter().map(|g| g.channel.as_str()).collect::<Vec<_>>().join(", "),
+            None => String::new(),
+        }
+    }
+
+    fn group_json(&self, group: &GroupRow, deletable: bool) -> Value {
+        json!({
+            "id": group.id,
+            "name": group.name,
+            "channel": group.channel,
+            "position": group.position,
+            "deletable": deletable,
+        })
+    }
+}
+
+fn placement_json(placement: Placement) -> Value {
+    match placement {
+        Placement::Group(id) => json!({ "role": placement.role(), "group_id": id }),
+        Placement::Observer => json!({ "role": placement.role(), "group_id": null }),
+    }
+}
+
+/// The groups and the placements of some events.
+async fn compositions(db: &sqlx::PgPool, event_ids: &[Uuid]) -> sqlx::Result<BTreeMap<Uuid, Composition>> {
+    let groups: Vec<GroupRow> = sqlx::query_as(
+        "SELECT id, event_id, name, channel, position FROM event_groups
+          WHERE event_id = ANY($1) ORDER BY position, created_at, id",
+    )
+    .bind(event_ids)
+    .fetch_all(db)
+    .await?;
+    let placements: Vec<PlacementRow> = sqlx::query_as(concat!(
+        "SELECT p.event_id, p.team_id AS placed_team_id, p.role, p.group_id, ",
+        access_line_columns!(),
+        " FROM event_placements p
+           LEFT JOIN tak_accesses a ON a.id = p.access_id
+           LEFT JOIN accounts o ON o.id = a.account_id
+          WHERE p.event_id = ANY($1)
+          ORDER BY a.kind DESC, a.created_at, a.id"
+    ))
+    .bind(event_ids)
+    .fetch_all(db)
+    .await?;
+    let mut by_event: BTreeMap<Uuid, Composition> = BTreeMap::new();
+    for group in groups {
+        by_event.entry(group.event_id).or_default().groups.push(group);
+    }
+    for row in placements {
+        let composition = by_event.entry(row.event_id).or_default();
+        // A row the table's own checks forbid would be skipped, as the reconciliation does.
+        let Some(placement) = Placement::from_row(&row.role, row.group_id) else { continue };
+        match (row.placed_team_id, row.access()) {
+            (Some(team), None) => {
+                composition.team_placements.insert(team, placement);
+            }
+            (None, Some(access)) => composition.placed.push((access, placement)),
+            _ => continue,
+        }
+    }
+    Ok(by_event)
+}
+
+// ------------------------------------------------ where a team stands: video, maps and files
+
+/// The events as the rules of the groups read them, each with the teams that take part in
+/// it: its host and those that accepted.
+pub async fn standings(db: &sqlx::PgPool, event_ids: &[Uuid]) -> sqlx::Result<BTreeMap<Uuid, ScheduledEvent>> {
+    let events: Vec<EventRow> = sqlx::query_as(concat!("SELECT ", event_columns!(), " FROM events e WHERE e.id = ANY($1)"))
+        .bind(event_ids)
+        .fetch_all(db)
+        .await?;
+    standings_of(db, &events).await
+}
+
+async fn standings_of(db: &sqlx::PgPool, events: &[EventRow]) -> sqlx::Result<BTreeMap<Uuid, ScheduledEvent>> {
+    let ids: Vec<Uuid> = events.iter().map(|e| e.id).collect();
+    let accepted: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT event_id, team_id FROM event_teams WHERE event_id = ANY($1) AND status = 'accepted'")
+            .bind(&ids)
+            .fetch_all(db)
+            .await?;
+    let mut compositions = compositions(db, &ids).await?;
+    Ok(events
+        .iter()
+        .map(|event| {
+            let teams =
+                event.host_team_id.into_iter().chain(accepted.iter().filter(|(e, _)| *e == event.id).map(|(_, team)| *team));
+            (event.id, compositions.remove(&event.id).unwrap_or_default().standing(event, teams))
+        })
+        .collect())
+}
+
+/// An event that is not over and that a team takes part in (it hosts it, or accepted), with
+/// where the team stands in it: what its video, maps and files pages go by.
+#[derive(Debug, Clone)]
+pub struct TeamEvent {
+    pub id: Uuid,
+    pub name: String,
+    /// The event's own channel, the one of its first group. Not what the team has: see
+    /// [`TeamEvent::channels`].
+    pub channel: String,
+    pub host_team_id: Option<Uuid>,
+    pub phase: EventPhase,
+    /// The event as the rules of the groups read it.
+    pub standing: ScheduledEvent,
+    /// The channels the team's devices have while the event runs: the one of the group it
+    /// plays in, or every channel of the event when it observes.
+    pub channels: Vec<String>,
+    /// The team takes part as an observer.
+    pub observes: bool,
+}
+
+impl TeamEvent {
+    pub fn is_running(&self) -> bool {
+        self.phase == EventPhase::Running
+    }
+
+    /// What every page says of the event's channel for this team: `group` is the channel of
+    /// the team's group (the event's first channel for a team that observes), `groups` every
+    /// channel its devices have.
+    pub fn channel_json(&self) -> serde_json::Map<String, Value> {
+        let said = json!({
+            "group": self.channels.first().unwrap_or(&self.channel),
+            "groups": self.channels,
+            "observes": self.observes,
+            "kind": "event",
+            "name": self.name,
+            "event_id": self.id,
+            "phase": self.phase.as_str(),
+        });
+        match said {
+            Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        }
+    }
+}
+
+/// The events of a team that are not over and that it takes part in, in the order they
+/// start.
+pub async fn open_events_of(db: &sqlx::PgPool, team_id: Uuid, now: OffsetDateTime) -> sqlx::Result<Vec<TeamEvent>> {
+    let rows: Vec<EventRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        event_columns!(),
+        " FROM events e LEFT JOIN event_teams p ON p.event_id = e.id AND p.team_id = $1
+          WHERE (e.host_team_id = $1 OR p.status = 'accepted') AND e.cancelled_at IS NULL AND e.ends_at > $2
+          ORDER BY e.starts_at, e.id"
+    ))
+    .bind(team_id)
+    .bind(now)
+    .fetch_all(db)
+    .await?;
+    let rows: Vec<EventRow> = rows.into_iter().filter(|e| e.phase(now).is_open()).collect();
+    let mut standings = standings_of(db, &rows).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|event| {
+            let standing = standings.remove(&event.id)?;
+            Some(TeamEvent {
+                id: event.id,
+                phase: event.phase(now),
+                channels: standing.team_channels(team_id),
+                observes: standing.team_is_observer(team_id),
+                name: event.name,
+                channel: event.group_name,
+                host_team_id: event.host_team_id,
+                standing,
+            })
+        })
+        .collect())
+}
+
+/// Who looks at an event.
+#[derive(Debug, Clone, Copy)]
+struct Viewer {
+    /// `None` in the administration area, where the event is not looked at from a team.
+    relation: Option<Relation>,
+    /// The team the event is looked at from.
+    team_id: Option<Uuid>,
+    account_id: Uuid,
+    actor: Actor,
+}
+
+/// An event as JSON for one viewer.
 ///
-/// Everyone who sees the event sees its name, dates, state, and the teams that take part
-/// (the host and those that accepted). The rest of the invitation list (waiting, declined,
-/// left, removed) and the team identifiers are for those who run the event, the leaders of
-/// the host team, and for administrators.
+/// Everyone who sees the event sees its name, dates and state. Those who run it, the
+/// leaders of the host team, and the administrators see everything: the whole invitation
+/// list (waiting, declined, left, removed) with the team identifiers, every group, and
+/// where each team and each access placed apart stands, observers included.
+///
+/// A participating team sees where it stands itself: its own group, by name and channel,
+/// the teams that play in that same group, and the placement of its own accesses (a member,
+/// of the accesses they may use). It learns nothing of the other groups, nor of who
+/// observes: with a single group, that is every team that takes part, as before groups
+/// existed.
 ///
 /// An event the administrators organise is run from the administration area only: seen from
 /// a team, it is one the team takes part in, which its leaders can leave.
-fn event_view(event: &EventRow, links: &[&TeamLink], relation: Option<Relation>, actor: Actor, now: OffsetDateTime) -> Value {
+fn event_view(event: &EventRow, links: &[&TeamLink], composition: &Composition, viewer: Viewer, now: OffsetDateTime) -> Value {
+    let Viewer { relation, actor, .. } = viewer;
     let phase = event.phase(now);
     let open = phase.is_open();
     let hosts = relation == Some(Relation::Host);
@@ -161,18 +500,66 @@ fn event_view(event: &EventRow, links: &[&TeamLink], relation: Option<Relation>,
     let runs = (hosts && can(actor, Action::ManageEvent))
         || (in_admin_area && event.organized_by_admin() && can(actor, Action::OrganizeEvent));
     let manage = runs && open;
-    let everything = actor.is_admin || runs;
+    let everything = actor.is_admin || (hosts && can(actor, Action::ViewEventComposition));
     let id_of = |id: Uuid| everything.then_some(id);
+
+    // Where everyone stands, an invited team included: it is told where it would be.
+    let concerned = links.iter().filter(|l| Relation::of_status(&l.status).is_some()).map(|l| l.team_id);
+    let standing = composition.standing(event, event.host_team_id.into_iter().chain(concerned));
+    let own = viewer.team_id.and_then(|team| standing.team_placement(team));
+    // Two teams see each other in the event when they play in the same group.
+    let beside = |team: Uuid| {
+        Some(team) == viewer.team_id
+            || matches!((own, standing.team_placement(team)), (Some(Placement::Group(a)), Some(Placement::Group(b))) if a == b)
+    };
+    let team_json = |id: Uuid, name: &str, status: &str| {
+        json!({
+            "team_id": id_of(id),
+            "name": name,
+            "status": status,
+            "placement": standing.team_placement(id).map(placement_json),
+        })
+    };
 
     let mut teams = Vec::new();
     if let Some(host) = &event.host_team_name {
-        teams.push(json!({ "team_id": event.host_team_id.and_then(id_of), "name": host, "status": "host" }));
-    }
-    for link in links {
-        if everything || link.status == Participation::Accepted.as_str() {
-            teams.push(json!({ "team_id": id_of(link.team_id), "name": link.name, "status": link.status }));
+        match event.host_team_id {
+            Some(id) if everything || beside(id) => teams.push(team_json(id, host, "host")),
+            Some(_) => {}
+            // The host team was deleted: its name is all that is left of it.
+            None => teams.push(json!({ "team_id": null, "name": host, "status": "host", "placement": null })),
         }
     }
+    for link in links {
+        if everything || (link.status == Participation::Accepted.as_str() && beside(link.team_id)) {
+            teams.push(team_json(link.team_id, &link.name, &link.status));
+        }
+    }
+
+    // The accesses of the viewer's team placed apart from it, those the viewer may use.
+    let own_accesses: Vec<(&AccessLine, Placement)> = composition
+        .placed
+        .iter()
+        .filter(|(access, _)| Some(access.team_id) == viewer.team_id)
+        .filter(|(access, _)| {
+            let own_access = AccessRef { kind: access.kind(), owned_by_actor: access.account_id == Some(viewer.account_id) };
+            everything || can(actor, Action::UseAccess(own_access))
+        })
+        .filter_map(|(access, _)| Some((access, standing.access_placement(&access.rules())?)))
+        .collect();
+    let shown = |group: &GroupRow| {
+        everything
+            || own == Some(Placement::Group(group.id))
+            || own_accesses.iter().any(|(_, placement)| *placement == Placement::Group(group.id))
+    };
+    let groups: Vec<Value> = composition
+        .groups
+        .iter()
+        .enumerate()
+        .filter(|(_, group)| shown(group))
+        .map(|(index, group)| composition.group_json(group, manage && group_deletion(phase, index == 0).is_ok()))
+        .collect();
+
     json!({
         "id": event.id,
         "name": event.name,
@@ -186,6 +573,9 @@ fn event_view(event: &EventRow, links: &[&TeamLink], relation: Option<Relation>,
         "host_team_name": event.host_team_name,
         "relation": relation.map(Relation::as_str),
         "teams": teams,
+        "groups": groups,
+        "placement": own.map(placement_json),
+        "access_placements": own_accesses.iter().map(|(access, placement)| access.json(Some(*placement))).collect::<Vec<_>>(),
         "permissions": {
             "manage": manage,
             "end": manage && phase == EventPhase::Running,
@@ -227,19 +617,26 @@ async fn links_of(state: &SharedState, event_ids: &[Uuid]) -> ApiResult<BTreeMap
     Ok(by_event)
 }
 
+/// The events as one account sees them, from the team `team_id` or from the administration
+/// area (`None`).
 async fn views(
     state: &SharedState,
     events: &[(EventRow, Option<Relation>)],
+    team_id: Option<Uuid>,
+    account: &Account,
     actor: Actor,
     now: OffsetDateTime,
 ) -> ApiResult<Vec<Value>> {
     let ids: Vec<Uuid> = events.iter().map(|(e, _)| e.id).collect();
     let links = links_of(state, &ids).await?;
+    let compositions = compositions(&state.db, &ids).await?;
+    let nothing = Composition::default();
     Ok(events
         .iter()
         .map(|(event, relation)| {
             let of_event: Vec<&TeamLink> = links.get(&event.id).map(|l| l.iter().collect()).unwrap_or_default();
-            event_view(event, &of_event, *relation, actor, now)
+            let viewer = Viewer { relation: *relation, team_id, account_id: account.id, actor };
+            event_view(event, &of_event, compositions.get(&event.id).unwrap_or(&nothing), viewer, now)
         })
         .collect())
 }
@@ -282,7 +679,7 @@ pub async fn list_team_events(
     events.truncate(open + SHOWN_PAST_EVENTS);
 
     Ok(Json(json!({
-        "events": views(&state, &events, ctx.actor, now).await?,
+        "events": views(&state, &events, Some(team_id), &account, ctx.actor, now).await?,
         "permissions": {
             "create": ctx.team.require_active().is_ok() && can(ctx.actor, Action::CreateEvent),
         },
@@ -316,6 +713,22 @@ pub struct CreateEventBody {
     starts_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     ends_at: OffsetDateTime,
+    #[serde(flatten)]
+    channel: ChannelChoice,
+}
+
+/// The channel of a new event as its organiser confirmed it in the form. The prefix and the
+/// date are always there: only the name part between them can be chosen.
+#[derive(Deserialize, Default)]
+pub struct ChannelChoice {
+    /// The name part: lowercase letters, digits and single dashes. Missing: the slug of the
+    /// event's name.
+    #[serde(default)]
+    channel_name: Option<String>,
+    /// The day the event starts where its organiser is, `YYYY-MM-DD`: the browser's local
+    /// date. Missing: the day of the start in UTC.
+    #[serde(default)]
+    channel_date: Option<String>,
 }
 
 /// `POST /api/teams/{id}/events`: a leader creates an event hosted by their team. No
@@ -329,12 +742,12 @@ pub async fn create_event(
     let ctx = team_context(&state, team_id, &account).await?;
     ctx.require(Action::CreateEvent)?;
     ctx.team.require_active()?;
-    let (name, group_name) = event_names(&body.name)?;
     let now = clock_now();
     let (starts_at, ends_at) = new_event_dates(body.starts_at, body.ends_at, now)?;
+    let NewEventNames { name, channel: group_name, taken } = event_names(&body.name, starts_at, &body.channel)?;
 
     let mut tx = state.db.begin().await?;
-    lock_group_name(&mut tx, &group_name, now).await?;
+    take_channel(&mut tx, &group_name, taken).await?;
     let (hosted,): (i64,) =
         sqlx::query_as("SELECT count(*) FROM events WHERE host_team_id = $1 AND cancelled_at IS NULL AND ends_at > $2")
             .bind(team_id)
@@ -359,6 +772,7 @@ pub async fn create_event(
     .bind(account.id)
     .execute(&mut *tx)
     .await?;
+    insert_first_group(&mut tx, id, &name, &group_name).await?;
     tx.commit().await?;
     tracing::info!(event = %group_name, host = %ctx.team.slug, %starts_at, %ends_at, by = %account.email, "event created");
     let details = Details::new().time(Detail::StartsAt, starts_at).time(Detail::EndsAt, ends_at);
@@ -378,29 +792,72 @@ fn created_view(id: Uuid, group_name: &str, starts_at: OffsetDateTime, ends_at: 
     })
 }
 
-/// The name of a new event, spaces tidied, and the name of its TAK group.
-fn event_names(raw: &str) -> ApiResult<(String, String)> {
+/// What a new event is called.
+#[derive(Debug, PartialEq, Eq)]
+struct NewEventNames {
+    /// Its name, spaces tidied.
+    name: String,
+    /// Its channel: the TAK group of its first group.
+    channel: String,
+    /// What to answer when that channel was given before: the organiser must change the
+    /// event's name, or the channel name they chose themselves.
+    taken: ApiError,
+}
+
+/// The name of a new event and its channel, `evt-<name part>-<YYMMDD>`.
+///
+/// The form proposes the channel and its organiser confirms it: the name part comes as they
+/// left it, and the date is their local day, which the server only checks against the start
+/// it stores in UTC. Without them the name part is the slug of the event's name and the
+/// date the day of the start in UTC.
+fn event_names(raw: &str, starts_at: OffsetDateTime, choice: &ChannelChoice) -> ApiResult<NewEventNames> {
     let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if !(2..=60).contains(&name.chars().count()) || name.chars().any(char::is_control) {
         return Err(ApiError::InvalidInput);
     }
-    let group_name = event_group_name(&name).ok_or(ApiError::InvalidEventName)?;
-    Ok((name, group_name))
+    let date = match choice.channel_date.as_deref() {
+        Some(day) => parse_channel_date(day).filter(|d| channel_date_fits(*d, starts_at)).ok_or(ApiError::InvalidChannelDate)?,
+        None => starts_at.to_offset(time::UtcOffset::UTC).date(),
+    };
+    let proposed = event_channel(&name, date);
+    let (channel, taken) = match choice.channel_name.as_deref() {
+        Some(part) => {
+            let channel = event_channel_of_part(part, date).ok_or(ApiError::InvalidChannelName)?;
+            // Left as proposed, it is the event's name that must change.
+            let taken = if proposed.as_deref() == Some(&channel) { ApiError::EventNameTaken } else { ApiError::ChannelNameTaken };
+            (channel, taken)
+        }
+        None => (proposed.ok_or(ApiError::InvalidEventName)?, ApiError::EventNameTaken),
+    };
+    Ok(NewEventNames { name, channel, taken })
 }
 
-/// Takes the lock that serialises event creations, then refuses a group name already held
-/// by an event that is not over. The lock lasts until the transaction ends.
-async fn lock_group_name(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, group_name: &str, now: OffsetDateTime) -> ApiResult<()> {
-    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(EVENT_NAME_LOCK).execute(&mut **tx).await?;
-    let (taken,): (bool,) =
-        sqlx::query_as("SELECT EXISTS (SELECT 1 FROM events WHERE group_name = $1 AND cancelled_at IS NULL AND ends_at > $2)")
-            .bind(group_name)
-            .bind(now)
-            .fetch_one(&mut **tx)
-            .await?;
-    if taken {
-        return Err(ApiError::EventNameTaken);
+/// Takes the channel of a new event for good, or refuses with `taken` a name that was given
+/// before, to an event that is over as well: its missions and files would go to the new one.
+/// Undone with the transaction if the event is not created after all.
+async fn take_channel(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, channel: &str, taken: ApiError) -> ApiResult<()> {
+    if channels::register(tx, channel).await? {
+        Ok(())
+    } else {
+        Err(taken)
     }
+}
+
+/// Creates the first group of a new event: it bears the event's name and its channel is the
+/// event's. A team nobody placed is in it.
+async fn insert_first_group(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: Uuid,
+    name: &str,
+    channel: &str,
+) -> ApiResult<()> {
+    sqlx::query("INSERT INTO event_groups (id, event_id, name, channel, position) VALUES ($1, $2, $3, $4, 0)")
+        .bind(Uuid::new_v4())
+        .bind(event_id)
+        .bind(name)
+        .bind(channel)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -474,20 +931,34 @@ async fn participation(
     Ok(status.and_then(|(s,)| Participation::parse(&s)))
 }
 
+/// What a change of participation did.
+struct ParticipationChanged {
+    event: EventRow,
+    /// The participation the team had.
+    previous: Option<Participation>,
+    /// The group the team was placed in, or that it observes, when the organisers chose it
+    /// while inviting it.
+    placed: Option<Placed>,
+}
+
 /// Applies one change to a team's participation, under the rule of
-/// `events::next_participation`. Returns the event and the participation the team had.
+/// `events::next_participation`. `place` is where the organisers put a team they invite or
+/// assign; a team that declines, leaves or is removed loses its placement and those of its
+/// accesses, so nothing of them comes back if it is invited again.
 async fn change_participation(
     state: &SharedState,
     event_id: Uuid,
     team_id: Uuid,
     change: ParticipationChange,
+    place: Option<Placement>,
     by: &Account,
-) -> ApiResult<(EventRow, Option<Participation>)> {
+) -> ApiResult<ParticipationChanged> {
     let now = clock_now();
     let mut tx = state.db.begin().await?;
     let event = lock_event(&mut tx, event_id).await?;
     let current = participation(&mut tx, event_id, team_id).await?;
     let next = next_participation(event.phase(now), current, change)?;
+    let mut placed = None;
     if matches!(change, ParticipationChange::Invite | ParticipationChange::Assign) {
         // A team an administrator puts in an event has nothing to answer: the administrator
         // stands as the one who invited it and as the one who said yes.
@@ -508,23 +979,66 @@ async fn change_participation(
         .bind(assigned.then_some(now))
         .execute(&mut *tx)
         .await?;
+        if let Some(placement) = place {
+            placed = Some(store_team_placement(&mut tx, event_id, team_id, placement, by).await?);
+        }
     } else {
-        sqlx::query("UPDATE event_teams SET status = $3, answered_by = $4, answered_at = $5 WHERE event_id = $1 AND team_id = $2")
-            .bind(event_id)
-            .bind(team_id)
-            .bind(next.as_str())
-            .bind(by.id)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE event_teams SET status = $3, answered_by = $4, answered_at = $5 WHERE event_id = $1 AND team_id = $2",
+        )
+        .bind(event_id)
+        .bind(team_id)
+        .bind(next.as_str())
+        .bind(by.id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        if matches!(next, Participation::Declined | Participation::Left | Participation::Removed) {
+            forget_placements(&mut tx, event_id, team_id).await?;
+        }
     }
     tx.commit().await?;
-    Ok((event, current))
+    Ok(ParticipationChanged { event, previous: current, placed })
+}
+
+/// Deletes the placement of a team in an event and those of its accesses.
+async fn forget_placements(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, event_id: Uuid, team_id: Uuid) -> ApiResult<()> {
+    sqlx::query(
+        "DELETE FROM event_placements
+          WHERE event_id = $1 AND (team_id = $2 OR access_id IN (SELECT id FROM tak_accesses WHERE team_id = $2))",
+    )
+    .bind(event_id)
+    .bind(team_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
 pub struct InviteTeamBody {
     team_id: Uuid,
+    /// Where the organisers put the team. Missing: in the first group.
+    #[serde(default)]
+    placement: Option<PlacementBody>,
+}
+
+/// Where a team or an access is placed: `{"role": "player", "group_id": …}` for a group of
+/// the event, `{"role": "observer"}` among the observers.
+#[derive(Deserialize)]
+pub struct PlacementBody {
+    role: String,
+    #[serde(default)]
+    group_id: Option<Uuid>,
+}
+
+impl PlacementBody {
+    fn placement(&self) -> ApiResult<Placement> {
+        Placement::from_row(&self.role, self.group_id).ok_or(ApiError::InvalidInput)
+    }
+}
+
+fn chosen_placement(body: &Option<PlacementBody>) -> ApiResult<Option<Placement>> {
+    body.as_ref().map(PlacementBody::placement).transpose()
 }
 
 /// `POST /api/teams/{id}/events/{event_id}/teams`: a leader of the host invites a team.
@@ -546,13 +1060,16 @@ pub async fn invite_team(
         .fetch_optional(&state.db)
         .await?;
     let (invited_name,) = invited.ok_or(ApiError::NotFound)?;
-    let (event, _) = change_participation(&state, event_id, body.team_id, ParticipationChange::Invite, &account).await?;
+    let place = chosen_placement(&body.placement)?;
+    let ParticipationChanged { event, placed, .. } =
+        change_participation(&state, event_id, body.team_id, ParticipationChange::Invite, place, &account).await?;
     tracing::info!(event = %event.group_name, team = %invited_name, by = %account.email, "team invited to an event");
-    let details = Details::new().text(Detail::OtherTeam, &invited_name);
+    let details = placement_details(Details::new().text(Detail::OtherTeam, &invited_name), placed.as_ref());
     audit::record(&state.db, audit::Actor::Account(&account), AuditAction::EventTeamInvited, event_target(&event), details).await;
     let to = Recipients::Teams(vec![body.team_id]);
-    notify(&state, Notice { template: Template::EventInvitation, event, about_team: invited_name.clone(), to, skip: None });
-    Ok((StatusCode::CREATED, Json(json!({ "team_id": body.team_id, "name": invited_name }))))
+    notify(&state, Notice::new(Template::EventInvitation, event, to).about(&invited_name));
+    let placement = placed.map(|p| placement_json(p.placement));
+    Ok((StatusCode::CREATED, Json(json!({ "team_id": body.team_id, "name": invited_name, "placement": placement }))))
 }
 
 /// `DELETE /api/teams/{id}/events/{event_id}/teams/{other_team_id}`: a leader of the host
@@ -568,13 +1085,14 @@ pub async fn remove_team(
     let other: Option<(String,)> =
         sqlx::query_as("SELECT name FROM teams WHERE id = $1").bind(other_team_id).fetch_optional(&state.db).await?;
     let (other_name,) = other.ok_or(ApiError::NotFound)?;
-    let (event, previous) = change_participation(&state, event_id, other_team_id, ParticipationChange::Remove, &account).await?;
+    let ParticipationChanged { event, previous, .. } =
+        change_participation(&state, event_id, other_team_id, ParticipationChange::Remove, None, &account).await?;
     tracing::info!(event = %event.group_name, team = %other_name, by = %account.email, "team removed from an event");
     let details = Details::new().text(Detail::OtherTeam, &other_name);
     audit::record(&state.db, audit::Actor::Account(&account), AuditAction::EventTeamRemoved, event_target(&event), details).await;
     let synced = if previous == Some(Participation::Accepted) { apply_change(&state).await } else { true };
     let to = Recipients::Teams(vec![other_team_id]);
-    notify(&state, Notice { template: Template::EventTeamRemoved, event, about_team: other_name, to, skip: None });
+    notify(&state, Notice::new(Template::EventTeamRemoved, event, to).about(&other_name));
     Ok(Json(json!({ "synced": synced })))
 }
 
@@ -603,7 +1121,7 @@ pub async fn answer_event(
     } else {
         ParticipationChange::Decline
     };
-    let (event, _) = change_participation(&state, event_id, team_id, change, &account).await?;
+    let ParticipationChanged { event, .. } = change_participation(&state, event_id, team_id, change, None, &account).await?;
     tracing::info!(event = %event.group_name, team = %ec.ctx.team.slug, accept = body.accept, by = %account.email, "event invitation answered");
     // Recorded on the team that answers, which is the one the caller acted for.
     let action = if body.accept { AuditAction::EventInvitationAccepted } else { AuditAction::EventInvitationDeclined };
@@ -611,7 +1129,8 @@ pub async fn answer_event(
     let synced = if body.accept { apply_change(&state).await } else { true };
     let template = if body.accept { Template::EventAccepted } else { Template::EventDeclined };
     let to = event.organizers();
-    notify(&state, Notice { template, event, about_team: ec.ctx.team.name.clone(), to, skip: None });
+    // The organisers are told where the team that answers stands, not where they stand.
+    notify(&state, Notice::new(template, event, to).about(&ec.ctx.team.name).channel_of(team_id));
     Ok(Json(json!({ "accepted": body.accept, "synced": synced })))
 }
 
@@ -628,13 +1147,14 @@ pub async fn leave_event(
         // The host cannot leave its own event: it ends or cancels it.
         return Err(ApiError::Forbidden);
     }
-    let (event, _) = change_participation(&state, event_id, team_id, ParticipationChange::Leave, &account).await?;
+    let ParticipationChanged { event, .. } =
+        change_participation(&state, event_id, team_id, ParticipationChange::Leave, None, &account).await?;
     tracing::info!(event = %event.group_name, team = %ec.ctx.team.slug, by = %account.email, "team left an event");
     audit::record(&state.db, audit::Actor::Account(&account), AuditAction::EventLeft, Target::in_team(&ec.ctx.team, &event.name), Details::new()).await;
     let synced = apply_change(&state).await;
     // The leaders of the host, or the administrators when they organise the event.
     let to = event.organizers();
-    notify(&state, Notice { template: Template::EventLeft, event, about_team: ec.ctx.team.name.clone(), to, skip: None });
+    notify(&state, Notice::new(Template::EventLeft, event, to).about(&ec.ctx.team.name));
     Ok(Json(json!({ "synced": synced })))
 }
 
@@ -686,7 +1206,7 @@ async fn reschedule(state: &SharedState, event_id: Uuid, body: UpdateEventBody, 
         // A start brought back to now takes effect in this pass; any other date wakes the scheduler.
         synced = apply_change(state).await;
         let to = concerned_teams(state, &event, &[Participation::Accepted, Participation::Invited]).await?;
-        notify(state, Notice { template: Template::EventRescheduled, event, about_team: String::new(), to, skip: Some(by.id) });
+        notify(state, Notice::new(Template::EventRescheduled, event, to).skip(by.id));
     }
     Ok(json!({ "starts_at": rfc3339(starts_at), "ends_at": rfc3339(ends_at), "synced": synced }))
 }
@@ -717,7 +1237,7 @@ async fn end_early(state: &SharedState, event_id: Uuid, by: &Account) -> ApiResu
     audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventEndedEarly, event_target(&event), details).await;
     let synced = apply_change(state).await;
     let to = concerned_teams(state, &event, &[Participation::Accepted, Participation::Invited]).await?;
-    notify(state, Notice { template: Template::EventEndedEarly, event, about_team: String::new(), to, skip: Some(by.id) });
+    notify(state, Notice::new(Template::EventEndedEarly, event, to).skip(by.id));
     Ok(json!({ "ends_at": rfc3339(ends_at), "synced": synced }))
 }
 
@@ -768,7 +1288,7 @@ async fn cancel(state: &SharedState, event_id: Uuid, reason: CancelReason, by: &
     audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventCancelled, event_target(&event), details).await;
     let synced = apply_change(state).await;
     let to = concerned_teams(state, &event, &[Participation::Accepted, Participation::Invited]).await?;
-    notify(state, Notice { template: Template::EventCancelled, event, about_team: String::new(), to, skip: Some(by.id) });
+    notify(state, Notice::new(Template::EventCancelled, event, to).skip(by.id));
     Ok(synced)
 }
 
@@ -787,7 +1307,7 @@ pub async fn cancel_event(
 }
 
 /// `GET /api/admin/events`: every event, with its whole invitation list.
-pub async fn admin_list_events(State(state): State<SharedState>, AdminAccount(_): AdminAccount) -> ApiResult<Json<Value>> {
+pub async fn admin_list_events(State(state): State<SharedState>, AdminAccount(account): AdminAccount) -> ApiResult<Json<Value>> {
     let now = clock_now();
     let rows: Vec<EventRow> =
         sqlx::query_as(concat!("SELECT ", event_columns!(), " FROM events e ORDER BY e.created_at DESC LIMIT 500"))
@@ -796,7 +1316,7 @@ pub async fn admin_list_events(State(state): State<SharedState>, AdminAccount(_)
     let mut events: Vec<(EventRow, Option<Relation>)> = rows.into_iter().map(|e| (e, None)).collect();
     sort_events(&mut events, now);
     let admin = Actor { is_admin: true, team_role: None };
-    Ok(Json(json!({ "events": views(&state, &events, admin, now).await? })))
+    Ok(Json(json!({ "events": views(&state, &events, None, &account, admin, now).await? })))
 }
 
 /// `POST /api/admin/events/{id}/cancel`: an administrator calls an event off, whoever
@@ -827,6 +1347,8 @@ pub struct AdminCreateEventBody {
     /// Teams that take part from the start; more can be added later.
     #[serde(default)]
     team_ids: Vec<Uuid>,
+    #[serde(flatten)]
+    channel: ChannelChoice,
 }
 
 /// Refuses unless the caller may organise events.
@@ -863,20 +1385,22 @@ async fn active_team_name(state: &SharedState, team_id: Uuid) -> ApiResult<Strin
     team.map(|(name,)| name).ok_or(ApiError::NotFound)
 }
 
-/// What is recorded and sent once a team is put in an event by an administrator.
-async fn after_assignment(state: &SharedState, event: &EventRow, team_id: Uuid, team_name: &str, by: &Account) {
+/// What is recorded and sent once a team is put in an event by an administrator, in the
+/// group they chose when they chose one.
+async fn after_assignment(
+    state: &SharedState,
+    event: &EventRow,
+    team_id: Uuid,
+    team_name: &str,
+    placed: Option<&Placed>,
+    by: &Account,
+) {
     tracing::info!(event = %event.group_name, team = %team_name, by = %by.email, "team put in an event by an administrator");
     // Recorded on the team: it is the one whose accounts get the event's group.
     let target = Target::in_team_named(team_id, team_name, &event.name);
-    audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventTeamAssigned, target, Details::new()).await;
-    let notice = Notice {
-        template: Template::EventAssigned,
-        event: event.clone(),
-        about_team: team_name.to_string(),
-        to: Recipients::Teams(vec![team_id]),
-        skip: None,
-    };
-    notify(state, notice);
+    let details = placement_details(Details::new(), placed);
+    audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventTeamAssigned, target, details).await;
+    notify(state, Notice::new(Template::EventAssigned, event.clone(), Recipients::Teams(vec![team_id])).about(team_name));
 }
 
 /// `POST /api/admin/events`: an administrator organises an event and puts teams in it. No
@@ -887,15 +1411,15 @@ pub async fn admin_create_event(
     Json(body): Json<AdminCreateEventBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     require_organizer()?;
-    let (name, group_name) = event_names(&body.name)?;
     let now = clock_now();
     let (starts_at, ends_at) = new_event_dates(body.starts_at, body.ends_at, now)?;
+    let NewEventNames { name, channel: group_name, taken } = event_names(&body.name, starts_at, &body.channel)?;
     let mut team_ids = body.team_ids;
     team_ids.sort();
     team_ids.dedup();
 
     let mut tx = state.db.begin().await?;
-    lock_group_name(&mut tx, &group_name, now).await?;
+    take_channel(&mut tx, &group_name, taken).await?;
     // Every team named must be active, and stays so until the commit.
     let teams: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT id, name FROM teams WHERE id = ANY($1) AND status = 'active' ORDER BY lower(name), id FOR SHARE")
@@ -919,6 +1443,7 @@ pub async fn admin_create_event(
     .bind(admin.id)
     .execute(&mut *tx)
     .await?;
+    insert_first_group(&mut tx, id, &name, &group_name).await?;
     sqlx::query(
         "INSERT INTO event_teams (event_id, team_id, status, invited_by, invited_at, answered_by, answered_at)
          SELECT $1, t, $3, $4, $5, $4, $5 FROM unnest($2::uuid[]) AS t",
@@ -941,7 +1466,7 @@ pub async fn admin_create_event(
     let details = Details::new().time(Detail::StartsAt, starts_at).time(Detail::EndsAt, ends_at);
     audit::record(&state.db, audit::Actor::Account(&admin), AuditAction::EventCreated, Target::object(&name), details).await;
     for (team_id, team_name) in &teams {
-        after_assignment(&state, &event, *team_id, team_name, &admin).await;
+        after_assignment(&state, &event, *team_id, team_name, None, &admin).await;
     }
     // Live at once when it starts now; otherwise the pass only wakes the scheduler.
     let synced = apply_change(&state).await;
@@ -959,10 +1484,16 @@ pub async fn admin_assign_team(
     require_organizer()?;
     organized_event(&state, event_id).await?;
     let team_name = active_team_name(&state, body.team_id).await?;
-    let (event, _) = change_participation(&state, event_id, body.team_id, ParticipationChange::Assign, &admin).await?;
-    after_assignment(&state, &event, body.team_id, &team_name, &admin).await;
+    let place = chosen_placement(&body.placement)?;
+    let ParticipationChanged { event, placed, .. } =
+        change_participation(&state, event_id, body.team_id, ParticipationChange::Assign, place, &admin).await?;
+    after_assignment(&state, &event, body.team_id, &team_name, placed.as_ref(), &admin).await;
     let synced = apply_change(&state).await;
-    Ok((StatusCode::CREATED, Json(json!({ "team_id": body.team_id, "name": team_name, "synced": synced }))))
+    let placement = placed.map(|p| placement_json(p.placement));
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "team_id": body.team_id, "name": team_name, "placement": placement, "synced": synced })),
+    ))
 }
 
 /// `DELETE /api/admin/events/{id}/teams/{team_id}`: an administrator takes a team out of an
@@ -977,13 +1508,14 @@ pub async fn admin_remove_team(
     let team: Option<(String,)> =
         sqlx::query_as("SELECT name FROM teams WHERE id = $1").bind(team_id).fetch_optional(&state.db).await?;
     let (team_name,) = team.ok_or(ApiError::NotFound)?;
-    let (event, previous) = change_participation(&state, event_id, team_id, ParticipationChange::Remove, &admin).await?;
+    let ParticipationChanged { event, previous, .. } =
+        change_participation(&state, event_id, team_id, ParticipationChange::Remove, None, &admin).await?;
     tracing::info!(event = %event.group_name, team = %team_name, by = %admin.email, "team taken out of an event by an admin");
     let target = Target::in_team_named(team_id, &team_name, &event.name);
     audit::record(&state.db, audit::Actor::Account(&admin), AuditAction::EventTeamRemoved, target, Details::new()).await;
     let synced = if previous == Some(Participation::Accepted) { apply_change(&state).await } else { true };
     let to = Recipients::Teams(vec![team_id]);
-    notify(&state, Notice { template: Template::EventTeamRemoved, event, about_team: team_name, to, skip: None });
+    notify(&state, Notice::new(Template::EventTeamRemoved, event, to).about(&team_name));
     Ok(Json(json!({ "synced": synced })))
 }
 
@@ -1009,6 +1541,613 @@ pub async fn admin_end_event(
     require_organizer()?;
     organized_event(&state, event_id).await?;
     end_early(&state, event_id, &admin).await.map(Json)
+}
+
+// ------------------------------------------------------- groups and placements: changes
+
+/// A placement as it was stored: the group it names, when it names one.
+struct Placed {
+    placement: Placement,
+    group: Option<GroupRow>,
+}
+
+impl Placed {
+    /// How an e-mail says it of a single access.
+    fn said(&self) -> AccessPlace {
+        match &self.group {
+            Some(group) => AccessPlace::Group { name: group.name.clone(), channel: group.channel.clone() },
+            None => AccessPlace::Observer,
+        }
+    }
+}
+
+/// What the audit log keeps of a placement: player or observer, and in which group.
+fn placement_details(details: Details, placed: Option<&Placed>) -> Details {
+    let Some(placed) = placed else { return details };
+    let details = details.text(Detail::Placement, placed.placement.role());
+    match &placed.group {
+        Some(group) => details.text(Detail::Group, &group.name).text(Detail::Channel, &group.channel),
+        None => details,
+    }
+}
+
+/// Reads an event inside a transaction, locked, and refuses one that is over: groups and
+/// placements change at any time while the event is open, before or during it. The lock
+/// also puts the changes to one event in a row, so the checks on its groups hold.
+async fn lock_open_event(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, event_id: Uuid) -> ApiResult<(EventRow, EventPhase)> {
+    let event = lock_event(tx, event_id).await?;
+    let phase = event.phase(clock_now());
+    if phase.is_open() {
+        Ok((event, phase))
+    } else {
+        Err(ApiError::EventClosed)
+    }
+}
+
+/// The groups of an event, the first one first.
+async fn groups_of(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, event_id: Uuid) -> ApiResult<Vec<GroupRow>> {
+    let groups = sqlx::query_as(
+        "SELECT id, event_id, name, channel, position FROM event_groups WHERE event_id = $1 ORDER BY position, created_at, id",
+    )
+    .bind(event_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(groups)
+}
+
+/// Checks a placement against the event: a group must be one of its own.
+async fn checked_placement(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: Uuid,
+    placement: Placement,
+) -> ApiResult<Placed> {
+    let group = match placement {
+        Placement::Observer => None,
+        Placement::Group(id) => {
+            let group = groups_of(tx, event_id).await?.into_iter().find(|g| g.id == id);
+            Some(group.ok_or(ApiError::NotFound)?)
+        }
+    };
+    Ok(Placed { placement, group })
+}
+
+/// Writes where a team stands in an event, in place of where it stood.
+async fn store_team_placement(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: Uuid,
+    team_id: Uuid,
+    placement: Placement,
+    by: &Account,
+) -> ApiResult<Placed> {
+    let placed = checked_placement(tx, event_id, placement).await?;
+    sqlx::query(
+        "INSERT INTO event_placements (id, event_id, team_id, role, group_id, placed_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (event_id, team_id) WHERE team_id IS NOT NULL DO UPDATE
+            SET role = EXCLUDED.role, group_id = EXCLUDED.group_id, placed_by = EXCLUDED.placed_by, placed_at = now()",
+    )
+    .bind(Uuid::new_v4())
+    .bind(event_id)
+    .bind(team_id)
+    .bind(placement.role())
+    .bind(placed.group.as_ref().map(|g| g.id))
+    .bind(by.id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(placed)
+}
+
+#[derive(Deserialize)]
+pub struct CreateGroupBody {
+    /// The display name: 1 to 40 characters, unique within the event.
+    name: String,
+    /// The name part of the channel, after the event's channel: lowercase letters, digits
+    /// and single dashes, 12 at most. Missing: the slug of the display name.
+    #[serde(default)]
+    channel_name: Option<String>,
+}
+
+/// Adds a group to an event that is not over. Its channel is taken for good.
+async fn add_group(state: &SharedState, event_id: Uuid, body: CreateGroupBody, by: &Account) -> ApiResult<Value> {
+    let name = group_display_name(&body.name).ok_or(ApiError::InvalidGroupName)?;
+    let mut tx = state.db.begin().await?;
+    let (event, _) = lock_open_event(&mut tx, event_id).await?;
+    let groups = groups_of(&mut tx, event_id).await?;
+    if groups.len() >= MAX_EVENT_GROUPS {
+        return Err(ApiError::TooManyEventGroups);
+    }
+    if groups.iter().any(|g| same_group_name(&g.name, &name)) {
+        return Err(ApiError::GroupNameTaken);
+    }
+    // The channel of the event is the one of its first group.
+    let of_event = groups.first().map_or(event.group_name.as_str(), |g| g.channel.as_str());
+    let channel = match body.channel_name.as_deref() {
+        Some(part) => group_channel_of_part(of_event, part),
+        None => group_channel(of_event, &name),
+    };
+    let channel = channel.ok_or(ApiError::InvalidChannelName)?;
+    if !channels::register(&mut tx, &channel).await? {
+        return Err(ApiError::ChannelNameTaken);
+    }
+    let id = Uuid::new_v4();
+    let position = groups.last().map_or(0, |g| g.position + 1);
+    sqlx::query("INSERT INTO event_groups (id, event_id, name, channel, position) VALUES ($1, $2, $3, $4, $5)")
+        .bind(id)
+        .bind(event_id)
+        .bind(&name)
+        .bind(&channel)
+        .bind(position)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    tracing::info!(event = %event.group_name, group = %channel, by = %by.email, "group added to an event");
+    let details = Details::new().text(Detail::Group, &name).text(Detail::Channel, &channel);
+    audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventGroupCreated, event_target(&event), details).await;
+    // Nobody is in it yet, but the observers of a running event watch it from now on.
+    let synced = apply_change(state).await;
+    Ok(json!({ "id": id, "name": name, "channel": channel, "position": position, "synced": synced }))
+}
+
+#[derive(Deserialize)]
+pub struct RenameGroupBody {
+    name: String,
+}
+
+/// Changes the display name of a group. Its channel stays: missions, points and files may
+/// already hang on it.
+async fn rename_group(
+    state: &SharedState,
+    event_id: Uuid,
+    group_id: Uuid,
+    body: RenameGroupBody,
+    by: &Account,
+) -> ApiResult<Value> {
+    let name = group_display_name(&body.name).ok_or(ApiError::InvalidGroupName)?;
+    let mut tx = state.db.begin().await?;
+    let (event, _) = lock_open_event(&mut tx, event_id).await?;
+    let groups = groups_of(&mut tx, event_id).await?;
+    let group = groups.iter().find(|g| g.id == group_id).ok_or(ApiError::NotFound)?;
+    if groups.iter().any(|g| g.id != group_id && same_group_name(&g.name, &name)) {
+        return Err(ApiError::GroupNameTaken);
+    }
+    let changed = group.name != name;
+    if changed {
+        sqlx::query("UPDATE event_groups SET name = $2 WHERE id = $1").bind(group_id).bind(&name).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    if changed {
+        tracing::info!(event = %event.group_name, group = %group.channel, by = %by.email, "group of an event renamed");
+        let details = Details::new().text(Detail::Group, &name).text(Detail::Channel, &group.channel);
+        audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventGroupRenamed, event_target(&event), details).await;
+    }
+    let synced = apply_change(state).await;
+    Ok(json!({ "id": group_id, "name": name, "channel": group.channel, "synced": synced }))
+}
+
+/// Deletes a group before its event starts. The teams and the accesses placed in it are
+/// back where they would be without it: the teams in the first group, the accesses with
+/// their team. Its channel never existed in TAK Server, so its name is free again.
+async fn remove_group(state: &SharedState, event_id: Uuid, group_id: Uuid, by: &Account) -> ApiResult<Value> {
+    let mut tx = state.db.begin().await?;
+    let event = lock_event(&mut tx, event_id).await?;
+    let groups = groups_of(&mut tx, event_id).await?;
+    let index = groups.iter().position(|g| g.id == group_id).ok_or(ApiError::NotFound)?;
+    group_deletion(event.phase(clock_now()), index == 0)?;
+    let group = &groups[index];
+    // The placements in it go with it (`ON DELETE CASCADE`).
+    sqlx::query("DELETE FROM event_groups WHERE id = $1").bind(group_id).execute(&mut *tx).await?;
+    channels::release(&mut tx, &group.channel).await?;
+    tx.commit().await?;
+    tracing::info!(event = %event.group_name, group = %group.channel, by = %by.email, "group of an event deleted");
+    let details = Details::new().text(Detail::Group, &group.name).text(Detail::Channel, &group.channel);
+    audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventGroupDeleted, event_target(&event), details).await;
+    let synced = apply_change(state).await;
+    Ok(json!({ "synced": synced }))
+}
+
+/// Places a team that takes part in an event, or that is invited to it, in a group or
+/// among the observers. The host is placed like any other team.
+async fn place_team(state: &SharedState, event_id: Uuid, team_id: Uuid, body: PlacementBody, by: &Account) -> ApiResult<Value> {
+    let placement = body.placement()?;
+    let mut tx = state.db.begin().await?;
+    let (event, _) = lock_open_event(&mut tx, event_id).await?;
+    let concerned = event.host_team_id == Some(team_id)
+        || matches!(participation(&mut tx, event_id, team_id).await?, Some(Participation::Invited | Participation::Accepted));
+    if !concerned {
+        // A team that declined, left, was removed or was never invited is not in the event.
+        return Err(ApiError::NotFound);
+    }
+    let (team_name,): (String,) =
+        sqlx::query_as("SELECT name FROM teams WHERE id = $1").bind(team_id).fetch_one(&mut *tx).await?;
+    let placed = store_team_placement(&mut tx, event_id, team_id, placement, by).await?;
+    tx.commit().await?;
+    tracing::info!(event = %event.group_name, team = %team_name, role = placement.role(), by = %by.email, "team placed in an event");
+    let details = placement_details(Details::new().text(Detail::OtherTeam, &team_name), Some(&placed));
+    audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventTeamPlaced, event_target(&event), details).await;
+    let synced = apply_change(state).await;
+    Ok(json!({ "team_id": team_id, "placement": placement_json(placement), "synced": synced }))
+}
+
+/// Places a single access apart from its team, in a group or among the observers, or puts
+/// it back with its team (`place` is `None`). Only an individual or an external access of a
+/// team that takes part: a shared access is its team. The leaders of its team are told.
+async fn place_access(
+    state: &SharedState,
+    event_id: Uuid,
+    access_id: Uuid,
+    place: Option<Placement>,
+    by: &Account,
+) -> ApiResult<Value> {
+    let mut tx = state.db.begin().await?;
+    let (event, _) = lock_open_event(&mut tx, event_id).await?;
+    let access: Option<AccessLine> = sqlx::query_as(concat!(
+        "SELECT ",
+        access_line_columns!(),
+        " FROM tak_accesses a LEFT JOIN accounts o ON o.id = a.account_id WHERE a.id = $1"
+    ))
+    .bind(access_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let access = access.ok_or(ApiError::NotFound)?;
+    // The accesses of a team that does not take part do not exist for the organisers.
+    let takes_part = event.host_team_id == Some(access.team_id)
+        || participation(&mut tx, event_id, access.team_id).await? == Some(Participation::Accepted);
+    if !takes_part {
+        return Err(ApiError::NotFound);
+    }
+    if access.kind() == AccessKind::Shared {
+        return Err(ApiError::SharedAccessFollowsTeam);
+    }
+    let current: Option<(String, Option<Uuid>)> =
+        sqlx::query_as("SELECT role, group_id FROM event_placements WHERE event_id = $1 AND access_id = $2")
+            .bind(event_id)
+            .bind(access_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let current = current.and_then(|(role, group_id)| Placement::from_row(&role, group_id));
+    let placed = match place {
+        Some(placement) => Some(checked_placement(&mut tx, event_id, placement).await?),
+        None => None,
+    };
+    let changed = current != place;
+    match &placed {
+        Some(placed) if changed => {
+            sqlx::query(
+                "INSERT INTO event_placements (id, event_id, access_id, role, group_id, placed_by)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (event_id, access_id) WHERE access_id IS NOT NULL DO UPDATE
+                    SET role = EXCLUDED.role, group_id = EXCLUDED.group_id, placed_by = EXCLUDED.placed_by, placed_at = now()",
+            )
+            .bind(Uuid::new_v4())
+            .bind(event_id)
+            .bind(access_id)
+            .bind(placed.placement.role())
+            .bind(placed.group.as_ref().map(|g| g.id))
+            .bind(by.id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        None if changed => {
+            sqlx::query("DELETE FROM event_placements WHERE event_id = $1 AND access_id = $2")
+                .bind(event_id)
+                .bind(access_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        _ => {}
+    }
+    let (team_name,): (String,) =
+        sqlx::query_as("SELECT name FROM teams WHERE id = $1").bind(access.team_id).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    if changed {
+        let role = place.map_or("with_team", Placement::role);
+        tracing::info!(event = %event.group_name, access = %access.username, role, by = %by.email, "access placed in an event");
+        // Recorded on the team of the access: it is the one whose access changes place.
+        let target = Target::in_team_named(access.team_id, &team_name, &access.username);
+        let details = Details::new().text(Detail::Event, &event.name);
+        let details = match &placed {
+            Some(placed) => placement_details(details, Some(placed)),
+            None => details.text(Detail::Placement, role),
+        };
+        audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventAccessPlaced, target, details).await;
+    }
+    let synced = apply_change(state).await;
+    if changed {
+        let said = placed.as_ref().map_or(AccessPlace::WithTeam, Placed::said);
+        let to = Recipients::Teams(vec![access.team_id]);
+        notify(
+            state,
+            Notice::new(Template::EventAccessPlaced, event, to).about(&team_name).access(access.said(), said).skip(by.id),
+        );
+    }
+    Ok(json!({ "access_id": access_id, "placement": place.map(placement_json), "synced": synced }))
+}
+
+/// The whole composition of an event, for its organisers and the administrators: every
+/// group, every team that takes part or is invited with the group it is placed in, and the
+/// individual and external accesses of the teams that take part, each with its placement
+/// when it has one apart from its team. An access is given by what recognises it (kind,
+/// label or member name, TAK username) and nothing else. With them, the video streams
+/// declared for the event, each with the groups TAK Server lists it to.
+async fn composition_view(state: &SharedState, event: &EventRow, manage: bool) -> ApiResult<Value> {
+    let phase = event.phase(clock_now());
+    let links = links_of(state, &[event.id]).await?.remove(&event.id).unwrap_or_default();
+    let composition = compositions(&state.db, &[event.id]).await?.remove(&event.id).unwrap_or_default();
+    let host = event.host_team_id.zip(event.host_team_name.clone()).map(|(id, name)| (id, name, "host".to_string()));
+    let others =
+        links.iter().filter(|l| Relation::of_status(&l.status).is_some()).map(|l| (l.team_id, l.name.clone(), l.status.clone()));
+    let teams: Vec<(Uuid, String, String)> = host.into_iter().chain(others).collect();
+    // An invited team has not said yes: its accesses are not the organisers' to see yet.
+    let taking_part: Vec<Uuid> =
+        teams.iter().filter(|(_, _, status)| status != Participation::Invited.as_str()).map(|(id, ..)| *id).collect();
+    let accesses: Vec<AccessLine> = sqlx::query_as(concat!(
+        "SELECT ",
+        access_line_columns!(),
+        " FROM tak_accesses a LEFT JOIN accounts o ON o.id = a.account_id
+          WHERE a.team_id = ANY($1) AND a.kind <> 'shared'
+          ORDER BY a.kind DESC, a.created_at, a.id"
+    ))
+    .bind(&taking_part)
+    .fetch_all(&state.db)
+    .await?;
+    let standing = composition.standing(event, teams.iter().map(|(id, ..)| *id));
+    let apart: BTreeSet<Uuid> = composition.placed.iter().map(|(access, _)| access.id).collect();
+    let teams: Vec<Value> = teams
+        .iter()
+        .map(|(id, name, status)| {
+            let of_team: Vec<Value> = accesses
+                .iter()
+                .filter(|access| access.team_id == *id)
+                // `null` for an access that follows its team.
+                .map(|access| {
+                    access.json(apart.contains(&access.id).then(|| standing.access_placement(&access.rules())).flatten())
+                })
+                .collect();
+            json!({
+                "team_id": id,
+                "name": name,
+                "status": status,
+                "placement": standing.team_placement(*id).map(placement_json),
+                "accesses": of_team,
+            })
+        })
+        .collect();
+    let groups: Vec<Value> = composition
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| composition.group_json(group, manage && group_deletion(phase, index == 0).is_ok()))
+        .collect();
+    // The video streams the teams declared for the event: the organisers may show one to
+    // every group. None while the video server is off.
+    let streams =
+        if state.video.is_some() { video::event_streams_view(&state.db, event.id, &standing).await? } else { Vec::new() };
+    Ok(json!({
+        "groups": groups,
+        "teams": teams,
+        "streams": streams,
+        "permissions": {
+            "manage": manage,
+            "add_group": manage && composition.groups.len() < MAX_EVENT_GROUPS,
+        },
+    }))
+}
+
+/// Loads an event, whoever organises it.
+async fn event_row(state: &SharedState, event_id: Uuid) -> ApiResult<EventRow> {
+    let event: Option<EventRow> = sqlx::query_as(concat!("SELECT ", event_columns!(), " FROM events e WHERE e.id = $1"))
+        .bind(event_id)
+        .fetch_optional(&state.db)
+        .await?;
+    event.ok_or(ApiError::NotFound)
+}
+
+/// Refuses unless the caller runs the event from the team that hosts it.
+async fn require_host_leader(state: &SharedState, team_id: Uuid, event_id: Uuid, account: &Account) -> ApiResult<()> {
+    event_context(state, team_id, event_id, account).await?.require_host(Action::ManageEvent)
+}
+
+/// Refuses unless the event is one the administrators organise.
+async fn require_organized(state: &SharedState, event_id: Uuid) -> ApiResult<()> {
+    require_organizer()?;
+    organized_event(state, event_id).await.map(drop)
+}
+
+/// `GET /api/teams/{id}/events/{event_id}/placements`: the whole composition of an event
+/// the team hosts, for its leaders.
+pub async fn event_placements(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    let ec = event_context(&state, team_id, event_id, &account).await?;
+    ec.require_host(Action::ViewEventComposition)?;
+    let event = event_row(&state, event_id).await?;
+    let manage = can(ec.ctx.actor, Action::ManageEvent) && event.phase(clock_now()).is_open();
+    composition_view(&state, &event, manage).await.map(Json)
+}
+
+/// `POST /api/teams/{id}/events/{event_id}/groups`: a leader of the host adds a group.
+pub async fn create_group(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<CreateGroupBody>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    Ok((StatusCode::CREATED, Json(add_group(&state, event_id, body, &account).await?)))
+}
+
+/// `PATCH /api/teams/{id}/events/{event_id}/groups/{group_id}`: a leader of the host
+/// renames a group. Its channel does not change.
+pub async fn update_group(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id, group_id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<RenameGroupBody>,
+) -> ApiResult<Json<Value>> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    rename_group(&state, event_id, group_id, body, &account).await.map(Json)
+}
+
+/// `DELETE /api/teams/{id}/events/{event_id}/groups/{group_id}`: a leader of the host
+/// deletes a group, before the event starts and never the first one.
+pub async fn delete_group(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id, group_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    remove_group(&state, event_id, group_id, &account).await.map(Json)
+}
+
+/// `PUT /api/teams/{id}/events/{event_id}/placements/teams/{other_team_id}`: a leader of
+/// the host places a team, their own included, in a group or among the observers.
+pub async fn set_team_placement(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id, other_team_id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<PlacementBody>,
+) -> ApiResult<Json<Value>> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    place_team(&state, event_id, other_team_id, body, &account).await.map(Json)
+}
+
+/// `PUT /api/teams/{id}/events/{event_id}/placements/accesses/{access_id}`: a leader of the
+/// host places a single access of a participating team apart from its team.
+pub async fn set_access_placement(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id, access_id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<PlacementBody>,
+) -> ApiResult<Json<Value>> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    place_access(&state, event_id, access_id, Some(body.placement()?), &account).await.map(Json)
+}
+
+/// `DELETE /api/teams/{id}/events/{event_id}/placements/accesses/{access_id}`: a leader of
+/// the host puts an access back with its team.
+pub async fn clear_access_placement(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id, access_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    place_access(&state, event_id, access_id, None, &account).await.map(Json)
+}
+
+/// `GET /api/admin/events/{id}/placements`: the whole composition of any event. An
+/// administrator changes it only in the events they organise.
+pub async fn admin_event_placements(
+    State(state): State<SharedState>,
+    AdminAccount(_admin): AdminAccount,
+    Path(event_id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let actor = Actor { is_admin: true, team_role: None };
+    if !can(actor, Action::ViewEventComposition) {
+        return Err(ApiError::Forbidden);
+    }
+    let event = event_row(&state, event_id).await?;
+    let manage = event.organized_by_admin() && can(actor, Action::OrganizeEvent) && event.phase(clock_now()).is_open();
+    composition_view(&state, &event, manage).await.map(Json)
+}
+
+/// `POST /api/admin/events/{id}/groups`: an administrator adds a group to an event they
+/// organise.
+pub async fn admin_create_group(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path(event_id): Path<Uuid>,
+    Json(body): Json<CreateGroupBody>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    require_organized(&state, event_id).await?;
+    Ok((StatusCode::CREATED, Json(add_group(&state, event_id, body, &admin).await?)))
+}
+
+/// `PATCH /api/admin/events/{id}/groups/{group_id}`: an administrator renames a group of an
+/// event they organise.
+pub async fn admin_update_group(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path((event_id, group_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<RenameGroupBody>,
+) -> ApiResult<Json<Value>> {
+    require_organized(&state, event_id).await?;
+    rename_group(&state, event_id, group_id, body, &admin).await.map(Json)
+}
+
+/// `DELETE /api/admin/events/{id}/groups/{group_id}`: an administrator deletes a group of
+/// an event they organise, before it starts and never the first one.
+pub async fn admin_delete_group(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path((event_id, group_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    require_organized(&state, event_id).await?;
+    remove_group(&state, event_id, group_id, &admin).await.map(Json)
+}
+
+/// `PUT /api/admin/events/{id}/placements/teams/{team_id}`: an administrator places a team
+/// of an event they organise.
+pub async fn admin_set_team_placement(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path((event_id, team_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<PlacementBody>,
+) -> ApiResult<Json<Value>> {
+    require_organized(&state, event_id).await?;
+    place_team(&state, event_id, team_id, body, &admin).await.map(Json)
+}
+
+/// `PUT /api/admin/events/{id}/placements/accesses/{access_id}`: an administrator places a
+/// single access of a participating team apart from its team.
+pub async fn admin_set_access_placement(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path((event_id, access_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<PlacementBody>,
+) -> ApiResult<Json<Value>> {
+    require_organized(&state, event_id).await?;
+    place_access(&state, event_id, access_id, Some(body.placement()?), &admin).await.map(Json)
+}
+
+/// `DELETE /api/admin/events/{id}/placements/accesses/{access_id}`: an administrator puts
+/// an access back with its team.
+pub async fn admin_clear_access_placement(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path((event_id, access_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    require_organized(&state, event_id).await?;
+    place_access(&state, event_id, access_id, None, &admin).await.map(Json)
+}
+
+// ------------------------------------------------------------------- video of an event
+
+/// `PUT /api/teams/{id}/events/{event_id}/streams/{stream_id}`: a leader of the host shows a
+/// video stream declared for the event to every group, or to the group of its team only.
+pub async fn set_stream_audience(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id, stream_id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<video::StreamAudienceBody>,
+) -> ApiResult<Json<Value>> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    let event = open_event(&state, event_id).await?;
+    video::set_every_group(&state, event.id, &event.name, stream_id, body, &account).await.map(Json)
+}
+
+/// `PUT /api/admin/events/{id}/streams/{stream_id}`: the same, by an administrator, in an
+/// event they organise.
+pub async fn admin_set_stream_audience(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path((event_id, stream_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<video::StreamAudienceBody>,
+) -> ApiResult<Json<Value>> {
+    require_organized(&state, event_id).await?;
+    let event = open_event(&state, event_id).await?;
+    video::set_every_group(&state, event.id, &event.name, stream_id, body, &admin).await.map(Json)
 }
 
 // ------------------------------------------------------------------- maps of an event
@@ -1138,13 +2277,14 @@ pub async fn after_team_deletion(state: &SharedState, deletion: TeamDeletion, by
         // The host team is gone: the entry keeps its name with the event's.
         let host = event.host_team_name.as_deref().unwrap_or_default();
         let details = Details::new().text(Detail::Reason, CancelReason::HostDeleted.as_str()).text(Detail::OtherTeam, host);
-        audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventCancelled, Target::object(&event.name), details).await;
+        audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventCancelled, Target::object(&event.name), details)
+            .await;
         let to = concerned_teams(state, &event, &[Participation::Accepted, Participation::Invited]).await?;
-        notify(state, Notice { template: Template::EventCancelled, event, about_team: String::new(), to, skip: Some(by.id) });
+        notify(state, Notice::new(Template::EventCancelled, event, to).skip(by.id));
     }
     for event in deletion.left {
         let to = event.organizers();
-        notify(state, Notice { template: Template::EventLeft, event, about_team: deletion.team_name.clone(), to, skip: Some(by.id) });
+        notify(state, Notice::new(Template::EventLeft, event, to).about(&deletion.team_name).skip(by.id));
     }
     Ok(())
 }
@@ -1178,18 +2318,61 @@ struct Notice {
     event: EventRow,
     /// The team the message is about (invited, answering, removed), when there is one.
     about_team: String,
+    /// The team whose place in the event the message tells, when it is not the team it is
+    /// written to: the organisers are told where the team that accepted stands.
+    channel_of: Option<Uuid>,
+    /// The access the message is about, as it is named, and where it was placed.
+    access: Option<(String, AccessPlace)>,
     to: Recipients,
     /// The account that did it: it needs no e-mail about its own action.
     skip: Option<Uuid>,
 }
 
+impl Notice {
+    fn new(template: Template, event: EventRow, to: Recipients) -> Self {
+        Self { template, event, about_team: String::new(), channel_of: None, access: None, to, skip: None }
+    }
+
+    fn about(mut self, team: &str) -> Self {
+        self.about_team = team.to_string();
+        self
+    }
+
+    fn channel_of(mut self, team: Uuid) -> Self {
+        self.channel_of = Some(team);
+        self
+    }
+
+    fn access(mut self, named: String, place: AccessPlace) -> Self {
+        self.access = Some((named, place));
+        self
+    }
+
+    fn skip(mut self, account: Uuid) -> Self {
+        self.skip = Some(account);
+        self
+    }
+}
+
+/// Someone a notice is sent to.
+struct Recipient {
+    /// The team they lead; `None` for an administrator.
+    team: Option<Uuid>,
+    email: String,
+    language: String,
+    /// The page where they see the event.
+    url: String,
+}
+
 /// Sends a notice to the people it names, each in their saved language, with a link to the
-/// page where they see the event. It runs in the background: the request that caused it
-/// does not wait for the mail server, and a failure is logged, never returned.
+/// page where they see the event. A message that names a channel names the one of the team
+/// it is written to: the channel of its group, or every channel of the event for a team
+/// that observes. It runs in the background: the request that caused it does not wait for
+/// the mail server, and a failure is logged, never returned.
 fn notify(state: &SharedState, notice: Notice) {
     let state = state.clone();
     tokio::spawn(async move {
-        let recipients: Result<Vec<(String, String, String)>, sqlx::Error> = match &notice.to {
+        let recipients: sqlx::Result<Vec<Recipient>> = match &notice.to {
             Recipients::Teams(teams) => {
                 let leaders: Result<Vec<(Uuid, String, String)>, sqlx::Error> = sqlx::query_as(
                     "SELECT m.team_id, a.email, a.language
@@ -1202,7 +2385,11 @@ fn notify(state: &SharedState, notice: Notice) {
                 .fetch_all(&state.db)
                 .await;
                 let page = |team_id: Uuid| format!("{}/teams/{team_id}", state.config.public_url);
-                leaders.map(|rows| rows.into_iter().map(|(team_id, email, language)| (email, language, page(team_id))).collect())
+                leaders.map(|rows| {
+                    rows.into_iter()
+                        .map(|(team_id, email, language)| Recipient { team: Some(team_id), email, language, url: page(team_id) })
+                        .collect()
+                })
             }
             Recipients::Administrators => {
                 let admins: Result<Vec<(String, String)>, sqlx::Error> = sqlx::query_as(
@@ -1212,7 +2399,11 @@ fn notify(state: &SharedState, notice: Notice) {
                 .fetch_all(&state.db)
                 .await;
                 let page = format!("{}/admin", state.config.public_url);
-                admins.map(|rows| rows.into_iter().map(|(email, language)| (email, language, page.clone())).collect())
+                admins.map(|rows| {
+                    rows.into_iter()
+                        .map(|(email, language)| Recipient { team: None, email, language, url: page.clone() })
+                        .collect()
+                })
             }
         };
         let recipients = match recipients {
@@ -1222,17 +2413,39 @@ fn notify(state: &SharedState, notice: Notice) {
                 return;
             }
         };
+        // Where each team stands. Without it the message names the event's own channel.
+        let composition = match compositions(&state.db, &[notice.event.id]).await {
+            Ok(mut read) => read.remove(&notice.event.id).unwrap_or_default(),
+            Err(e) => {
+                tracing::error!(error = %e, template = notice.template.key(), "event e-mail: groups not read");
+                Composition::default()
+            }
+        };
+        let teams = recipients.iter().filter_map(|recipient| recipient.team).chain(notice.channel_of);
+        let standing = composition.standing(&notice.event, teams);
         let host = notice.event.host_team_name.as_deref().unwrap_or_default();
-        for (email, language, url) in recipients {
+        let (access, place) = notice.access.clone().unzip();
+        for Recipient { team, email, language, url } in recipients {
+            let (observes, channel) = match notice.channel_of.or(team).and_then(|team| standing.team_placement(team)) {
+                Some(placement) => (placement == Placement::Observer, composition.channels(Some(placement))),
+                None => (false, notice.event.group_name.clone()),
+            };
             let start = locale::format_datetime(&language, notice.event.starts_at);
             let end = locale::format_datetime(&language, notice.event.ends_at);
             let organizer = locale::event_organizer(&language, notice.event.host_team_name.as_deref());
+            let visibility = locale::event_visibility(&language, observes, &channel);
+            let standing_said = locale::event_standing(&language, observes, &channel);
+            let placement = place.as_ref().map(|place| locale::event_access_placement(&language, place)).unwrap_or_default();
             let vars = [
                 ("event", notice.event.name.as_str()),
-                ("channel", notice.event.group_name.as_str()),
+                ("channel", channel.as_str()),
+                ("visibility", visibility.as_str()),
+                ("standing", standing_said.as_str()),
                 ("host", host),
                 ("organizer", organizer.as_str()),
                 ("team", notice.about_team.as_str()),
+                ("access", access.as_deref().unwrap_or_default()),
+                ("placement", placement.as_str()),
                 ("start", start.as_str()),
                 ("end", end.as_str()),
                 ("url", url.as_str()),
@@ -1280,9 +2493,79 @@ mod tests {
             .collect()
     }
 
-    fn view(event: &EventRow, relation: Option<Relation>, actor: Actor) -> Value {
+    const ALPHA: Uuid = Uuid::from_u128(10);
+    const BRAVO: Uuid = Uuid::from_u128(11);
+    const CHARLIE: Uuid = Uuid::from_u128(12);
+    /// The account that looks at the event in these tests.
+    const ME: Uuid = Uuid::from_u128(500);
+
+    /// The team a relation is looked at from: the host, the team that accepted, the one
+    /// that is invited.
+    fn team_of(relation: Option<Relation>) -> Option<Uuid> {
+        relation.map(|r| match r {
+            Relation::Host => ALPHA,
+            Relation::Accepted => BRAVO,
+            Relation::Invited => CHARLIE,
+        })
+    }
+
+    fn group(id: u128, name: &str, channel: &str, position: i32) -> GroupRow {
+        GroupRow { id: Uuid::from_u128(id), event_id: Uuid::from_u128(1), name: name.into(), channel: channel.into(), position }
+    }
+
+    const BLUE: Uuid = Uuid::from_u128(100);
+    const RED: Uuid = Uuid::from_u128(101);
+
+    /// An event as it is created: one group, named after it, nobody placed.
+    fn one_group() -> Composition {
+        Composition { groups: vec![group(100, "Exercise", "evt-exercise", 0)], ..Composition::default() }
+    }
+
+    /// Two groups: the first one, where a team nobody placed is, and "Red".
+    fn two_groups() -> Composition {
+        Composition {
+            groups: vec![group(100, "Blue", "evt-exercise", 0), group(101, "Red", "evt-exercise-red", 1)],
+            ..Composition::default()
+        }
+    }
+
+    fn access(id: u128, team: Uuid, kind: &str, username: &str, name: &str, owner: Option<Uuid>) -> AccessLine {
+        AccessLine {
+            id: Uuid::from_u128(id),
+            team_id: team,
+            kind: kind.into(),
+            username: username.into(),
+            account_id: owner,
+            name: name.into(),
+        }
+    }
+
+    fn view_of(event: &EventRow, composition: &Composition, relation: Option<Relation>, actor: Actor) -> Value {
         let links = links();
-        event_view(event, &links.iter().collect::<Vec<_>>(), relation, actor, NOW)
+        let viewer = Viewer { relation, team_id: team_of(relation), account_id: ME, actor };
+        event_view(event, &links.iter().collect::<Vec<_>>(), composition, viewer, NOW)
+    }
+
+    fn view(event: &EventRow, relation: Option<Relation>, actor: Actor) -> Value {
+        view_of(event, &one_group(), relation, actor)
+    }
+
+    /// `name:channel` of the groups a view shows.
+    fn groups(view: &Value) -> Vec<String> {
+        view["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| format!("{}:{}", g["name"].as_str().unwrap(), g["channel"].as_str().unwrap()))
+            .collect()
+    }
+
+    fn player(group: Uuid) -> Value {
+        json!({ "role": "player", "group_id": group })
+    }
+
+    fn observer() -> Value {
+        json!({ "role": "observer", "group_id": null })
     }
 
     fn names(view: &Value) -> Vec<String> {
@@ -1358,6 +2641,220 @@ mod tests {
         assert!(allowed(&view(&organized(-1, 2), Some(Relation::Accepted), MEMBER)).is_empty());
         // An administrator looking at the team's page runs nothing from there.
         assert!(allowed(&view(&organized(-1, 2), Some(Relation::Accepted), ADMIN)).is_empty());
+    }
+
+    #[test]
+    fn an_event_with_one_group_shows_it_to_everyone_who_sees_the_event() {
+        for (relation, actor) in
+            [(Some(Relation::Host), LEADER), (Some(Relation::Accepted), MEMBER), (Some(Relation::Invited), LEADER)]
+        {
+            let v = view(&event(1, 2), relation, actor);
+            assert_eq!(groups(&v), ["Exercise:evt-exercise"], "{relation:?}");
+            assert_eq!(v["placement"], player(BLUE), "{relation:?}: a team nobody placed is in the first group");
+            assert_eq!(v["access_placements"], json!([]));
+        }
+        let admin = view(&event(1, 2), None, ADMIN);
+        assert_eq!(groups(&admin), ["Exercise:evt-exercise"]);
+        assert!(admin["placement"].is_null(), "the administration area is no team");
+    }
+
+    #[test]
+    fn the_organisers_and_the_administrators_see_the_whole_composition() {
+        let mut composition = two_groups();
+        composition.team_placements.insert(BRAVO, Placement::Group(RED));
+        composition.team_placements.insert(CHARLIE, Placement::Observer);
+        for (relation, actor) in [(Some(Relation::Host), LEADER), (None, ADMIN), (Some(Relation::Accepted), ADMIN)] {
+            let v = view_of(&event(1, 2), &composition, relation, actor);
+            assert_eq!(groups(&v), ["Blue:evt-exercise", "Red:evt-exercise-red"], "{relation:?}");
+            assert_eq!(names(&v), ["Alpha:host", "Bravo:accepted", "Charlie:invited", "Delta:declined"]);
+            let placements: Vec<&Value> = v["teams"].as_array().unwrap().iter().map(|t| &t["placement"]).collect();
+            assert_eq!(
+                placements,
+                [&player(BLUE), &player(RED), &observer(), &Value::Null],
+                "a team that declined stands nowhere"
+            );
+        }
+        // Only those who run the event delete a group, before the start, and never the first.
+        let deletable =
+            |v: &Value| -> Vec<bool> { v["groups"].as_array().unwrap().iter().map(|g| g["deletable"] == true).collect() };
+        assert_eq!(deletable(&view_of(&event(1, 2), &composition, Some(Relation::Host), LEADER)), [false, true]);
+        assert_eq!(
+            deletable(&view_of(&event(-1, 2), &composition, Some(Relation::Host), LEADER)),
+            [false, false],
+            "it has started"
+        );
+        assert_eq!(
+            deletable(&view_of(&event(1, 2), &composition, None, ADMIN)),
+            [false, false],
+            "a team's event is the team's to run"
+        );
+        assert_eq!(deletable(&view_of(&organized(1, 2), &composition, None, ADMIN)), [false, true]);
+    }
+
+    #[test]
+    fn a_participating_team_sees_its_own_group_and_nothing_of_the_others() {
+        let mut composition = two_groups();
+        composition.team_placements.insert(BRAVO, Placement::Group(RED));
+        for actor in [LEADER, MEMBER] {
+            // Bravo, alone in the second group: not the host, which plays in the first.
+            let red = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), actor);
+            assert_eq!(groups(&red), ["Red:evt-exercise-red"], "its own group, by name and channel");
+            assert_eq!(red["placement"], player(RED));
+            assert_eq!(names(&red), ["Bravo:accepted"], "nothing about the teams of the other group");
+            assert_eq!(red["host_team_name"], "Alpha", "who organises the event is no secret");
+            assert!(red["teams"][0]["team_id"].is_null());
+            assert!(red["groups"].as_array().unwrap().iter().all(|g| g["deletable"] == false));
+        }
+        // A member of the host team is a participant like any other: the first group only.
+        let blue = view_of(&event(-1, 2), &composition, Some(Relation::Host), MEMBER);
+        assert_eq!(groups(&blue), ["Blue:evt-exercise"]);
+        assert_eq!(names(&blue), ["Alpha:host"]);
+        // An invited team is told where it would be, and who is there already.
+        let invited = view_of(&event(1, 2), &composition, Some(Relation::Invited), LEADER);
+        assert_eq!((groups(&invited), names(&invited)), (vec!["Blue:evt-exercise".to_string()], vec!["Alpha:host".to_string()]));
+        composition.team_placements.insert(CHARLIE, Placement::Group(RED));
+        let invited = view_of(&event(1, 2), &composition, Some(Relation::Invited), LEADER);
+        assert_eq!(
+            (groups(&invited), names(&invited)),
+            (vec!["Red:evt-exercise-red".to_string()], vec!["Bravo:accepted".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_team_that_observes_is_shown_to_nobody_and_shown_nobody() {
+        let mut composition = two_groups();
+        composition.team_placements.insert(BRAVO, Placement::Observer);
+        let observing = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), LEADER);
+        assert_eq!(observing["placement"], observer());
+        assert_eq!(names(&observing), ["Bravo:accepted"], "the web UI tells an observer nothing of who plays where");
+        assert!(groups(&observing).is_empty());
+        // The players do not learn that a team observes them.
+        let playing = view_of(&event(-1, 2), &composition, Some(Relation::Host), MEMBER);
+        assert_eq!(names(&playing), ["Alpha:host"]);
+        // A group that is gone means the first group, as for the reconciliation.
+        composition.team_placements.insert(BRAVO, Placement::Group(Uuid::from_u128(999)));
+        let back = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), LEADER);
+        assert_eq!(
+            (back["placement"].clone(), names(&back)),
+            (player(BLUE), vec!["Alpha:host".to_string(), "Bravo:accepted".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_team_sees_where_its_own_accesses_were_placed() {
+        let mut composition = two_groups();
+        composition.team_placements.insert(BRAVO, Placement::Group(RED));
+        composition.placed = vec![
+            (access(1, BRAVO, "external", "bravo-x-supervisor", "Supervisor", None), Placement::Observer),
+            (access(2, BRAVO, "individual", "bravo-me", "Me", Some(ME)), Placement::Group(BLUE)),
+            (access(3, BRAVO, "individual", "bravo-ann", "Ann", Some(Uuid::from_u128(501))), Placement::Group(BLUE)),
+            (access(4, ALPHA, "external", "alpha-x-referee", "Referee", None), Placement::Observer),
+        ];
+        let usernames = |v: &Value| -> Vec<String> {
+            v["access_placements"].as_array().unwrap().iter().map(|a| a["username"].as_str().unwrap().to_string()).collect()
+        };
+        // A leader of the team sees every access of it that was placed apart, and the group
+        // one of them plays in, though it is not the team's own.
+        let leader = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), LEADER);
+        assert_eq!(usernames(&leader), ["bravo-x-supervisor", "bravo-me", "bravo-ann"], "none of another team's");
+        assert_eq!(leader["access_placements"][0]["placement"], observer());
+        assert_eq!(
+            leader["access_placements"][1],
+            json!({ "id": Uuid::from_u128(2), "kind": "individual", "name": "Me", "username": "bravo-me", "placement": player(BLUE) })
+        );
+        assert_eq!(groups(&leader), ["Blue:evt-exercise", "Red:evt-exercise-red"]);
+        assert_eq!(names(&leader), ["Bravo:accepted"], "the group of an access shows no team of it");
+        // A member, the accesses they may use: their own.
+        let member = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), MEMBER);
+        assert_eq!(usernames(&member), ["bravo-me"]);
+        // The organisers see the accesses of their own team here, the others in the composition.
+        let host = view_of(&event(-1, 2), &composition, Some(Relation::Host), LEADER);
+        assert_eq!(usernames(&host), ["alpha-x-referee"]);
+        assert!(usernames(&view_of(&event(-1, 2), &composition, None, ADMIN)).is_empty(), "the administration area is no team");
+    }
+
+    #[test]
+    fn a_new_event_takes_the_channel_its_organiser_confirmed() {
+        let starts_at = datetime!(2026-12-05 23:30 UTC);
+        let choice = |name: Option<&str>, date: Option<&str>| ChannelChoice {
+            channel_name: name.map(str::to_string),
+            channel_date: date.map(str::to_string),
+        };
+        let channel = |name: &str, choice: &ChannelChoice| event_names(name, starts_at, choice).map(|n| (n.channel, n.taken));
+        // Without a choice: the slug of the name and the day of the start in UTC.
+        assert_eq!(
+            channel("Exercice  d'Été", &choice(None, None)),
+            Ok(("evt-exercice-d-ete-261205".into(), ApiError::EventNameTaken))
+        );
+        assert_eq!(event_names(" Exercice  d'Été ", starts_at, &choice(None, None)).unwrap().name, "Exercice d'Été");
+        // The browser's day: the 6th east of Greenwich, never two days away.
+        assert_eq!(channel("Drill", &choice(None, Some("2026-12-06"))).unwrap().0, "evt-drill-261206");
+        assert_eq!(channel("Drill", &choice(None, Some("2026-12-04"))).unwrap().0, "evt-drill-261204");
+        for bad in ["2026-12-07", "2026-12-03", "06/12/2026", ""] {
+            assert_eq!(channel("Drill", &choice(None, Some(bad))), Err(ApiError::InvalidChannelDate), "{bad:?}");
+        }
+        // The name part as the organiser left it: the prefix and the date are always there.
+        assert_eq!(
+            channel("Exercice d'Été", &choice(Some("ete"), Some("2026-12-06"))),
+            Ok(("evt-ete-261206".into(), ApiError::ChannelNameTaken))
+        );
+        assert_eq!(
+            channel("Drill", &choice(Some("drill"), None)),
+            Ok(("evt-drill-261205".into(), ApiError::EventNameTaken)),
+            "left as proposed: it is the event's name that must change"
+        );
+        assert_eq!(
+            channel("日本語", &choice(Some("nihongo"), None)).unwrap().0,
+            "evt-nihongo-261205",
+            "a name no channel can be made of"
+        );
+        assert_eq!(channel("日本語", &choice(None, None)), Err(ApiError::InvalidEventName));
+        for bad in ["", "x", "Été", "evt-drill", "a b", "a--b", "drill-", &"x".repeat(25)] {
+            let refused = if bad == "evt-drill" { None } else { Some(ApiError::InvalidChannelName) };
+            assert_eq!(channel("Drill", &choice(Some(bad), None)).err(), refused, "{bad:?}");
+        }
+        assert_eq!(channel("X", &choice(Some("drill"), None)), Err(ApiError::InvalidInput), "the event's name is still checked");
+    }
+
+    #[test]
+    fn a_placement_is_a_group_of_the_event_or_the_observers() {
+        let body = |role: &str, group_id: Option<Uuid>| PlacementBody { role: role.into(), group_id };
+        assert_eq!(body("player", Some(RED)).placement(), Ok(Placement::Group(RED)));
+        assert_eq!(body("observer", None).placement(), Ok(Placement::Observer));
+        for bad in [body("player", None), body("observer", Some(RED)), body("beacon", None), body("", Some(RED))] {
+            assert_eq!(bad.placement(), Err(ApiError::InvalidInput));
+        }
+        assert_eq!(placement_json(Placement::Group(RED)), player(RED));
+        assert_eq!(placement_json(Placement::Observer), observer());
+    }
+
+    #[test]
+    fn an_email_names_the_channel_of_the_team_it_is_written_to() {
+        let mut composition = two_groups();
+        composition.team_placements.insert(BRAVO, Placement::Group(RED));
+        composition.team_placements.insert(CHARLIE, Placement::Observer);
+        let standing = composition.standing(&event(1, 2), [ALPHA, BRAVO, CHARLIE]);
+        let channel = |team: Uuid| composition.channels(standing.team_placement(team));
+        assert_eq!(channel(ALPHA), "evt-exercise", "a team nobody placed: the first group");
+        assert_eq!(channel(BRAVO), "evt-exercise-red");
+        assert_eq!(channel(CHARLIE), "evt-exercise, evt-exercise-red", "an observer has every channel of the event");
+        assert_eq!(composition.channels(None), "");
+        // What the audit log keeps of each.
+        let red = Placed { placement: Placement::Group(RED), group: composition.group(RED).cloned() };
+        assert_eq!(
+            placement_details(Details::new(), Some(&red)).to_json(),
+            json!({ "placement": "player", "group": "Red", "channel": "evt-exercise-red" })
+        );
+        let watching = Placed { placement: Placement::Observer, group: None };
+        assert_eq!(placement_details(Details::new(), Some(&watching)).to_json(), json!({ "placement": "observer" }));
+        assert_eq!(placement_details(Details::new(), None).to_json(), json!({}));
+        assert_eq!(red.said(), AccessPlace::Group { name: "Red".into(), channel: "evt-exercise-red".into() });
+        assert_eq!(watching.said(), AccessPlace::Observer);
+        assert_eq!(
+            access(1, BRAVO, "external", "bravo-x-supervisor", "Supervisor", None).said(),
+            "bravo-x-supervisor (Supervisor)"
+        );
+        assert_eq!(access(2, BRAVO, "individual", "bravo-ann", "", None).said(), "bravo-ann", "a member who gave no name");
     }
 
     #[test]

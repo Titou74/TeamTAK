@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { EventPhaseBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ChannelField, EventGroupsPanel, EventStanding, OBSERVER, ObserverLimits, placementOf, selectClass } from "@/components/event-groups";
 import { EventMapsDialog } from "@/components/maps-section";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -14,11 +15,12 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, type Synced } from "@/lib/api";
+import { api, ApiError, type EventGroupsApi, type NewEvent, type Synced } from "@/lib/api";
 import { browserTimeZone, formatDateTimeRange, formatRelative, fromLocalInput, toLocalInput } from "@/lib/format";
 import { currentLanguage } from "@/i18n";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
-import type { ChannelMaps, EventTeam, InvitableTeam, Team, TeamEvent } from "@/lib/types";
+import { channelDay, EVENT_CHANNEL_PREFIX, isChannelPart, MAX_EVENT_PART_LEN, slugify } from "@/lib/names";
+import type { ChannelMaps, EventTeam, InvitableTeam, Placement, Team, TeamEvent } from "@/lib/types";
 
 export type Reload = () => Promise<unknown>;
 
@@ -28,8 +30,11 @@ export type Reload = () => Promise<unknown>;
  * permissions allow it.
  */
 export interface EventActions {
-  /** A host invites a team; an administrator puts it in an event they organise. */
-  addTeam: (teamId: string) => Promise<{ name: string }>;
+  /**
+   * A host invites a team; an administrator puts it in an event they organise. `placement`:
+   * the group it is put in, or the observers; the first group without it.
+   */
+  addTeam: (teamId: string, placement?: Placement) => Promise<{ name: string }>;
   removeTeam: (teamId: string) => Promise<Synced>;
   updateDates: (dates: { starts_at?: string; ends_at?: string }) => Promise<Synced>;
   end: () => Promise<Synced>;
@@ -38,11 +43,13 @@ export interface EventActions {
   /** The maps of the event's channel, and the catalogue to pick from. */
   maps: () => Promise<ChannelMaps>;
   setMaps: (sourceIds: string[]) => Promise<Synced>;
+  /** The groups of the event and who stands where. */
+  groups: EventGroupsApi;
 }
 
 function teamEventActions(teamId: string, eventId: string): EventActions {
   return {
-    addTeam: (otherTeamId) => api.inviteTeamToEvent(teamId, eventId, otherTeamId),
+    addTeam: (otherTeamId, placement) => api.inviteTeamToEvent(teamId, eventId, otherTeamId, placement),
     removeTeam: (otherTeamId) => api.removeTeamFromEvent(teamId, eventId, otherTeamId),
     updateDates: (dates) => api.updateEvent(teamId, eventId, dates),
     end: () => api.endEvent(teamId, eventId),
@@ -50,13 +57,14 @@ function teamEventActions(teamId: string, eventId: string): EventActions {
     leave: () => api.leaveEvent(teamId, eventId),
     maps: () => api.eventMaps(teamId, eventId),
     setMaps: (ids) => api.setEventMaps(teamId, eventId, ids),
+    groups: api.eventGroups(teamId, eventId),
   };
 }
 
 /** The administration area: it cancels any event and runs the ones the administrators organise. */
 export function adminEventActions(eventId: string): EventActions {
   return {
-    addTeam: (teamId) => api.adminAssignTeam(eventId, teamId),
+    addTeam: (teamId, placement) => api.adminAssignTeam(eventId, teamId, placement),
     removeTeam: (teamId) => api.adminRemoveTeamFromEvent(eventId, teamId),
     updateDates: (dates) => api.adminUpdateEvent(eventId, dates),
     end: () => api.adminEndEvent(eventId),
@@ -65,6 +73,7 @@ export function adminEventActions(eventId: string): EventActions {
     leave: () => Promise.reject(new Error("an administrator does not leave an event")),
     maps: () => api.adminEventMaps(eventId),
     setMaps: (ids) => api.adminSetEventMaps(eventId, ids),
+    groups: api.adminEventGroups(eventId),
   };
 }
 
@@ -115,6 +124,15 @@ function DateFields({
     </>
   );
 }
+
+/** The refusals of a new event the form shows next to a field, and which one. */
+const REFUSED_FIELDS: Record<string, "name" | "channel" | undefined> = {
+  invalid_event_name: "name",
+  event_name_taken: "name",
+  invalid_channel_name: "channel",
+  channel_name_taken: "channel",
+  invalid_channel_date: "channel",
+};
 
 function nextHour(offsetHours: number): string {
   const date = new Date();
@@ -176,13 +194,17 @@ export function CreateEventDialog({
   description: ReactNode;
   /** The teams an administrator can put in the event; absent for a team's own event. */
   teams?: TeamChoice[];
-  create: (body: { name: string; starts_at?: string; ends_at: string; team_ids: string[] }) => Promise<Synced>;
+  create: (body: NewEvent & { team_ids: string[] }) => Promise<Synced>;
   createdText: string;
   reload: Reload;
 }) {
   const { t } = useTranslation();
   const notifyError = useNotifyError();
+  const errorText = useErrorText();
   const [name, setName] = useState("");
+  // `null`: the channel follows the name, until its organiser writes their own.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ field: "name" | "channel"; error: ApiError } | null>(null);
   const [startNow, setStartNow] = useState(false);
   const [start, setStart] = useState(() => nextHour(0));
   const [end, setEnd] = useState(() => nextHour(4));
@@ -193,24 +215,43 @@ export function CreateEventDialog({
   const endsAt = fromLocalInput(end);
   // Only the order of the two dates is checked here; the server refuses an end already past.
   const ordered = endsAt !== null && (startsAt === null || new Date(endsAt).getTime() > new Date(startsAt).getTime());
-  const valid = name.trim().length >= 2 && (startNow || startsAt !== null) && ordered;
+  // The channel proposed: `evt-`, a name part the organiser may change, and the local day of
+  // the start, the one the form shows (today for an event that starts now).
+  const part = typed ?? slugify(name, MAX_EVENT_PART_LEN);
+  // While it is typed in, the field may end with a dash that waits for a letter: it is not sent.
+  const sent = slugify(part, MAX_EVENT_PART_LEN);
+  const partValid = isChannelPart(sent, 2, MAX_EVENT_PART_LEN);
+  const day = (startNow || startsAt === null ? toLocalInput(new Date()) : start).slice(0, 10);
+  const valid = name.trim().length >= 2 && (startNow || startsAt !== null) && ordered && partValid;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!endsAt) return;
     setPending(true);
+    setRefused(null);
     try {
       // A team that stopped being active since the list was read would be refused.
       const teamIds = teams ? [...chosen].filter((id) => teams.some((team) => team.id === id)) : [];
-      const created = await create({ name, ends_at: endsAt, team_ids: teamIds, ...(startsAt ? { starts_at: startsAt } : {}) });
+      const created = await create({
+        name,
+        ends_at: endsAt,
+        team_ids: teamIds,
+        channel_name: sent,
+        channel_date: day,
+        ...(startsAt ? { starts_at: startsAt } : {}),
+      });
       await reload();
       if (created.synced) toast.success(createdText);
       else toast.warning(t("events.pendingSync"));
       onOpenChange(false);
       setName("");
+      setTyped(null);
       setChosen(new Set());
     } catch (e) {
-      notifyError(e);
+      // A refusal of the name or of the channel is said next to the field it is about.
+      const field = e instanceof ApiError ? REFUSED_FIELDS[e.code] : undefined;
+      if (e instanceof ApiError && field) setRefused({ field, error: e });
+      else notifyError(e);
     } finally {
       setPending(false);
     }
@@ -226,9 +267,41 @@ export function CreateEventDialog({
           </DialogHeader>
           <div className="space-y-1.5">
             <Label htmlFor="event-name">{t("events.create.name")}</Label>
-            <Input id="event-name" required minLength={2} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-            <p className="text-xs text-muted-foreground">{t("events.create.nameHelp")}</p>
+            <Input
+              id="event-name"
+              required
+              minLength={2}
+              maxLength={60}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setRefused(null);
+              }}
+              aria-invalid={refused?.field === "name"}
+              autoFocus
+            />
+            {refused?.field === "name" && (
+              <p role="alert" className="text-sm text-destructive">
+                {errorText(refused.error)}
+              </p>
+            )}
           </div>
+          <ChannelField
+            id="event-channel"
+            before={EVENT_CHANNEL_PREFIX}
+            after={`-${channelDay(day)}`}
+            value={part}
+            onChange={(next) => {
+              setTyped(next);
+              setRefused(null);
+            }}
+            // Left empty, the field proposes again.
+            onLeave={(next) => setTyped(next === "" ? null : next)}
+            maxLength={MAX_EVENT_PART_LEN}
+            invalid={!partValid && (name.trim() !== "" || typed !== null) ? t("events.create.channelInvalid") : null}
+            help={t("events.create.channelHelp")}
+            error={refused?.field === "channel" ? errorText(refused.error) : null}
+          />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="size-4 accent-primary" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} />
             {t("events.create.startNow")}
@@ -364,13 +437,18 @@ export function EventItem({
 }) {
   const { t } = useTranslation();
   const notifyError = useNotifyError();
+  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState<Confirmation | null>(null);
   const [editing, setEditing] = useState(false);
   const [choosingMaps, setChoosingMaps] = useState(false);
   const closeMaps = useCallback(() => setChoosingMaps(false), []);
   const [chosen, setChosen] = useState("");
+  // Where the team added will stand: a group, or the observers. Empty: the first group.
+  const [place, setPlace] = useState("");
   const [adding, setAdding] = useState(false);
   const { permissions } = event;
+  // What changes here (a team added or removed) also changes the composition the panel shows.
+  const reloadEvent: Reload = () => Promise.all([reload(), queryClient.invalidateQueries({ queryKey: ["event-composition"] })]);
   // In an event the administrators organise, a team is put in at once, not invited.
   const assigns = event.organizer === "admin";
 
@@ -382,12 +460,12 @@ export function EventItem({
   async function run(action: () => Promise<Synced>, done: string) {
     try {
       const result = await action();
-      await reload();
+      await reloadEvent();
       if (result.synced) toast.success(done);
       else toast.warning(t("events.pendingSync"));
     } catch (e) {
       notifyError(e);
-      await reload();
+      await reloadEvent();
     }
   }
 
@@ -396,12 +474,16 @@ export function EventItem({
     if (!chosen) return;
     setAdding(true);
     try {
-      const added = await actions.addTeam(chosen);
-      await reload();
+      // A group deleted since it was chosen would be refused: the first group then.
+      const known = place === OBSERVER || event.groups.some((group, index) => index > 0 && group.id === place);
+      const added = await actions.addTeam(chosen, known ? placementOf(place) : undefined);
+      await reloadEvent();
       setChosen("");
+      setPlace("");
       toast.success(assigns ? t("events.assign.done", { team: added.name }) : t("events.invite.done", { team: added.name }));
     } catch (e) {
       notifyError(e);
+      await reloadEvent();
     } finally {
       setAdding(false);
     }
@@ -441,6 +523,8 @@ export function EventItem({
   }
 
   const open = event.phase === "scheduled" || event.phase === "running";
+  // Those who run the event, and the administrators for any event, see its whole composition.
+  const seesComposition = open && (permissions.manage || event.relation === null);
   return (
     <li className="space-y-2 py-4 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -459,12 +543,10 @@ export function EventItem({
       {event.phase === "cancelled" && event.cancel_reason && (
         <p className="text-xs text-muted-foreground">{t(`events.cancelReason.${event.cancel_reason}`)}</p>
       )}
-      {open && (
-        <p className="text-xs text-muted-foreground">
-          {t("events.channel")} <span className="font-mono text-foreground">{event.group_name}</span>
-        </p>
-      )}
+      {open && <EventStanding event={event} isMember={isMember} />}
       <EventTeams teams={event.teams} onRemove={permissions.manage ? (removed) => setConfirming({ kind: "remove", team: removed }) : undefined} />
+
+      {seesComposition && <EventGroupsPanel event={event} groupsApi={actions.groups} reload={reload} />}
 
       {permissions.manage && (
         <form onSubmit={(e) => void add(e)} className="flex flex-wrap items-end gap-2 pt-1">
@@ -475,7 +557,7 @@ export function EventItem({
               value={chosen}
               onChange={(e) => setChosen(e.target.value)}
               disabled={candidates.length === 0}
-              className="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+              className={selectClass}
             >
               <option value="">
                 {candidates.length > 0 ? t("events.invite.placeholder") : assigns ? t("events.assign.noOtherTeam") : t("events.invite.noTeam")}
@@ -487,10 +569,28 @@ export function EventItem({
               ))}
             </select>
           </div>
+          <div className="min-w-40 flex-1 space-y-1.5 sm:max-w-56">
+            <Label htmlFor={`place-${event.id}`}>{t("events.placement.label")}</Label>
+            <select
+              id={`place-${event.id}`}
+              value={place || (event.groups[0]?.id ?? "")}
+              onChange={(e) => setPlace(e.target.value)}
+              disabled={candidates.length === 0}
+              className={selectClass}
+            >
+              {event.groups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+              <option value={OBSERVER}>{t("events.groups.option.observers")}</option>
+            </select>
+          </div>
           <Button type="submit" variant="outline" disabled={adding || !chosen}>
             {assigns ? <UserPlusIcon /> : <MailIcon />}
             {adding ? t("common.working") : assigns ? t("events.assign.submit") : t("events.invite.submit")}
           </Button>
+          {place === OBSERVER && <ObserverLimits className="w-full" />}
         </form>
       )}
 
@@ -529,7 +629,7 @@ export function EventItem({
         </div>
       )}
 
-      {editing && <ChangeDatesDialog event={event} actions={actions} onClose={() => setEditing(false)} reload={reload} />}
+      {editing && <ChangeDatesDialog event={event} actions={actions} onClose={() => setEditing(false)} reload={reloadEvent} />}
       {choosingMaps && (
         <EventMapsDialog eventId={event.id} eventName={event.name} load={actions.maps} save={actions.setMaps} onClose={closeMaps} />
       )}
@@ -554,6 +654,7 @@ function InvitationItem({ team, event, reload }: { team: Team; event: TeamEvent;
   const notifyError = useNotifyError();
   const [pending, setPending] = useState(false);
   const others = event.teams.filter((x) => x.status !== "host").map((x) => x.name);
+  const observes = event.placement?.role === "observer";
 
   async function answer(accept: boolean) {
     setPending(true);
@@ -585,9 +686,17 @@ function InvitationItem({ team, event, reload }: { team: Team; event: TeamEvent;
             </span>
           </p>
           <p className="text-xs text-muted-foreground">
-            {others.length > 0 ? t("events.invitation.others", { teams: others.join(", ") }) : t("events.invitation.first")}{" "}
-            {t("events.invitation.effect")}
+            {observes ? (
+              // A team that observes is not told who plays, and no team of the event will see it.
+              t("events.invitation.effectObserver")
+            ) : (
+              <>
+                {others.length > 0 ? t("events.invitation.others", { teams: others.join(", ") }) : t("events.invitation.first")}{" "}
+                {t("events.invitation.effect")}
+              </>
+            )}
           </p>
+          <EventStanding event={event} isMember />
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={pending} onClick={() => void answer(false)}>
@@ -745,7 +854,7 @@ export function EventsSection({ team, isMember }: { team: Team; isMember: boolea
         open={creating}
         onOpenChange={setCreating}
         description={t("events.create.description", { team: team.name })}
-        create={(body) => api.createEvent(team.id, { name: body.name, starts_at: body.starts_at, ends_at: body.ends_at })}
+        create={({ name, starts_at, ends_at, channel_name, channel_date }) => api.createEvent(team.id, { name, starts_at, ends_at, channel_name, channel_date })}
         createdText={t("events.create.created")}
         reload={reload}
       />

@@ -1,6 +1,11 @@
 # Phase 0 spike: TAK Server 5.8 + its database + OpenLDAP.
 # Prerequisites (see README.md): scripts/00-extract.sh, 01-build-images.sh, 02-init.sh.
 # Variables come from spike/.env, a link to spike/work/.env created by 02-init.sh.
+# The host side of TAK Server's ports can be moved when another stack already holds them (the
+# local TeamTAK stack has 8089, 8443 and 8446 on 127.0.0.1): set TAK_COT_HOST_PORT,
+# TAK_API_HOST_PORT and TAK_ENROLL_HOST_PORT in spike/work/.env, or SPIKE_BIND_ADDR to publish
+# them on another address of the machine (its LAN address, for a check with a real phone).
+# The tests read the same variables (tests/taklib.py).
 name: tak-spike
 
 services:
@@ -72,9 +77,9 @@ services:
       - ./work/tak/certs:/opt/tak/certs/files
       - ./work/tak/logs:/opt/tak/logs
     ports:
-      - "127.0.0.1:8089:8089"   # TAK clients (mutual TLS)
-      - "127.0.0.1:8443:8443"   # API and admin UI (client certificate)
-      - "127.0.0.1:8446:8446"   # enrollment (username + password)
+      - "${SPIKE_BIND_ADDR:-127.0.0.1}:${TAK_COT_HOST_PORT:-8089}:8089"   # TAK clients (mutual TLS)
+      - "${SPIKE_BIND_ADDR:-127.0.0.1}:${TAK_API_HOST_PORT:-8443}:8443"   # API and admin UI (client certificate)
+      - "${SPIKE_BIND_ADDR:-127.0.0.1}:${TAK_ENROLL_HOST_PORT:-8446}:8446"   # enrollment (username + password)
     healthcheck:
       # 401 on the enrollment endpoint without credentials = Tomcat is up; 8089 open = messaging is up.
       test: ["CMD-SHELL", "[ \"$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8446/Marti/api/tls/config)\" = 401 ] && nc -z localhost 8089"]

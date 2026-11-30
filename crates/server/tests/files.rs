@@ -205,3 +205,156 @@ async fn missions_show_their_files_unless_protected() {
     let body: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["data"][0]["contents"], json!([]));
 }
+
+/// The files of an event that has several groups: a file sent from TeamTAK goes to the
+/// channel of the sender's group and no further; a team that observes sees the files of
+/// every group and sends none to the event; what a device that observes sends is stored
+/// for every channel it watches, and each team is shown the channels it has of it.
+#[tokio::test]
+#[ignore = "needs the stack: ./install.sh --local"]
+async fn the_files_of_an_event_follow_its_groups() {
+    install_crypto();
+    let admin = Session::admin().await;
+    let (host, host_identity, _host_device, host_member) = team(&admin, "files-host").await;
+    let (red, red_identity, red_device, red_member) = team(&admin, "files-red").await;
+    let (watchers, watcher_identity, watcher_device, watcher_member) = team(&admin, "files-watchers").await;
+    let tag = unique("e2e-");
+
+    // Running at once: the host in the first group, red in a second one, the watchers observing.
+    let event = create_event(&host, None, 900).await;
+    let (red_id, red_channel) = add_event_group(&host, &event, "Red").await;
+    for team in [&red, &watchers] {
+        invite_to_event(&host, &event, team).await;
+        answer_event(team, &event, true).await;
+    }
+    place_in_event(&host, &event, &red, Some(&red_id)).await;
+    place_in_event(&host, &event, &watchers, None).await;
+    let blue_channel = event.group.clone();
+    let event_channel = |files: &Value| {
+        files["channels"].as_array().unwrap().iter().find(|c| c["event_id"] == event.id.as_str()).cloned().unwrap()
+    };
+
+    // Each team is told the channel of its own group, and whether it sends to it.
+    let seen = files_of(&red_member, &red.id).await;
+    let channel = event_channel(&seen);
+    assert_eq!((channel["group"].as_str(), channel["can_send"].as_bool()), (Some(red_channel.as_str()), Some(true)), "{channel}");
+    assert_eq!((channel["groups"].clone(), seen["observing"].clone()), (json!([red_channel]), json!(false)));
+    let seen = files_of(&watcher_member, &watchers.id).await;
+    let channel = event_channel(&seen);
+    assert_eq!((channel["observes"].as_bool(), channel["can_send"].as_bool()), (Some(true), Some(false)), "{channel}");
+    assert_eq!(channel["groups"], json!([blue_channel, red_channel]), "a team that observes has every channel");
+    assert_eq!(seen["observing"], true, "the reminder to send nothing from the device");
+
+    // A member of the host sends a file for the event: to the first group's channel only.
+    let to = |team: &TeamFixture, name: &str, channel: &str| format!("/teams/{}/files?name={name}&channel={channel}", team.id);
+    let blue_note = format!("{tag}-blue.txt");
+    let sent = host_member.send_file(&to(&host, &blue_note, &blue_channel), b"blue plan".to_vec()).await.ok();
+    let blue_package = sent["name"].as_str().unwrap().to_string();
+    assert!(listed_to(&host_identity).await.contains(&blue_package), "the devices of its group list it");
+    assert!(!listed_to(&red_identity).await.contains(&blue_package), "the devices of another group list it");
+    assert!(listed_to(&watcher_identity).await.contains(&blue_package), "a device that observes does not list it");
+    // Red sends to its own group; not to the channel of another group of the event.
+    let red_note = format!("{tag}-red.txt");
+    let sent = red_member.send_file(&to(&red, &red_note, &red_channel), b"red plan".to_vec()).await.ok();
+    let red_package = sent["name"].as_str().unwrap().to_string();
+    assert!(listed_to(&red_identity).await.contains(&red_package));
+    assert!(!listed_to(&host_identity).await.contains(&red_package), "the first group lists the file of the red group");
+    red_member.send_file(&to(&red, "x.txt", &blue_channel), b"x".to_vec()).await.expect_error(400, "invalid_input");
+
+    // The pages: each team sees the files of its group; the watchers see both.
+    let of_host = files_of(&host_member, &host.id).await;
+    assert_eq!(package(&of_host, &blue_package).unwrap()["channels"], json!([blue_channel]));
+    assert!(package(&of_host, &red_package).is_none(), "the host is shown a file of the red group");
+    let of_red = files_of(&red_member, &red.id).await;
+    assert!(package(&of_red, &blue_package).is_none() && package(&of_red, &red_package).is_some());
+    let of_watchers = files_of(&watcher_member, &watchers.id).await;
+    for (name, channel) in [(&blue_package, &blue_channel), (&red_package, &red_channel)] {
+        let listed = package(&of_watchers, name).unwrap_or_else(|| panic!("{name} not shown to the observers: {of_watchers}"));
+        assert_eq!(
+            (listed["channels"].clone(), listed["elsewhere"].clone(), listed["can_delete"].clone()),
+            (json!([channel]), json!(false), json!(false))
+        );
+    }
+    // A team that observes reads through the platform what it sees, and sends nothing to the event.
+    let key = package(&of_watchers, &red_package).unwrap()["key"].as_i64().unwrap();
+    let (status, bytes) = watcher_member.download(&format!("/teams/{}/files/{key}/content", watchers.id)).await;
+    assert_eq!(status, 200);
+    assert_eq!(data_package_files(&bytes).unwrap()[&red_note], b"red plan");
+    for channel in [&blue_channel, &red_channel] {
+        watcher_member
+            .send_file(&to(&watchers, "seen.txt", channel), b"x".to_vec())
+            .await
+            .expect_error(409, "observers_send_nothing");
+    }
+    // To its own channel, as before: nobody but the team has it.
+    let own_note = format!("{tag}-watchers.txt");
+    let sent = watcher_member.send_file(&format!("/teams/{}/files?name={own_note}", watchers.id), b"ours".to_vec()).await.ok();
+    let own_package = sent["name"].as_str().unwrap().to_string();
+    assert!(!listed_to(&host_identity).await.contains(&own_package) && !listed_to(&red_identity).await.contains(&own_package));
+
+    // A device that observes sends a data package as ATAK does, without naming a group: TAK
+    // Server stores it for every group it watches. Each team is shown the channel it has,
+    // and that there are others; only the team that sent it may remove it.
+    let from_device = format!("{tag}-observer.zip");
+    let path = format!("/Marti/sync/missionupload?filename={from_device}&creatorUid={}", watcher_device.uid);
+    let (status, body) =
+        device_request(&watcher_identity, "POST", &path, Some((&from_device, data_package("seen.txt", "from above")))).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let of_watchers = files_of(&watchers.leader, &watchers.id).await;
+    let theirs = package(&of_watchers, &from_device).unwrap_or_else(|| panic!("{of_watchers}"));
+    let mut everywhere = vec![blue_channel.clone(), red_channel.clone(), watchers.slug.clone()];
+    everywhere.sort();
+    assert_eq!(theirs["channels"], json!(everywhere), "stored for every channel the device watches");
+    assert_eq!(
+        (theirs["elsewhere"].as_bool(), theirs["sender"]["kind"].as_str(), theirs["can_delete"].as_bool()),
+        (Some(false), Some("access"), Some(true))
+    );
+    for (session, team, channel) in [(&host.leader, &host, &blue_channel), (&red.leader, &red, &red_channel)] {
+        let seen = files_of(session, &team.id).await;
+        let listed = package(&seen, &from_device).unwrap_or_else(|| panic!("{seen}"));
+        assert_eq!(listed["channels"], json!([channel]), "a team is shown the channel it has");
+        assert_eq!((listed["elsewhere"].as_bool(), listed["can_delete"].as_bool()), (Some(true), Some(false)), "{listed}");
+        let key = listed["key"].as_i64().unwrap();
+        session.delete(&format!("/teams/{}/files/{key}", team.id)).await.expect_error(403, "forbidden");
+    }
+    let key = theirs["key"].as_i64().unwrap();
+    watchers.leader.delete(&format!("/teams/{}/files/{key}", watchers.id)).await.ok();
+    assert!(!listed_to(&host_identity).await.contains(&from_device), "gone for every group at once");
+
+    // A mission of a group the team only watches: listed, and nothing added from TeamTAK.
+    let mission_name = format!("{tag}-red-ops");
+    let create = format!("/Marti/api/missions/{mission_name}?group={red_channel}&creatorUid={}", red_device.uid);
+    let (status, body) = device_request(&red_identity, "PUT", &create, None).await;
+    assert!(status == 200 || status == 201, "{status} {}", String::from_utf8_lossy(&body));
+    let of_watchers = files_of(&watcher_member, &watchers.id).await;
+    let watched = mission(&of_watchers, &mission_name).unwrap_or_else(|| panic!("{of_watchers}"));
+    assert_eq!((watched["writable"].as_bool(), watched["can_add"].as_bool()), (Some(true), Some(false)), "{watched}");
+    watcher_member
+        .send_file(&format!("/teams/{}/missions/{mission_name}/files?name=x.pdf", watchers.id), b"x".to_vec())
+        .await
+        .expect_error(409, "observers_send_nothing");
+    assert_eq!(mission(&files_of(&red_member, &red.id).await, &mission_name).unwrap()["can_add"], true);
+    assert!(
+        mission(&files_of(&host_member, &host.id).await, &mission_name).is_none(),
+        "the first group is shown a mission of the red group"
+    );
+
+    // A team moved to another group sees the files of its new group, and no longer those of the one it left.
+    place_in_event(&host, &event, &host, Some(&red_id)).await;
+    let of_host = files_of(&host_member, &host.id).await;
+    assert!(package(&of_host, &red_package).is_some() && package(&of_host, &blue_package).is_none(), "{of_host}");
+    assert_eq!(event_channel(&of_host)["group"], red_channel.as_str());
+
+    // Once the event is over, the watchers are an ordinary team again: their own files only.
+    host.leader.post(&format!("/teams/{}/events/{}/cancel", host.id, event.id), json!({})).await.ok();
+    let after = files_of(&watcher_member, &watchers.id).await;
+    assert!(package(&after, &red_package).is_none() && package(&after, &own_package).is_some(), "{after}");
+    assert_eq!(after["observing"], false);
+    let _ = device_request(
+        &red_identity,
+        "DELETE",
+        &format!("/Marti/api/missions/{mission_name}?creatorUid={}", red_device.uid),
+        None,
+    )
+    .await;
+}

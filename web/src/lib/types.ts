@@ -150,11 +150,40 @@ export type EventPhase = "scheduled" | "running" | "ended" | "cancelled";
 /** Where a team stands in an event; "host" is the team that created it. An event organised by the administrators has no host. */
 export type EventTeamStatus = "host" | "accepted" | "invited" | "declined" | "left" | "removed";
 
+/**
+ * Where a team or an access stands in an event: a player of one of its groups, or an observer,
+ * who sees every group and is seen by nobody.
+ */
+export type Placement = { role: "player"; group_id: string } | { role: "observer"; group_id: null };
+
+/** A group of an event: a display name, which can change, and a channel (its TAK group), which cannot. */
+export interface EventGroup {
+  id: string;
+  name: string;
+  channel: string;
+  position: number;
+  /** The viewer may delete it: before the start only, and never the first group. */
+  deletable: boolean;
+}
+
+/** An individual or external access, as much of it as recognises it. */
+export interface PlacedAccess {
+  id: string;
+  kind: AccessKind;
+  /** The label of an external access, the member's display name for an individual one; may be empty. */
+  name: string;
+  username: string;
+  /** Null while the access follows its team. */
+  placement: Placement | null;
+}
+
 export interface EventTeam {
   /** Given only to those who run the event (leaders of the host) and to administrators. */
   team_id: string | null;
   name: string;
   status: EventTeamStatus;
+  /** Null for a team that declined, left or was removed. */
+  placement: Placement | null;
 }
 
 export interface TeamEvent {
@@ -173,8 +202,71 @@ export interface TeamEvent {
   host_team_name: string | null;
   /** How the team the list was asked for relates to the event; null in the administration area. */
   relation: "host" | "invited" | "accepted" | null;
+  /**
+   * Those who run the event and the administrators get every team; a participating team gets
+   * the teams that play in its own group.
+   */
   teams: EventTeam[];
+  /**
+   * In order, the first group first. Every group for those who run the event and for the
+   * administrators; for a participating team, its own group and those its accesses play in.
+   */
+  groups: EventGroup[];
+  /** Where the team the list was asked for stands; null in the administration area. */
+  placement: Placement | null;
+  /** The accesses of that team placed apart from it, those the viewer may use. */
+  access_placements: PlacedAccess[];
   permissions: { manage: boolean; end: boolean; cancel: boolean; answer: boolean; leave: boolean };
+}
+
+/** A team in the composition of an event, with its individual and external accesses. */
+export interface CompositionTeam {
+  team_id: string;
+  name: string;
+  status: "host" | "accepted" | "invited";
+  placement: Placement | null;
+  /** None for an invited team: it has not said yes. */
+  accesses: PlacedAccess[];
+}
+
+/** The whole composition of an event, for its organisers and the administrators. */
+/** A video stream a team declared for an event, as its organisers see it: no key, no address. */
+export interface EventStream {
+  id: string;
+  label: string;
+  path: string;
+  team_id: string;
+  team_name: string;
+  /** The organisers show it to every group, not only to its team's. */
+  every_group: boolean;
+  /** Its team observes: it is listed to every group whatever is chosen. */
+  team_observes: boolean;
+  /** The groups TAK Server lists it to. */
+  group_ids: string[];
+}
+
+export interface EventComposition {
+  groups: EventGroup[];
+  teams: CompositionTeam[];
+  /** Empty while the video server is off. */
+  streams: EventStream[];
+  permissions: { manage: boolean; add_group: boolean };
+}
+
+/**
+ * A channel as a team has it: its own, or what it has of an event, which is the channel of the
+ * group it plays in, or every channel of the event when it observes.
+ */
+export interface TeamChannel {
+  /** The TAK group: the team's slug, or the channel of its group (the event's first for observers). */
+  group: string;
+  /** Every TAK group the team's devices have through it. */
+  groups: string[];
+  /** The team takes part in the event as an observer. */
+  observes: boolean;
+  kind: "team" | "event";
+  name: string;
+  event_id: string | null;
 }
 
 export interface TeamEvents {
@@ -298,6 +390,8 @@ export interface VideoStreamSummary {
   regenerated_at: string | null;
   /** Its channel exists now: the video server takes its keys and ATAK lists it. */
   valid: boolean;
+  /** The organisers of its event show it to every group. */
+  every_group: boolean;
   live: VideoLive | null;
   can_use: boolean;
   can_manage: boolean;
@@ -311,12 +405,7 @@ export interface VideoServerAddress {
   srt_port: number;
 }
 
-export interface VideoChannel {
-  /** The TAK group: the team's slug or the event's group name. */
-  group: string;
-  kind: "team" | "event";
-  name: string;
-  event_id: string | null;
+export interface VideoChannel extends TeamChannel {
   phase: EventPhase | null;
   streams: VideoStreamSummary[];
 }
@@ -343,7 +432,10 @@ export interface VideoStreamDetail {
   label: string;
   name: string;
   path: string;
-  channel: { group: string; kind: "team" | "event"; name: string; phase: EventPhase | null };
+  /** The channels of its team that TAK Server lists it to. */
+  channel: { group: string; groups: string[]; observes: boolean; kind: "team" | "event"; name: string; phase: EventPhase | null };
+  /** Listed to every group of its event, the others included. */
+  every_group: boolean;
   valid: boolean;
   live: VideoLive | null;
   server: VideoServerAddress;
@@ -426,12 +518,7 @@ export interface MapUploadResult {
   terms?: MapTerms;
 }
 
-export interface MapChannel {
-  /** The TAK group: the team's slug or the event's group name. */
-  group: string;
-  kind: "team" | "event";
-  name: string;
-  event_id: string | null;
+export interface MapChannel extends TeamChannel {
   phase: EventPhase | null;
   maps: MapSource[];
   can_edit: boolean;
@@ -472,6 +559,8 @@ export interface TeamDataPackage {
   submitted_at: string | null;
   /** The team's channels it is stored for. */
   channels: string[];
+  /** Stored for channels the team does not have as well: a device that observes sent it. */
+  elsewhere: boolean;
   sender: FileSender;
   can_delete: boolean;
 }
@@ -493,14 +582,18 @@ export interface TeamMission {
   locked: boolean;
   /** Files can be added and taken out. */
   writable: boolean;
+  /** The team may add a file from TeamTAK: not to a mission of channels it only observes. */
+  can_add: boolean;
   created_at: string | null;
   /** Null for a locked mission. */
   files: TeamMissionFile[] | null;
 }
 
 export interface TeamFiles {
-  /** Where a file can be sent: the team's channel and those of the events running. */
-  channels: { group: string; kind: "team" | "event"; name: string }[];
+  /** The team's channel and what it has of the events running; a file is sent where `can_send`. */
+  channels: (TeamChannel & { can_send: boolean })[];
+  /** The team, or an access the viewer may use, observes a running event. */
+  observing: boolean;
   data_packages: TeamDataPackage[];
   missions: TeamMission[];
   max_bytes: number;

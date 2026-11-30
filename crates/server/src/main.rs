@@ -4,6 +4,7 @@ mod accesses;
 mod admin;
 mod audit;
 mod auth;
+mod channels;
 mod config;
 mod error;
 mod events;
@@ -27,7 +28,7 @@ use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use clap::{Parser, Subcommand};
 use serde_json::json;
@@ -210,6 +211,15 @@ fn api_router(state: SharedState) -> Router {
         .route("/teams/{id}/events/{event_id}/cancel", post(events::cancel_event))
         .route("/teams/{id}/events/{event_id}/teams", post(events::invite_team))
         .route("/teams/{id}/events/{event_id}/teams/{other_team_id}", delete(events::remove_team))
+        .route("/teams/{id}/events/{event_id}/groups", post(events::create_group))
+        .route("/teams/{id}/events/{event_id}/groups/{group_id}", patch(events::update_group).delete(events::delete_group))
+        .route("/teams/{id}/events/{event_id}/placements", get(events::event_placements))
+        .route("/teams/{id}/events/{event_id}/placements/teams/{other_team_id}", put(events::set_team_placement))
+        .route(
+            "/teams/{id}/events/{event_id}/placements/accesses/{access_id}",
+            put(events::set_access_placement).delete(events::clear_access_placement),
+        )
+        .route("/teams/{id}/events/{event_id}/streams/{stream_id}", put(events::set_stream_audience))
         .route("/teams/{id}/events/{event_id}/answer", post(events::answer_event))
         .route("/teams/{id}/events/{event_id}/leave", post(events::leave_event))
         .route("/teams/{id}/video", get(video::team_video).post(video::create_stream))
@@ -240,6 +250,15 @@ fn api_router(state: SharedState) -> Router {
         .route("/admin/events/{id}/cancel", post(events::admin_cancel_event))
         .route("/admin/events/{id}/teams", post(events::admin_assign_team))
         .route("/admin/events/{id}/teams/{team_id}", delete(events::admin_remove_team))
+        .route("/admin/events/{id}/groups", post(events::admin_create_group))
+        .route("/admin/events/{id}/groups/{group_id}", patch(events::admin_update_group).delete(events::admin_delete_group))
+        .route("/admin/events/{id}/placements", get(events::admin_event_placements))
+        .route("/admin/events/{id}/placements/teams/{team_id}", put(events::admin_set_team_placement))
+        .route(
+            "/admin/events/{id}/placements/accesses/{access_id}",
+            put(events::admin_set_access_placement).delete(events::admin_clear_access_placement),
+        )
+        .route("/admin/events/{id}/streams/{stream_id}", put(events::admin_set_stream_audience))
         .route("/admin/events/{id}/maps", get(events::admin_event_maps).put(events::admin_set_event_maps))
         .route("/admin/map-sources", get(maps::admin_catalogue).post(maps::upload))
         .route("/admin/map-sources/suggestions", post(maps::add_suggestions))

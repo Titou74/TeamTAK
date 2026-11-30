@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ObserverLimits } from "@/components/event-groups";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,11 @@ function PackageRow({ file, onDownload, onRemove }: { file: TeamDataPackage; onD
           {channel}
         </Badge>
       ))}
+      {file.elsewhere && (
+        <Badge variant="secondary" title={t("files.elsewhereHelp")}>
+          {t("files.elsewhere")}
+        </Badge>
+      )}
       <Button variant="ghost" size="icon-sm" aria-label={t("files.download", { name: file.name })} title={t("files.download", { name: file.name })} onClick={onDownload}>
         <DownloadIcon />
       </Button>
@@ -133,7 +139,8 @@ function MissionBlock({
         ))}
         {mission.locked && <Badge variant="secondary">{t("files.missions.locked")}</Badge>}
         {!mission.locked && !mission.writable && <Badge variant="secondary">{t("files.missions.readOnly")}</Badge>}
-        {!mission.locked && mission.writable && (
+        {!mission.locked && mission.writable && !mission.can_add && <Badge variant="secondary">{t("files.missions.observed")}</Badge>}
+        {mission.can_add && (
           <span className="ml-auto">
             <UploadButton label={t("files.missions.add")} busyLabel={t("files.sending")} onFile={add} />
           </span>
@@ -198,7 +205,10 @@ export function FilesSection({ team }: { team: Team }) {
   }
   const data: TeamFiles = query.data;
   const reload = () => queryClient.invalidateQueries({ queryKey: ["files", team.id] });
-  const target = data.channels.some((c) => c.group === channel) ? channel : (data.channels[0]?.group ?? "");
+  // A file goes to a channel the team plays in: its own, or its group's in an event.
+  const sendable = data.channels.filter((c) => c.can_send);
+  const observed = data.channels.filter((c) => c.observes);
+  const target = sendable.some((c) => c.group === channel) ? channel : (sendable[0]?.group ?? "");
 
   async function send(file: File) {
     if (file.size > data.max_bytes) {
@@ -240,7 +250,15 @@ export function FilesSection({ team }: { team: Team }) {
         <CardTitle>{t("files.title")}</CardTitle>
         <CardDescription>{t("files.description")}</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
+        {data.observing && (
+          <Alert>
+            <AlertDescription className="space-y-1.5">
+              <p>{t("files.observerReminder")}</p>
+              <ObserverLimits />
+            </AlertDescription>
+          </Alert>
+        )}
         <Tabs defaultValue="packages">
           <TabsList>
             <TabsTrigger value="packages">{t("files.packages.tab", { count: data.data_packages.length })}</TabsTrigger>
@@ -248,7 +266,7 @@ export function FilesSection({ team }: { team: Team }) {
           </TabsList>
           <TabsContent value="packages" className="space-y-3 pt-3">
             <div className="flex flex-wrap items-end gap-2">
-              {data.channels.length > 1 && (
+              {sendable.length > 1 && (
                 <div className="space-y-1.5">
                   <Label htmlFor="file-channel">{t("files.packages.channel")}</Label>
                   <select
@@ -257,9 +275,9 @@ export function FilesSection({ team }: { team: Team }) {
                     onChange={(e) => setChannel(e.target.value)}
                     className="h-8 max-w-64 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                   >
-                    {data.channels.map((c) => (
+                    {sendable.map((c) => (
                       <option key={c.group} value={c.group}>
-                        {c.kind === "team" ? t("files.packages.teamChannel") : t("files.packages.eventChannel", { name: c.name })}
+                        {c.kind === "team" ? t("files.packages.teamChannel") : `${t("files.packages.eventChannel", { name: c.name })} · ${c.group}`}
                       </option>
                     ))}
                   </select>
@@ -268,6 +286,11 @@ export function FilesSection({ team }: { team: Team }) {
               <UploadButton label={t("files.packages.send")} busyLabel={t("files.sending")} onFile={send} />
             </div>
             <p className="text-xs text-muted-foreground">{t("files.packages.help", { size: formatMegabytes(data.max_mb) })}</p>
+            {observed.map((c) => (
+              <p key={c.event_id ?? c.group} className="text-xs text-muted-foreground">
+                {t("files.packages.observes", { name: c.name })}
+              </p>
+            ))}
             {data.data_packages.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("files.packages.none")}</p>
             ) : (

@@ -316,6 +316,156 @@ async fn an_event_stream_works_while_the_event_runs() {
     }
 }
 
+/// The stream a team declares for an event that has several groups: TAK Server lists it to
+/// the group its team plays in and to whoever observes, follows the team to another group
+/// without its path or its addresses changing, and lists it to every group when the
+/// organisers say so.
+#[tokio::test]
+#[ignore]
+async fn an_event_stream_is_listed_to_the_group_of_its_team() {
+    require_video();
+    let admin = Session::admin().await;
+    let device_of = |team: &TeamFixture| {
+        let (leader, id) = (team.leader.clone(), team.id.clone());
+        async move { access_identity(&leader, &id, json!({ "kind": "shared" })).await }
+    };
+    let host = approved_team(&admin, "shared", 5).await;
+    let blue = approved_team(&admin, "shared", 5).await;
+    let red = approved_team(&admin, "shared", 5).await;
+    let watchers = approved_team(&admin, "shared", 5).await;
+    let (host_device, blue_device, red_device, watcher_device) =
+        (device_of(&host).await, device_of(&blue).await, device_of(&red).await, device_of(&watchers).await);
+
+    // Running at once. The host and blue play in the first group, red in a second one, and
+    // the watchers observe.
+    let event = create_event(&host, None, 900).await;
+    let (red_id, red_channel) = add_event_group(&host, &event, "Red").await;
+    for team in [&blue, &red, &watchers] {
+        invite_to_event(&host, &event, team).await;
+        answer_event(team, &event, true).await;
+    }
+    place_in_event(&host, &event, &red, Some(&red_id)).await;
+    place_in_event(&host, &event, &watchers, None).await;
+    let on = |path: &str| format!("/teams/{}/events/{}{path}", host.id, event.id);
+
+    // What the pages say of the event's channel: the one of the team's own group.
+    let channel_of = |video: &Value| {
+        video["channels"].as_array().unwrap().iter().find(|c| c["event_id"] == event.id.as_str()).cloned().unwrap()
+    };
+    let seen = channel_of(&red.leader.get(&format!("/teams/{}/video", red.id)).await.ok());
+    assert_eq!((seen["group"].as_str(), seen["observes"].as_bool()), (Some(red_channel.as_str()), Some(false)), "{seen}");
+    let seen = channel_of(&watchers.leader.get(&format!("/teams/{}/video", watchers.id)).await.ok());
+    assert_eq!(seen["observes"], true, "{seen}");
+    assert_eq!(seen["groups"], json!([event.group, red_channel]), "a team that observes has every channel");
+
+    // The host declares a stream: its path is the event's, whatever the group.
+    let stream = declare(&host.leader, &host.id, "Drone", Some(&event.id)).await;
+    assert_eq!(stream.path, format!("{}/drone", event.group));
+    assert!(wait_feed(&host_device, &stream.id, true, SOON).await, "its own team does not list it");
+    let first = feed_seen_by(&host_device, &stream.id).await.unwrap();
+    assert!(feed_seen_by(&blue_device, &stream.id).await.is_some(), "a team of the same group does not list it");
+    assert!(feed_seen_by(&red_device, &stream.id).await.is_none(), "a team of another group lists it");
+    assert!(feed_seen_by(&watcher_device, &stream.id).await.is_some(), "a device that observes does not list it");
+    // The team pages follow: listed where the devices have it.
+    assert_eq!(listed(&blue.leader, &blue.id, &stream.id).await["own"], false);
+    assert_eq!(listed(&red.leader, &red.id, &stream.id).await, Value::Null, "shown to a team of another group");
+    assert_eq!(listed(&watchers.leader, &watchers.id, &stream.id).await["every_group"], false);
+    let shown = detail(&host.leader, &stream.id).await;
+    assert_eq!(
+        (shown["channel"]["group"].as_str(), shown["every_group"].as_bool()),
+        (Some(event.group.as_str()), Some(false)),
+        "{shown}"
+    );
+
+    // The host is moved to the red group: the group it left stops listing the stream, the
+    // one it joins lists it, and nothing of its address changed.
+    place_in_event(&host, &event, &host, Some(&red_id)).await;
+    assert!(wait_feed(&red_device, &stream.id, true, SOON).await, "not listed to the group its team joined");
+    assert!(wait_feed(&blue_device, &stream.id, false, SOON).await, "still listed to the group its team left");
+    assert!(feed_seen_by(&watcher_device, &stream.id).await.is_some(), "the observers lost it");
+    let moved = feed_seen_by(&host_device, &stream.id).await.expect("its own team lost it");
+    assert_eq!(moved["feeds"][0]["url"], first["feeds"][0]["url"], "the address moved with the team");
+    let after = detail(&host.leader, &stream.id).await;
+    assert_eq!(
+        (after["path"].as_str(), after["publish"]["key"].as_str()),
+        (Some(stream.path.as_str()), Some(stream.publish_key.as_str()))
+    );
+    assert_eq!(after["channel"]["group"], red_channel.as_str(), "the team is told the channel of its new group");
+    let (ok, out) = publish_for(2, "rtsp", &rtsp(&stream.path, "publish", &stream.publish_key));
+    assert!(ok, "the drone publishes to the same address after the move: {out}");
+    assert_eq!(listed(&blue.leader, &blue.id, &stream.id).await, Value::Null);
+    assert_eq!(listed(&red.leader, &red.id, &stream.id).await["own"], false);
+    let journal = journal_of_group(&admin, &red_channel).await;
+    let relisted =
+        journal.iter().find(|e| e["kind"] == "video_feed_relisted").unwrap_or_else(|| panic!("no relisting in {journal:?}"));
+    assert_eq!(
+        (relisted["subject"].as_str(), relisted["is_drift"].as_bool()),
+        (Some(stream.path.as_str()), Some(false)),
+        "{relisted}"
+    );
+
+    // Only the organisers show a stream to every group, and only a stream of their event.
+    let every = json!({ "every_group": true });
+    let audience = on(&format!("/streams/{}", stream.id));
+    red.leader
+        .put(&format!("/teams/{}/events/{}/streams/{}", red.id, event.id, stream.id), every.clone())
+        .await
+        .expect_error(403, "forbidden");
+    admin.put(&format!("/admin/events/{}/streams/{}", event.id, stream.id), every.clone()).await.expect_error(403, "forbidden");
+    let own = declare(&host.leader, &host.id, "Camera", None).await;
+    host.leader.put(&on(&format!("/streams/{}", own.id)), every.clone()).await.expect_error(404, "not_found");
+    let composition = host.leader.get(&on("/placements")).await.ok();
+    let of_event = composition["streams"].as_array().unwrap();
+    assert_eq!(of_event.len(), 1, "the streams of the event, not those of the team's own channel: {composition}");
+    assert_eq!((of_event[0]["every_group"].as_bool(), &of_event[0]["group_ids"]), (Some(false), &json!([red_id])));
+    assert!(of_event[0].get("publish").is_none() && of_event[0].get("view").is_none(), "no key for the organisers");
+
+    let answer = host.leader.put(&audience, every.clone()).await.ok();
+    assert_eq!((answer["every_group"].as_bool(), answer["synced"].as_bool()), (Some(true), Some(true)));
+    assert!(wait_feed(&blue_device, &stream.id, true, SOON).await, "not listed to every group");
+    for (who, device) in [("host", &host_device), ("red", &red_device), ("watchers", &watcher_device)] {
+        assert!(feed_seen_by(device, &stream.id).await.is_some(), "{who} lost a stream shown to every group");
+    }
+    assert_eq!(listed(&blue.leader, &blue.id, &stream.id).await["every_group"], true);
+    let composition = host.leader.get(&on("/placements")).await.ok();
+    assert_eq!(composition["streams"][0]["group_ids"].as_array().unwrap().len(), 2, "{composition}");
+    let mine = detail(&host.leader, &stream.id).await;
+    assert_eq!(
+        (mine["every_group"].as_bool(), mine["channel"]["groups"].clone()),
+        (Some(true), json!([red_channel])),
+        "only its own channel is named"
+    );
+    // A group added while the event runs is among "every group" at once.
+    let (staff_id, _staff_channel) = add_event_group(&host, &event, "Staff").await;
+    place_in_event(&host, &event, &blue, Some(&staff_id)).await;
+    assert!(wait_feed(&blue_device, &stream.id, true, SOON).await, "a group added during the event does not list it");
+
+    // Back to its team's group only.
+    let answer = host.leader.put(&audience, json!({ "every_group": false })).await.ok();
+    assert_eq!(answer["synced"], true);
+    assert!(wait_feed(&blue_device, &stream.id, false, SOON).await, "still listed to every group");
+    assert!(feed_seen_by(&red_device, &stream.id).await.is_some());
+
+    // The stream of a team that observes is listed to every group.
+    let overview = declare(&watchers.leader, &watchers.id, "Overview", Some(&event.id)).await;
+    for (who, device) in [("host", &host_device), ("blue", &blue_device), ("red", &red_device), ("watchers", &watcher_device)] {
+        assert!(wait_feed(device, &overview.id, true, SOON).await, "{who} does not list the observers' stream");
+    }
+    let composition = host.leader.get(&on("/placements")).await.ok();
+    let theirs = composition["streams"].as_array().unwrap().iter().find(|s| s["id"] == overview.id.as_str()).cloned().unwrap();
+    assert_eq!((theirs["team_observes"].as_bool(), theirs["group_ids"].as_array().unwrap().len()), (Some(true), 3), "{theirs}");
+
+    // The audit log says who showed what, on the team of the stream.
+    let entries = admin.get("/admin/audit?page_size=50&action=video_stream_shown_to_every_group").await.ok();
+    let entry = entries["entries"].as_array().unwrap().iter().find(|e| e["object"] == stream.path.as_str()).cloned();
+    let entry = entry.unwrap_or_else(|| panic!("no audit entry in {entries}"));
+    assert_eq!(entry["team_name"], host.name.as_str(), "{entry}");
+
+    host.leader.post(&on("/cancel"), json!({})).await.ok();
+    assert!(wait_feed(&host_device, &stream.id, false, SOON).await, "still listed once the event is cancelled");
+    host.leader.delete(&format!("/video-streams/{}", own.id)).await.ok();
+}
+
 #[tokio::test]
 #[ignore]
 async fn the_video_servers_questions_are_not_answered_from_outside() {

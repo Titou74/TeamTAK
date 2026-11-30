@@ -317,3 +317,84 @@ async fn an_events_maps_reach_its_teams_from_its_start_to_its_end() {
 
     admin.delete(&format!("/admin/map-sources/{id}")).await.ok();
 }
+
+/// The maps of an event that has several groups: every group gets them, through one device
+/// profile per channel, a group added while the event runs included.
+#[tokio::test]
+#[ignore = "needs the stack: ./install.sh --local"]
+async fn an_events_maps_reach_every_group_of_the_event() {
+    install_crypto();
+    let admin = Session::admin().await;
+    let tag = unique("e2e-");
+    let file = format!("{tag}-groups.xml");
+    let xml = map_xml(&format!("Groups map {tag}"), "https://tile.opentopomap.org/{$z}/{$x}/{$y}.png");
+    let id = source_id(&upload(&admin, &file, xml.as_bytes()).await, &file);
+
+    let (host, _, host_identity, host_device) = team_with_device(&admin, "maps-blue").await;
+    let (red, _, red_identity, red_device) = team_with_device(&admin, "maps-red").await;
+    let (_outsider, _, outsider_identity, outsider_device) = team_with_device(&admin, "maps-outside").await;
+    // Running at once, with a second group that the red team plays in.
+    let event = create_event(&host, None, 900).await;
+    let (red_id, red_channel) = add_event_group(&host, &event, "Red").await;
+    invite_to_event(&host, &event, &red).await;
+    answer_event(&red, &event, true).await;
+    place_in_event(&host, &event, &red, Some(&red_id)).await;
+    let path = format!("/teams/{}/events/{}/maps", host.id, event.id);
+    assert_eq!(host.leader.call("PUT", &path, Some(json!({ "source_ids": [id] }))).await.ok()["synced"], true);
+
+    // Both groups get the event's map; a team outside the event does not.
+    let has_map = |files: &BTreeMap<String, Vec<u8>>| files.contains_key(&file);
+    assert!(has_map(&wait_on_connect(&host_identity, &host_device, has_map).await), "the first group");
+    assert!(has_map(&wait_on_connect(&red_identity, &red_device, has_map).await), "the red group");
+    assert!(!has_map(&on_connect(&outsider_identity, &outsider_device).await), "a team outside the event");
+    // The red team is told the channel of its own group.
+    let event_channel =
+        |maps: &Value| maps["channels"].as_array().unwrap().iter().find(|c| c["event_id"] == event.id.as_str()).cloned().unwrap();
+    let seen = event_channel(&red.leader.get(&format!("/teams/{}/maps", red.id)).await.ok());
+    assert_eq!(
+        (seen["group"].as_str(), seen["maps"][0]["file_name"].as_str(), seen["can_edit"].as_bool()),
+        (Some(red_channel.as_str()), Some(file.as_str()), Some(false)),
+        "{seen}"
+    );
+
+    // One profile per channel, and nothing of it is drift.
+    let profile_changes = |channel: String| {
+        let admin = admin.clone();
+        async move {
+            journal_of_group(&admin, &channel)
+                .await
+                .iter()
+                .filter(|e| e["kind"].as_str().unwrap_or_default().starts_with("device_profile"))
+                .map(|e| {
+                    (
+                        e["kind"].as_str().unwrap().to_string(),
+                        e["subject"].as_str().unwrap().to_string(),
+                        e["is_drift"].as_bool().unwrap(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    for channel in [&event.group, &red_channel] {
+        let added = ("device_profile_added".to_string(), format!("teamtak-maps-{channel}"), false);
+        assert_eq!(profile_changes(channel.clone()).await, vec![added], "the profile of {channel}");
+    }
+
+    // A group added while the event runs gets the maps at once: the team moved into it keeps them.
+    let (staff_id, staff_channel) = add_event_group(&host, &event, "Staff").await;
+    let added = ("device_profile_added".to_string(), format!("teamtak-maps-{staff_channel}"), false);
+    assert_eq!(profile_changes(staff_channel.clone()).await, vec![added], "the profile of a group added during the event");
+    place_in_event(&host, &event, &red, Some(&staff_id)).await;
+    assert!(has_map(&wait_on_connect(&red_identity, &red_device, has_map).await), "moved to the new group");
+    let seen = event_channel(&red.leader.get(&format!("/teams/{}/maps", red.id)).await.ok());
+    assert_eq!(seen["group"], staff_channel.as_str());
+
+    // Cancelled: every profile leaves TAK Server.
+    host.leader.post(&format!("/teams/{}/events/{}/cancel", host.id, event.id), json!({})).await.ok();
+    assert!(!has_map(&wait_on_connect(&red_identity, &red_device, |f| !has_map(f)).await), "after the event");
+    for channel in [&event.group, &red_channel, &staff_channel] {
+        let kinds: Vec<String> = profile_changes(channel.clone()).await.into_iter().map(|(kind, ..)| kind).collect();
+        assert_eq!(kinds, ["device_profile_added", "device_profile_removed"], "the profile of {channel}");
+    }
+    admin.delete(&format!("/admin/map-sources/{id}")).await.ok();
+}
