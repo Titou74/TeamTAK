@@ -543,6 +543,10 @@ impl Session {
         self.call("PATCH", path, Some(body)).await
     }
 
+    pub async fn put(&self, path: &str, body: Value) -> Answer {
+        self.call("PUT", path, Some(body)).await
+    }
+
     pub async fn delete(&self, path: &str) -> Answer {
         self.call("DELETE", path, None).await
     }

@@ -33,6 +33,11 @@ pub fn clock_now() -> OffsetDateTime {
     now.replace_nanosecond(now.nanosecond() / 1_000 * 1_000).unwrap_or(now)
 }
 
+/// Groups an event may have, the first one included.
+pub const MAX_EVENT_GROUPS: usize = 10;
+/// Longest display name of a group of an event.
+pub const MAX_GROUP_NAME_LEN: usize = 40;
+
 /// Where an event stands at a given time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -97,6 +102,36 @@ pub enum EventError {
     NotInvited,
     /// The team does not take part in the event.
     NotParticipating,
+    /// The event has started: its channels exist in TAK Server, and missions, points and
+    /// files may hang on them. No group can be deleted any more.
+    Started,
+    /// The first group is the event's own: a team nobody placed is in it.
+    FirstGroup,
+}
+
+/// The display name of a group of an event, spaces tidied: 1 to [`MAX_GROUP_NAME_LEN`]
+/// characters, on one line. `None` for anything else.
+pub fn group_display_name(raw: &str) -> Option<String> {
+    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let fits = (1..=MAX_GROUP_NAME_LEN).contains(&name.chars().count()) && !name.chars().any(char::is_control);
+    fits.then_some(name)
+}
+
+/// True when two groups of an event would read as the same one: display names are unique
+/// within an event, whatever the case.
+pub fn same_group_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// Whether a group can be deleted. Only before the event starts, while nothing exists in TAK
+/// Server for it; from the start it stays until the end. Never the first group.
+pub fn group_deletion(event: EventPhase, is_first: bool) -> Result<(), EventError> {
+    match event {
+        EventPhase::Ended | EventPhase::Cancelled => Err(EventError::Closed),
+        _ if is_first => Err(EventError::FirstGroup),
+        EventPhase::Running => Err(EventError::Started),
+        EventPhase::Scheduled => Ok(()),
+    }
 }
 
 /// Checks the dates of a new event and returns them as they will be stored. A missing start,
@@ -503,6 +538,33 @@ mod tests {
         }
         assert!(EventPhase::Scheduled.is_open() && EventPhase::Running.is_open());
         assert!(!EventPhase::Ended.is_open() && !EventPhase::Cancelled.is_open());
+    }
+
+    #[test]
+    fn a_group_is_named_on_one_short_line() {
+        assert_eq!(group_display_name("  Red   force ").as_deref(), Some("Red force"));
+        assert_eq!(group_display_name("B").as_deref(), Some("B"), "one character names a group");
+        assert_eq!(group_display_name("日本").as_deref(), Some("日本"), "the display name is free; the channel is not");
+        assert_eq!(group_display_name(&"é".repeat(MAX_GROUP_NAME_LEN)).map(|n| n.chars().count()), Some(40));
+        for bad in ["", "   ", "Red\u{0}force", &"x".repeat(MAX_GROUP_NAME_LEN + 1)] {
+            assert_eq!(group_display_name(bad), None, "{bad:?}");
+        }
+        assert_eq!(group_display_name("Red\nforce").as_deref(), Some("Red force"), "a line break is a space");
+        assert!(same_group_name("Red force", "RED FORCE") && same_group_name("Équipe", "équipe"));
+        assert!(!same_group_name("Red", "Red 2"));
+    }
+
+    #[test]
+    fn a_group_can_be_deleted_only_before_the_start_and_never_the_first() {
+        assert_eq!(group_deletion(EventPhase::Scheduled, false), Ok(()));
+        assert_eq!(group_deletion(EventPhase::Scheduled, true), Err(EventError::FirstGroup));
+        assert_eq!(group_deletion(EventPhase::Running, false), Err(EventError::Started));
+        assert_eq!(group_deletion(EventPhase::Running, true), Err(EventError::FirstGroup));
+        for over in [EventPhase::Ended, EventPhase::Cancelled] {
+            for first in [true, false] {
+                assert_eq!(group_deletion(over, first), Err(EventError::Closed));
+            }
+        }
     }
 
     #[test]

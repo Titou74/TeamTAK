@@ -139,7 +139,10 @@ async fn an_event_starts_and_ends_at_the_scheduled_time() {
     assert!(start_delay < ON_TIME, "the event started {start_delay:?} late");
     assert!(b1.sees(&a1, SEES).await, "bravo receives alpha");
     assert!(guest.sees(&b1, SEES).await && b1.sees(&guest, SEES).await, "the external access of alpha is in the event too");
-    assert!(a1_bis.sees(&b1, SEES).await && b1.sees(&a1_bis, SEES).await, "a shared identity is one account: every device of it is in");
+    assert!(
+        a1_bis.sees(&b1, SEES).await && b1.sees(&a1_bis, SEES).await,
+        "a shared identity is one account: every device of it is in"
+    );
     open_connections(&[("alpha", &a1), ("alpha-second-device", &a1_bis), ("alpha-guest", &guest), ("bravo", &b1)]);
 
     // The directory holds the group with every account of the two teams, and nobody else.
@@ -188,11 +191,8 @@ async fn an_event_starts_and_ends_at_the_scheduled_time() {
     // The host brings the end forward to a few seconds from now (an event lasts at least a
     // minute). From here on nobody touches anything.
     let new_end = (event.starts_at + time::Duration::seconds(61)).max(utc_in(8));
-    let changed = alpha
-        .leader
-        .patch(&format!("/teams/{}/events/{}", alpha.id, event.id), json!({ "ends_at": iso(new_end) }))
-        .await
-        .ok();
+    let changed =
+        alpha.leader.patch(&format!("/teams/{}/events/{}", alpha.id, event.id), json!({ "ends_at": iso(new_end) })).await.ok();
     let end = instant_of(parse_time(&changed["ends_at"]));
     assert!(a1.sees(&b1, Duration::from_secs(3)).await, "still running until the new end");
     assert!(Instant::now() < end, "this test ran too slowly to observe the end");
@@ -228,7 +228,8 @@ async fn an_event_starts_and_ends_at_the_scheduled_time() {
     // the scheduled time, and none of it is reported as drift.
     let journal = journal_of_group(&admin, &event.group).await;
     assert!(journal.iter().all(|e| e["is_drift"] == false), "an event at work is not drift: {journal:?}");
-    let by_schedule = |kind: &str| -> Vec<&Value> { journal.iter().filter(|e| e["kind"] == kind && e["trigger"] == "schedule").collect() };
+    let by_schedule =
+        |kind: &str| -> Vec<&Value> { journal.iter().filter(|e| e["kind"] == kind && e["trigger"] == "schedule").collect() };
     let (added, removed) = (by_schedule("member_added"), by_schedule("member_removed"));
     assert_eq!(added.len(), 3, "the three accounts present at the start: {journal:?}");
     assert_eq!(removed.len(), 4, "the four accounts present at the end: {journal:?}");
@@ -264,7 +265,8 @@ async fn an_event_is_applied_after_the_platform_was_stopped_across_its_start_and
     // Back up: the event is running, so the group must appear without anyone asking.
     let restarted = Instant::now();
     start_platform().await;
-    let first = a1.wait_first_seen(&b1, restarted, Duration::from_secs(60)).await.expect("the event did not start after the restart");
+    let first =
+        a1.wait_first_seen(&b1, restarted, Duration::from_secs(60)).await.expect("the event did not start after the restart");
     println!("MEASURE restart across the start: teams see each other {:.2?} after `docker compose start`", first - restarted);
     assert!(b1.sees(&a1, SEES).await);
     open_connections(&[("alpha", &a1), ("bravo", &b1)]);
@@ -272,11 +274,8 @@ async fn an_event_is_applied_after_the_platform_was_stopped_across_its_start_and
 
     // Same thing across the end.
     let new_end = (event.starts_at + time::Duration::seconds(61)).max(utc_in(10));
-    let changed = alpha
-        .leader
-        .patch(&format!("/teams/{}/events/{}", alpha.id, event.id), json!({ "ends_at": iso(new_end) }))
-        .await
-        .ok();
+    let changed =
+        alpha.leader.patch(&format!("/teams/{}/events/{}", alpha.id, event.id), json!({ "ends_at": iso(new_end) })).await.ok();
     let end = instant_of(parse_time(&changed["ends_at"]));
     stop_platform();
     assert!(Instant::now() < end, "this test ran too slowly: the platform was still up at the end");
@@ -298,7 +297,8 @@ async fn an_event_is_applied_after_the_platform_was_stopped_across_its_start_and
 
     // Applied by the passes run at startup, and not mistaken for drift.
     let journal = journal_of_group(&admin, &event.group).await;
-    let kinds: Vec<(&str, &str)> = journal.iter().map(|e| (e["kind"].as_str().unwrap(), e["trigger"].as_str().unwrap())).collect();
+    let kinds: Vec<(&str, &str)> =
+        journal.iter().map(|e| (e["kind"].as_str().unwrap(), e["trigger"].as_str().unwrap())).collect();
     assert_eq!(
         kinds,
         [("member_added", "startup"), ("member_added", "startup"), ("member_removed", "startup"), ("member_removed", "startup")],
@@ -362,7 +362,10 @@ async fn an_event_follows_what_happens_to_its_teams() {
         assert!(seen["permissions"].as_object().unwrap().values().all(|v| v == false), "and manages nothing: {seen}");
         member.post(&on(team, "/leave"), json!({})).await.expect_error(403, "forbidden");
         member.post(&on(team, "/end"), json!({})).await.expect_error(403, "forbidden");
-        member.post(&format!("/teams/{}/events", team.id), json!({ "name": "Mine", "ends_at": iso(utc_in(3600)) })).await.expect_error(403, "forbidden");
+        member
+            .post(&format!("/teams/{}/events", team.id), json!({ "name": "Mine", "ends_at": iso(utc_in(3600)) }))
+            .await
+            .expect_error(403, "forbidden");
     }
     outsider.get(&format!("/teams/{}/events", alpha.id)).await.expect_error(404, "not_found");
     outsider.post(&on(&alpha, "/cancel"), json!({})).await.expect_error(404, "not_found");
@@ -428,9 +431,18 @@ async fn an_event_follows_what_happens_to_its_teams() {
     answer_event(&bravo, &second, true).await;
     assert!(a1.sees(&b2, SEES).await && b2.sees(&a1, SEES).await, "the second event is live");
     let listed = admin.get("/admin/events").await.ok();
-    let row = listed["events"].as_array().unwrap().iter().find(|e| e["id"] == second.id.as_str()).expect("listed for the administrator").clone();
+    let row = listed["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == second.id.as_str())
+        .expect("listed for the administrator")
+        .clone();
     assert_eq!(event_teams(&row), teams([format!("{}:accepted", bravo.name), format!("{}:host", alpha.name)]));
-    assert_eq!((row["phase"].as_str(), row["permissions"]["cancel"].as_bool(), row["permissions"]["manage"].as_bool()), (Some("running"), Some(true), Some(false)));
+    assert_eq!(
+        (row["phase"].as_str(), row["permissions"]["cancel"].as_bool(), row["permissions"]["manage"].as_bool()),
+        (Some("running"), Some(true), Some(false))
+    );
     assert_eq!(admin.post(&format!("/admin/events/{}/cancel", second.id), json!({})).await.ok()["synced"], true);
     assert!(ldap_group_members(&second.group).is_empty(), "a cancelled event leaves no group behind");
     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -479,7 +491,8 @@ async fn event_rules_invitations_and_emails() {
     // Bravo's leader reads French.
     let chef = Session::login(&email("chef"), "fr").await;
     let bravo_name = unique("Équipe Bravo ");
-    let bravo_id = chef.post("/teams", json!({ "name": bravo_name, "mode": "shared" })).await.ok()["id"].as_str().unwrap().to_string();
+    let bravo_id =
+        chef.post("/teams", json!({ "name": bravo_name, "mode": "shared" })).await.ok()["id"].as_str().unwrap().to_string();
     admin.post(&format!("/admin/teams/{bravo_id}/decision"), json!({ "approve": true })).await.ok();
     let bravo = TeamFixture { id: bravo_id, slug: String::new(), name: bravo_name, leader: chef };
     let bravo_member = add_member(&bravo).await;
@@ -500,10 +513,10 @@ async fn event_rules_invitations_and_emails() {
     alpha.leader.post(&events_of(&alpha), body("X")).await.expect_error(400, "invalid_input");
     alpha.leader.post(&events_of(&alpha), body("日本語")).await.expect_error(400, "invalid_event_name");
     for (starts_at, ends_at) in [
-        (Some(utc_in(7200)), utc_in(3600)),     // ends before it starts
-        (None, utc_in(-60)),                    // already over
-        (None, utc_in(20)),                     // shorter than a minute
-        (None, utc_in(400 * 86400)),            // longer than a year
+        (Some(utc_in(7200)), utc_in(3600)),               // ends before it starts
+        (None, utc_in(-60)),                              // already over
+        (None, utc_in(20)),                               // shorter than a minute
+        (None, utc_in(400 * 86400)),                      // longer than a year
         (Some(utc_in(800 * 86400)), utc_in(801 * 86400)), // too far ahead
     ] {
         alpha
@@ -550,7 +563,11 @@ async fn event_rules_invitations_and_emails() {
     // Inviting.
     alpha.leader.post(&on(&alpha, "/teams"), json!({ "team_id": alpha.id })).await.expect_error(409, "team_already_in_event");
     alpha.leader.post(&on(&alpha, "/teams"), json!({ "team_id": pending_id })).await.expect_error(404, "not_found");
-    alpha.leader.post(&on(&alpha, "/teams"), json!({ "team_id": "00000000-0000-4000-8000-000000000000" })).await.expect_error(404, "not_found");
+    alpha
+        .leader
+        .post(&on(&alpha, "/teams"), json!({ "team_id": "00000000-0000-4000-8000-000000000000" }))
+        .await
+        .expect_error(404, "not_found");
     invite_to_event(&alpha, &event, &bravo).await;
     alpha.leader.post(&on(&alpha, "/teams"), json!({ "team_id": bravo.id })).await.expect_error(409, "team_already_in_event");
     // The invitation reaches the leaders of the invited team, in their language, with the
@@ -570,12 +587,18 @@ async fn event_rules_invitations_and_emails() {
     let invited = event_seen_by(&bravo.leader, &bravo.id, &event.id).await;
     assert_eq!((invited["relation"].as_str(), invited["phase"].as_str()), (Some("invited"), Some("scheduled")));
     assert_eq!(invited["permissions"], json!({ "manage": false, "end": false, "cancel": false, "answer": true, "leave": false }));
-    assert_eq!(event_teams(&invited), teams([format!("{}:host", alpha.name)]), "an invited team sees who takes part, not who else is invited");
+    assert_eq!(
+        event_teams(&invited),
+        teams([format!("{}:host", alpha.name)]),
+        "an invited team sees who takes part, not who else is invited"
+    );
     assert!(invited["teams"][0]["team_id"].is_null(), "and no team identifier");
     assert_eq!(event_seen_by(&bravo_member, &bravo.id, &event.id).await, Value::Null);
     // An invitation the caller may not see does not exist for them.
     bravo_member.post(&on(&bravo, "/answer"), json!({ "accept": true })).await.expect_error(404, "not_found");
-    let invitations = |me: &Value| me["teams"].as_array().unwrap().iter().find(|t| t["id"] == bravo.id.as_str()).unwrap()["event_invitations"].clone();
+    let invitations = |me: &Value| {
+        me["teams"].as_array().unwrap().iter().find(|t| t["id"] == bravo.id.as_str()).unwrap()["event_invitations"].clone()
+    };
     assert_eq!(invitations(&bravo.leader.get("/me").await.ok()), 1, "shown on the leader's home page");
     assert_eq!(invitations(&bravo_member.get("/me").await.ok()), 0);
     // The host's leaders see the whole invitation list; its members only who takes part.
@@ -588,7 +611,11 @@ async fn event_rules_invitations_and_emails() {
     alpha.leader.post(&on(&alpha, "/answer"), json!({ "accept": true })).await.expect_error(409, "event_invitation_not_pending");
     answer_event(&bravo, &event, false).await;
     assert!(mail_about(&alpha.leader.email, "declined your event").await.subject.contains(&bravo.name));
-    assert_eq!(event_seen_by(&bravo.leader, &bravo.id, &event.id).await, Value::Null, "a declined event no longer concerns the team");
+    assert_eq!(
+        event_seen_by(&bravo.leader, &bravo.id, &event.id).await,
+        Value::Null,
+        "a declined event no longer concerns the team"
+    );
     bravo.leader.post(&on(&bravo, "/answer"), json!({ "accept": true })).await.expect_error(404, "not_found");
     assert!(event_teams(&event_seen_by(&alpha.leader, &alpha.id, &event.id).await).contains(&format!("{}:declined", bravo.name)));
     invite_to_event(&alpha, &event, &bravo).await;
@@ -596,7 +623,11 @@ async fn event_rules_invitations_and_emails() {
     assert!(mail_about(&alpha.leader.email, "joins your event").await.subject.contains(&bravo.name));
     bravo.leader.post(&on(&bravo, "/answer"), json!({ "accept": true })).await.expect_error(409, "event_invitation_not_pending");
     let joined = event_seen_by(&bravo_member, &bravo.id, &event.id).await;
-    assert_eq!(event_teams(&joined), teams([format!("{}:accepted", bravo.name), format!("{}:host", alpha.name)]), "now its members see it");
+    assert_eq!(
+        event_teams(&joined),
+        teams([format!("{}:accepted", bravo.name), format!("{}:host", alpha.name)]),
+        "now its members see it"
+    );
     bravo.leader.post(&on(&bravo, "/leave"), json!({})).await.ok();
     assert!(mail_about(&alpha.leader.email, "left your event").await.subject.contains(&bravo.name));
     bravo.leader.post(&on(&bravo, "/leave"), json!({})).await.expect_error(404, "not_found");
@@ -604,12 +635,25 @@ async fn event_rules_invitations_and_emails() {
     answer_event(&bravo, &event, true).await;
 
     // Changing the dates: both move while the event has not started; every team is told.
-    alpha.leader.patch(&on(&alpha, ""), json!({ "starts_at": in_two_hours, "ends_at": in_an_hour })).await.expect_error(400, "invalid_event_dates");
+    alpha
+        .leader
+        .patch(&on(&alpha, ""), json!({ "starts_at": in_two_hours, "ends_at": in_an_hour }))
+        .await
+        .expect_error(400, "invalid_event_dates");
     alpha.leader.patch(&on(&alpha, ""), json!({ "ends_at": iso(utc_in(-5)) })).await.expect_error(400, "invalid_event_dates");
     alpha.leader.post(&on(&alpha, "/end"), json!({})).await.expect_error(409, "event_not_running");
-    let moved = alpha.leader.patch(&on(&alpha, ""), json!({ "starts_at": iso(utc_in(86400)), "ends_at": iso(utc_in(2 * 86400)) })).await.ok();
+    let moved = alpha
+        .leader
+        .patch(&on(&alpha, ""), json!({ "starts_at": iso(utc_in(86400)), "ends_at": iso(utc_in(2 * 86400)) }))
+        .await
+        .ok();
     let mail = mail_about(&bravo.leader.email, "Nouvelles dates").await;
-    assert!(mail.text.contains(&fr_date(parse_time(&moved["starts_at"]))) && mail.text.contains(&fr_date(parse_time(&moved["ends_at"]))), "{}", mail.text);
+    assert!(
+        mail.text.contains(&fr_date(parse_time(&moved["starts_at"])))
+            && mail.text.contains(&fr_date(parse_time(&moved["ends_at"]))),
+        "{}",
+        mail.text
+    );
     assert!(!mail_subjects(&alpha.leader.email).await.iter().any(|s| s.contains("New dates")), "not to the one who changed them");
     assert_eq!(event_seen_by(&bravo.leader, &bravo.id, &event.id).await["starts_at"], moved["starts_at"]);
 
@@ -640,12 +684,33 @@ async fn event_rules_invitations_and_emails() {
 
 // ------------------------------------------------------------------- groups and observers
 
-/// Runs statements on the platform's database. The groups and the placements of an event
-/// have no API yet (step C of the event groups): these tests write them as that API will.
-fn sql(statements: &str) {
-    let (ok, output) =
-        compose_exec("postgres", &["psql", "-U", "teamtak", "-d", "teamtak", "-v", "ON_ERROR_STOP=1"], Some(statements));
-    assert!(ok, "{output}");
+/// A player of a group, as the placement routes take it.
+fn player_of(group_id: &str) -> Value {
+    json!({ "role": "player", "group_id": group_id })
+}
+
+/// The entries of the audit log that a filter keeps, newest first.
+async fn audit_entries(admin: &Session, query: &str) -> Vec<Value> {
+    admin.get(&format!("/admin/audit?page_size=200&{query}")).await.ok()["entries"].as_array().unwrap().clone()
+}
+
+/// The next e-mail `to` receives once it holds more than the `known` ones: for a message
+/// whose subject an earlier one already had.
+async fn next_mail(to: &str, known: u64) -> Mail {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while mail_count(to).await <= known {
+        assert!(Instant::now() < deadline, "no new e-mail received by {to}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    latest_mail(to).await
+}
+
+/// An organiser adds a group to an event through `groups` (the route of the host team, or
+/// the administration area's); returns its identifier and its channel.
+async fn add_group(organiser: &Session, groups: &str, name: &str, channel_name: Option<&str>) -> (String, String) {
+    let added = organiser.post(groups, json!({ "name": name, "channel_name": channel_name })).await.ok();
+    assert_eq!((added["name"].as_str(), added["synced"].as_bool()), (Some(name), Some(true)), "{added}");
+    (added["id"].as_str().unwrap().to_string(), added["channel"].as_str().unwrap().to_string())
 }
 
 /// An event with two groups and an observer, on connections opened before it starts and
@@ -657,8 +722,8 @@ fn sql(statements: &str) {
 async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all() {
     let admin = Session::admin().await;
     let (alpha, _, a1) = team_with_device(&admin, "alpha").await;
-    let supervisor_identity =
-        access_identity(&alpha.leader, &alpha.id, json!({ "kind": "external", "label": "Supervisor" })).await;
+    let supervisor_access = create_access(&alpha.leader, &alpha.id, json!({ "kind": "external", "label": "Supervisor" })).await;
+    let supervisor_identity = Package::open(&alpha.leader.package(&supervisor_access, "certificate").await).identity();
     let supervisor = connect(&supervisor_identity, "supervisor").await;
     let supervisor_username = format!("{}-x-supervisor", alpha.slug);
     let (bravo, _, b1) = team_with_device(&admin, "bravo").await;
@@ -675,25 +740,15 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     }
     // A second group, bravo placed in it, and the supervisor among the observers. Alpha and
     // charlie, which nobody placed, are in the first group.
-    let (blue, red) = (event.group.clone(), format!("{}-red", event.group));
+    let on = |path: &str| format!("/teams/{}/events/{}{path}", alpha.id, event.id);
+    let (red_id, red) = add_group(&alpha.leader, &on("/groups"), "Red", None).await;
+    let blue = event.group.clone();
+    assert_eq!(red, format!("{blue}-red"), "the channel of the event, then the group's name");
     assert!(red.len() <= 48, "{red}");
-    let placed_in_red = format!(
-        "INSERT INTO event_placements (id, event_id, team_id, role, group_id)
-         SELECT gen_random_uuid(), event_id, '{}', 'player', id FROM event_groups WHERE channel = '{red}';",
-        bravo.id
-    );
-    let observes = format!(
-        "INSERT INTO event_placements (id, event_id, access_id, role)
-         SELECT gen_random_uuid(), '{}', id, 'observer' FROM tak_accesses WHERE username = '{supervisor_username}';",
-        event.id
-    );
-    sql(&format!(
-        "INSERT INTO channel_names (name) VALUES ('{red}');
-         INSERT INTO event_groups (id, event_id, name, channel, position) VALUES (gen_random_uuid(), '{}', 'Red', '{red}', 1);
-         {placed_in_red}
-         {observes}",
-        event.id
-    ));
+    let placed = alpha.leader.put(&on(&format!("/placements/teams/{}", bravo.id)), player_of(&red_id)).await.ok();
+    assert_eq!(placed["synced"], true);
+    let supervisor_place = on(&format!("/placements/accesses/{supervisor_access}"));
+    assert_eq!(alpha.leader.put(&supervisor_place, json!({ "role": "observer" })).await.ok()["synced"], true);
     let (read_blue, read_red, read_alpha) = (format!("{blue}_READ"), format!("{red}_READ"), format!("{}_READ", alpha.slug));
     let start = instant_of(event.starts_at);
     assert!(Instant::now() + Duration::from_secs(1) < start, "this test ran too slowly to observe the start");
@@ -741,33 +796,24 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     assert_eq!((by_schedule[0]["kind"].as_str(), by_schedule[0]["trigger"].as_str()), (Some("member_added"), Some("schedule")));
 
     // Made a player of the second group while the event runs, on the same connection: seen
-    // by bravo and by its own team again, and no longer seeing the first group.
+    // by bravo and by its own team again, and no longer seeing the first group. The route
+    // runs the pass that applies it: it is done when the call returns.
     let event_dates = format!("/teams/{}/events/{}", alpha.id, event.id);
-    sql(&format!(
-        "UPDATE event_placements p SET role = 'player', group_id = g.id FROM event_groups g, tak_accesses a
-          WHERE g.channel = '{red}' AND a.username = '{supervisor_username}' AND p.access_id = a.id AND p.event_id = g.event_id;"
-    ));
-    // Any change made through the API runs the pass that applies it, as the routes of the
-    // placements will.
-    assert_eq!(alpha.leader.patch(&event_dates, json!({ "ends_at": iso(utc_in(500)) })).await.ok()["synced"], true);
+    assert_eq!(alpha.leader.put(&supervisor_place, player_of(&red_id)).await.ok()["synced"], true);
+    let mut player_groups = vec![alpha.slug.clone(), red.clone()];
+    player_groups.sort();
+    assert_eq!(ldap_member_of(&supervisor_username), player_groups, "written when the call returns");
     assert!(
         b1.sees(&supervisor, SEES).await && a1.sees(&supervisor, SEES).await,
         "a player again: seen in its group and by its team"
     );
-    let mut player_groups = vec![alpha.slug.clone(), red.clone()];
-    player_groups.sort();
-    assert_eq!(ldap_member_of(&supervisor_username), player_groups);
     tokio::time::sleep(Duration::from_secs(1)).await;
     let crossed = crossings(&[("supervisor", &supervisor)], &[("charlie", &c1)], SILENCE).await;
     assert!(crossed.is_empty(), "placed apart from its team, in the second group: {crossed:?}");
 
     // And an observer again: the same group names, one direction less. Nobody receives it
     // any more, it still receives everyone, and it was not disconnected.
-    sql(&format!(
-        "UPDATE event_placements p SET role = 'observer', group_id = NULL FROM tak_accesses a
-          WHERE a.username = '{supervisor_username}' AND p.access_id = a.id;"
-    ));
-    assert_eq!(alpha.leader.patch(&event_dates, json!({ "ends_at": iso(utc_in(400)) })).await.ok()["synced"], true);
+    assert_eq!(alpha.leader.put(&supervisor_place, json!({ "role": "observer" })).await.ok()["synced"], true);
     assert_eq!(ldap_member_of(&supervisor_username), observer_groups);
     tokio::time::sleep(Duration::from_secs(2)).await;
     let since = Instant::now();
@@ -789,6 +835,29 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
         .collect();
     assert!(about_it.is_empty(), "{about_it:?}");
 
+    // A group added while the event runs: the observer watches it at once, and a team moved
+    // into it leaves its former group, all on the same connections. No group is deleted
+    // once the event has started.
+    let (staff_id, staff) = add_group(&alpha.leader, &on("/groups"), "Staff", Some("hq")).await;
+    assert_eq!(staff, format!("{blue}-hq"), "the name part its organiser chose");
+    let mut watched = observer_groups.clone();
+    watched.push(format!("{staff}_READ"));
+    watched.sort();
+    assert_eq!(ldap_member_of(&supervisor_username), watched, "an observer watches every group, a new one included");
+    assert_eq!(
+        alpha.leader.put(&on(&format!("/placements/teams/{}", charlie.id)), player_of(&staff_id)).await.ok()["synced"],
+        true
+    );
+    assert_eq!(ldap_group_members(&staff), vec![shared(&charlie)]);
+    assert_eq!(ldap_group_members(&blue), vec![shared(&alpha)], "charlie left the first group");
+    assert!(supervisor.sees(&c1, SEES).await, "the observer still receives the team that moved");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let crossed = crossings(&[("alpha", &a1)], &[("charlie", &c1)], SILENCE).await;
+    assert!(crossed.is_empty(), "charlie plays in another group now: {crossed:?}");
+    open_connections(&everyone);
+    alpha.leader.delete(&on(&format!("/groups/{staff_id}"))).await.expect_error(409, "event_started");
+    alpha.leader.delete(&on(&format!("/groups/{red_id}"))).await.expect_error(409, "event_started");
+
     // The end, with nobody doing anything: the channels go, the observer is an ordinary
     // access of its team again, and the groups that were apart stay apart from each other.
     let new_end = (event.starts_at + time::Duration::seconds(61)).max(utc_in(8));
@@ -799,19 +868,528 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     group_gone(&read_alpha, Duration::from_secs(70)).await.expect("the observer is still out of its team's group");
     assert!(a1.sees(&supervisor, SEES).await && supervisor.sees(&a1, SEES).await, "seen by its team again after the event");
     assert_eq!(ldap_member_of(&supervisor_username), vec![alpha.slug.clone()]);
-    for group in [&blue, &red, &read_blue, &read_red, &read_alpha] {
+    let read_staff = format!("{staff}_READ");
+    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha] {
         assert!(ldap_search("ou=Group", &format!("(cn={group})"), &["cn"]).trim().is_empty(), "{group} is left in the directory");
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
     let crossed = crossings(&[("alpha", &a1), ("supervisor", &supervisor)], &[("bravo", &b1), ("charlie", &c1)], SILENCE).await;
     assert!(crossed.is_empty(), "after the end: {crossed:?}");
     open_connections(&everyone);
-    for group in [&blue, &red, &read_blue, &read_red, &read_alpha, &alpha.slug] {
+    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha, &alpha.slug] {
         let journal = journal_of_group(&admin, group).await;
         assert!(journal.iter().all(|e| e["is_drift"] == false), "{group}: {journal:?}");
     }
     let last = journal_of_group(&admin, &read_alpha).await.pop().unwrap();
     assert_eq!((last["kind"].as_str(), last["trigger"].as_str()), (Some("member_removed"), Some("schedule")));
+}
+
+/// The rules of groups and placements that need no TAK client: the channel an organiser
+/// confirms, the names of groups, who may change what, what each viewer is shown, the
+/// refusals, the audit log and the e-mails.
+#[tokio::test]
+#[ignore = "needs the running stack"]
+async fn groups_and_placements_follow_their_rules() {
+    let admin = Session::admin().await;
+    // The host: shared identity, a member, and an external access. Bravo: individual
+    // accounts, its leader's own access and an external one. Charlie: shared identity.
+    // Delta takes part in nothing.
+    let alpha = approved_team(&admin, "shared", 5).await;
+    let alpha_member = add_member(&alpha).await;
+    let alpha_shared = create_access(&alpha.leader, &alpha.id, json!({ "kind": "shared" })).await;
+    let referee = create_access(&alpha.leader, &alpha.id, json!({ "kind": "external", "label": "Referee" })).await;
+    let bravo = approved_team(&admin, "individual", 5).await;
+    let bravo_member = add_member(&bravo).await;
+    let bravo_own = create_access(&bravo.leader, &bravo.id, json!({ "kind": "individual" })).await;
+    let supervisor = create_access(&bravo.leader, &bravo.id, json!({ "kind": "external", "label": "Supervisor" })).await;
+    let supervisor_username = format!("{}-x-supervisor", bravo.slug);
+    let charlie = approved_team(&admin, "shared", 5).await;
+    let charlie_shared = create_access(&charlie.leader, &charlie.id, json!({ "kind": "shared" })).await;
+    let delta = approved_team(&admin, "shared", 5).await;
+    let delta_guest = create_access(&delta.leader, &delta.id, json!({ "kind": "external", "label": "Guest" })).await;
+    let outsider = Session::new_account("outsider").await;
+
+    // ---- The channel of a new event, as the form sends it: the name part the organiser
+    // left, and the day the event starts where they are. The prefix and the date stay.
+    let events_of = |team: &TeamFixture| format!("/teams/{}/events", team.id);
+    let name = unique("Winter Games ");
+    let part = unique("wg-").to_lowercase();
+    let starts_at = utc_in(3600);
+    let day = time::macros::format_description!("[year]-[month]-[day]");
+    let short_day = time::macros::format_description!("[year repr:last_two][month][day]");
+    let body = |channel_name: Value, channel_date: Value| json!({ "name": name, "starts_at": iso(starts_at), "ends_at": iso(utc_in(7200)), "channel_name": channel_name, "channel_date": channel_date });
+    let today = json!(starts_at.date().format(&day).unwrap());
+    for bad in ["Winter", "winter games", "w", "wg--x", "wg_READ", "a-name-part-that-is-too-long"] {
+        alpha.leader.post(&events_of(&alpha), body(json!(bad), today.clone())).await.expect_error(400, "invalid_channel_name");
+    }
+    let far = json!((starts_at + time::Duration::days(3)).date().format(&day).unwrap());
+    for bad in [far, json!("yesterday"), json!("")] {
+        alpha.leader.post(&events_of(&alpha), body(json!(part), bad)).await.expect_error(400, "invalid_channel_date");
+    }
+    // The day after, as a browser east of the server would send it late in the evening.
+    let local_day = (starts_at + time::Duration::days(1)).date();
+    let created = alpha.leader.post(&events_of(&alpha), body(json!(part), json!(local_day.format(&day).unwrap()))).await.ok();
+    let channel = created["group_name"].as_str().unwrap().to_string();
+    assert_eq!(
+        channel,
+        format!("evt-{part}-{}", local_day.format(&short_day).unwrap()),
+        "the name part and the day as they were sent"
+    );
+    let event_id = created["id"].as_str().unwrap().to_string();
+    // A channel is never given twice: the organiser chose this one, so it is the channel
+    // that must change, not the event's name.
+    let again = body(json!(part), json!(local_day.format(&day).unwrap()));
+    bravo.leader.post(&events_of(&bravo), again).await.expect_error(409, "channel_name_taken");
+
+    let on = |path: &str| format!("/teams/{}/events/{event_id}{path}", alpha.id);
+    let group_names = |view: &Value| -> Vec<String> {
+        view["groups"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap().to_string()).collect()
+    };
+
+    // ---- Groups. An event is created with one, named after it, on the event's channel.
+    let first = event_seen_by(&alpha.leader, &alpha.id, &event_id).await["groups"][0].clone();
+    assert_eq!(
+        (first["name"].as_str(), first["channel"].as_str(), first["deletable"].as_bool()),
+        (Some(name.as_str()), Some(channel.as_str()), Some(false))
+    );
+    let first_id = first["id"].as_str().unwrap().to_string();
+    // Only those who run the event add a group.
+    let red_body = json!({ "name": "Red force" });
+    alpha_member.post(&on("/groups"), red_body.clone()).await.expect_error(403, "forbidden");
+    outsider.post(&on("/groups"), red_body.clone()).await.expect_error(404, "not_found");
+    bravo.leader.post(&on("/groups"), red_body.clone()).await.expect_error(404, "not_found");
+    admin.post(&on("/groups"), red_body.clone()).await.expect_error(403, "forbidden");
+    admin.post(&format!("/admin/events/{event_id}/groups"), red_body.clone()).await.expect_error(403, "forbidden");
+    // The channel is proposed from the group's name, or takes the name part chosen.
+    let (red_id, red) = add_group(&alpha.leader, &on("/groups"), "Red force", None).await;
+    assert_eq!(red, format!("{channel}-red-force"));
+    let (staff_id, staff) = add_group(&alpha.leader, &on("/groups"), "État-major", Some("hq")).await;
+    assert_eq!(staff, format!("{channel}-hq"));
+    for (bad, code) in [
+        (json!({ "name": "" }), "invalid_group_name"),
+        (json!({ "name": "   " }), "invalid_group_name"),
+        (json!({ "name": "x".repeat(41) }), "invalid_group_name"),
+        (json!({ "name": "red  FORCE" }), "group_name_taken"),
+        (json!({ "name": name }), "group_name_taken"),
+        (json!({ "name": "日本" }), "invalid_channel_name"),
+        (json!({ "name": "Green", "channel_name": "Green" }), "invalid_channel_name"),
+        (json!({ "name": "Green", "channel_name": "" }), "invalid_channel_name"),
+        (json!({ "name": "Green", "channel_name": "thirteen-chars" }), "invalid_channel_name"),
+        // A registered channel: the one of another group of this event.
+        (json!({ "name": "Green", "channel_name": "hq" }), "channel_name_taken"),
+        (json!({ "name": "Green", "channel_name": "red-force" }), "channel_name_taken"),
+    ] {
+        let status = if code.ends_with("_taken") { 409 } else { 400 };
+        alpha.leader.post(&on("/groups"), bad.clone()).await.expect_error(status, code);
+    }
+    let (jp_id, _) = add_group(&alpha.leader, &on("/groups"), "日本", Some("jp")).await;
+    // Renaming changes the display name only, and of the first group too.
+    let renamed = alpha.leader.patch(&on(&format!("/groups/{red_id}")), json!({ "name": " Opposing  force " })).await.ok();
+    assert_eq!(
+        (renamed["name"].as_str(), renamed["channel"].as_str()),
+        (Some("Opposing force"), Some(red.as_str())),
+        "the channel never changes"
+    );
+    alpha.leader.patch(&on(&format!("/groups/{first_id}")), json!({ "name": "Blue force" })).await.ok();
+    alpha
+        .leader
+        .patch(&on(&format!("/groups/{red_id}")), json!({ "name": "blue FORCE" }))
+        .await
+        .expect_error(409, "group_name_taken");
+    alpha.leader.patch(&on(&format!("/groups/{red_id}")), json!({ "name": "" })).await.expect_error(400, "invalid_group_name");
+    alpha.leader.patch(&on(&format!("/groups/{}", bravo.id)), json!({ "name": "Nobody" })).await.expect_error(404, "not_found");
+    alpha_member.patch(&on(&format!("/groups/{red_id}")), json!({ "name": "Mine" })).await.expect_error(403, "forbidden");
+    // Ten groups at most.
+    let mut extra = Vec::new();
+    for n in 5..=10 {
+        extra.push(add_group(&alpha.leader, &on("/groups"), &format!("Group {n}"), None).await);
+    }
+    alpha.leader.post(&on("/groups"), json!({ "name": "One too many" })).await.expect_error(409, "too_many_event_groups");
+    assert_eq!(event_seen_by(&alpha.leader, &alpha.id, &event_id).await["groups"].as_array().unwrap().len(), 10);
+    // Deleting: before the start only, and never the first. The channel of a group that
+    // never existed in TAK Server is free again.
+    alpha.leader.delete(&on(&format!("/groups/{first_id}"))).await.expect_error(409, "first_event_group");
+    alpha_member.delete(&on(&format!("/groups/{jp_id}"))).await.expect_error(403, "forbidden");
+    alpha.leader.delete(&on(&format!("/groups/{}", bravo.id))).await.expect_error(404, "not_found");
+    for (id, _) in &extra {
+        assert_eq!(alpha.leader.delete(&on(&format!("/groups/{id}"))).await.ok()["synced"], true);
+    }
+    assert_eq!(alpha.leader.delete(&on(&format!("/groups/{jp_id}"))).await.ok()["synced"], true);
+    let (_, again) = add_group(&alpha.leader, &on("/groups"), "Japan", Some("jp")).await;
+    assert_eq!(again, format!("{channel}-jp"));
+    let shown = event_seen_by(&alpha.leader, &alpha.id, &event_id).await;
+    assert_eq!(group_names(&shown), ["Blue force", "Opposing force", "État-major", "Japan"], "in the order they were added");
+    let deletable: Vec<bool> = shown["groups"].as_array().unwrap().iter().map(|g| g["deletable"] == true).collect();
+    assert_eq!(deletable, [false, true, true, true]);
+
+    // ---- The group is chosen when a team is invited. The invitation names the channel of
+    // that group; a team invited to observe is told so, with every channel of the event.
+    let invite = |team: &TeamFixture, placement: Value| json!({ "team_id": team.id, "placement": placement });
+    alpha.leader.post(&on("/teams"), invite(&bravo, json!({ "role": "beacon" }))).await.expect_error(400, "invalid_input");
+    alpha.leader.post(&on("/teams"), invite(&bravo, json!({ "role": "player" }))).await.expect_error(400, "invalid_input");
+    alpha.leader.post(&on("/teams"), invite(&bravo, player_of(&delta.id))).await.expect_error(404, "not_found");
+    assert_eq!(event_seen_by(&bravo.leader, &bravo.id, &event_id).await, Value::Null, "a refused invitation invited nobody");
+    let invited = alpha.leader.post(&on("/teams"), invite(&bravo, player_of(&red_id))).await.ok();
+    assert_eq!(invited["placement"], player_of(&red_id));
+    let mail = mail_about(&bravo.leader.email, &name).await;
+    assert!(
+        mail.subject.contains("invites your team") && mail.text.contains(&format!("The channel is named {red}:")),
+        "{}",
+        mail.text
+    );
+    alpha.leader.post(&on("/teams"), invite(&charlie, json!({ "role": "observer" }))).await.ok();
+    let mail = mail_about(&charlie.leader.email, &name).await;
+    assert!(mail.text.contains("your team is an observer") && mail.text.contains("nobody sees them"), "{}", mail.text);
+    assert!(mail.text.contains(&format!("{channel}, {red}, {staff}, {again}")), "every channel of the event: {}", mail.text);
+    // An invited team is told where it would stand, and no more.
+    let waiting = event_seen_by(&bravo.leader, &bravo.id, &event_id).await;
+    assert_eq!((group_names(&waiting), waiting["placement"].clone()), (vec!["Opposing force".to_string()], player_of(&red_id)));
+    assert!(event_teams(&waiting).is_empty(), "nobody plays in its group yet: {waiting}");
+    answer_event(
+        &bravo,
+        &EventFixture { id: event_id.clone(), name: name.clone(), group: channel.clone(), starts_at, ends_at: starts_at },
+        true,
+    )
+    .await;
+    let mail = mail_about(&alpha.leader.email, "joins your event").await;
+    assert!(mail.text.contains(&format!("on the channel {red} ")), "the host is told where the team stands: {}", mail.text);
+    charlie.leader.post(&format!("/teams/{}/events/{event_id}/answer", charlie.id), json!({ "accept": true })).await.ok();
+
+    // ---- What each viewer is shown.
+    // The organisers: every group, every team with its placement.
+    let hosted = event_seen_by(&alpha.leader, &alpha.id, &event_id).await;
+    assert_eq!(group_names(&hosted).len(), 4);
+    let placement_of = |view: &Value, team: &TeamFixture| -> Value {
+        view["teams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == team.name.as_str())
+            .map(|t| t["placement"].clone())
+            .unwrap_or(json!("absent"))
+    };
+    assert_eq!(placement_of(&hosted, &alpha), player_of(&first_id), "a team nobody placed is in the first group");
+    assert_eq!(placement_of(&hosted, &bravo), player_of(&red_id));
+    assert_eq!(placement_of(&hosted, &charlie), json!({ "role": "observer", "group_id": null }));
+    let listed = admin.get("/admin/events").await.ok();
+    let row = listed["events"].as_array().unwrap().iter().find(|e| e["id"] == event_id.as_str()).expect("listed").clone();
+    assert_eq!((group_names(&row).len(), placement_of(&row, &bravo)), (4, player_of(&red_id)), "an administrator sees it whole");
+    assert!(row["groups"].as_array().unwrap().iter().all(|g| g["deletable"] == false), "and changes nothing in a team's event");
+    // A participating team: its own group, and nothing about the teams of the others or
+    // about who observes.
+    for viewer in [&bravo.leader, &bravo_member] {
+        let seen = event_seen_by(viewer, &bravo.id, &event_id).await;
+        assert_eq!(group_names(&seen), ["Opposing force"], "{seen}");
+        assert_eq!(seen["groups"][0]["channel"], red.as_str());
+        assert_eq!(seen["placement"], player_of(&red_id));
+        assert_eq!(event_teams(&seen), teams([format!("{}:accepted", bravo.name)]), "{seen}");
+        assert!(
+            !seen.to_string().contains(&charlie.name) && !seen.to_string().contains(&staff),
+            "nothing of the other groups: {seen}"
+        );
+    }
+    let member_view = event_seen_by(&alpha_member, &alpha.id, &event_id).await;
+    assert_eq!(
+        (group_names(&member_view), event_teams(&member_view)),
+        (vec!["Blue force".to_string()], teams([format!("{}:host", alpha.name)]))
+    );
+    let observing = event_seen_by(&charlie.leader, &charlie.id, &event_id).await;
+    assert_eq!(observing["placement"], json!({ "role": "observer", "group_id": null }));
+    assert_eq!(event_teams(&observing), teams([format!("{}:accepted", charlie.name)]));
+    assert!(group_names(&observing).is_empty(), "{observing}");
+
+    // ---- The composition, for the organisers: the individual and external accesses of the
+    // teams that take part, by what recognises them and nothing else.
+    alpha_member.get(&on("/placements")).await.expect_error(403, "forbidden");
+    bravo.leader.get(&format!("/teams/{}/events/{event_id}/placements", bravo.id)).await.expect_error(403, "forbidden");
+    bravo.leader.get(&on("/placements")).await.expect_error(404, "not_found");
+    outsider.get(&format!("/admin/events/{event_id}/placements")).await.expect_error(403, "forbidden");
+    let composition = alpha.leader.get(&on("/placements")).await.ok();
+    assert_eq!(composition["permissions"], json!({ "manage": true, "add_group": true }));
+    assert_eq!(composition["groups"].as_array().unwrap().len(), 4);
+    let team_in = |composition: &Value, team: &TeamFixture| -> Value {
+        composition["teams"].as_array().unwrap().iter().find(|t| t["team_id"] == team.id.as_str()).cloned().unwrap_or(Value::Null)
+    };
+    let of_bravo = team_in(&composition, &bravo);
+    assert_eq!((of_bravo["status"].as_str(), of_bravo["placement"].clone()), (Some("accepted"), player_of(&red_id)));
+    let mut bravo_accesses = of_bravo["accesses"].as_array().unwrap().clone();
+    bravo_accesses.sort_by_key(|a| a["kind"].as_str().unwrap().to_string());
+    assert_eq!(
+        bravo_accesses[0],
+        json!({ "id": supervisor, "kind": "external", "name": "Supervisor", "username": supervisor_username, "placement": null })
+    );
+    assert_eq!(
+        (bravo_accesses[1]["id"].as_str(), bravo_accesses[1]["kind"].as_str()),
+        (Some(bravo_own.as_str()), Some("individual"))
+    );
+    assert_eq!(bravo_accesses.len(), 2);
+    assert!(!composition.to_string().contains('@'), "no e-mail address in it: {composition}");
+    assert_eq!(
+        team_in(&composition, &alpha)["accesses"].as_array().unwrap().len(),
+        1,
+        "the host's external access; a shared access is its team"
+    );
+    assert_eq!(team_in(&composition, &charlie)["accesses"], json!([]));
+    assert_eq!(team_in(&composition, &delta), Value::Null);
+    let by_admin = admin.get(&format!("/admin/events/{event_id}/placements")).await.ok();
+    assert_eq!(
+        (by_admin["teams"].clone(), by_admin["permissions"].clone()),
+        (composition["teams"].clone(), json!({ "manage": false, "add_group": false }))
+    );
+
+    // ---- Placing a team, the host included.
+    let team_place = |team: &TeamFixture| on(&format!("/placements/teams/{}", team.id));
+    alpha_member.put(&team_place(&alpha), player_of(&red_id)).await.expect_error(403, "forbidden");
+    bravo
+        .leader
+        .put(&format!("/teams/{}/events/{event_id}/placements/teams/{}", bravo.id, bravo.id), player_of(&first_id))
+        .await
+        .expect_error(403, "forbidden");
+    admin
+        .put(&format!("/admin/events/{event_id}/placements/teams/{}", bravo.id), player_of(&first_id))
+        .await
+        .expect_error(403, "forbidden");
+    // A team that does not take part cannot be placed; nor anyone in a group of another event.
+    alpha.leader.put(&team_place(&delta), player_of(&red_id)).await.expect_error(404, "not_found");
+    alpha.leader.put(&team_place(&bravo), player_of(&alpha.id)).await.expect_error(404, "not_found");
+    alpha
+        .leader
+        .put(&team_place(&bravo), json!({ "role": "observer", "group_id": red_id }))
+        .await
+        .expect_error(400, "invalid_input");
+    let moved = alpha.leader.put(&team_place(&alpha), player_of(&red_id)).await.ok();
+    assert_eq!((moved["placement"].clone(), moved["synced"].as_bool()), (player_of(&red_id), Some(true)));
+    let beside = event_seen_by(&bravo_member, &bravo.id, &event_id).await;
+    assert_eq!(
+        event_teams(&beside),
+        teams([format!("{}:accepted", bravo.name), format!("{}:host", alpha.name)]),
+        "the host plays in its group now"
+    );
+    alpha.leader.put(&team_place(&alpha), player_of(&first_id)).await.ok();
+
+    // ---- Placing a single access apart from its team.
+    let access_place = |access: &str| on(&format!("/placements/accesses/{access}"));
+    for shared in [&alpha_shared, &charlie_shared] {
+        alpha
+            .leader
+            .put(&access_place(shared), json!({ "role": "observer" }))
+            .await
+            .expect_error(409, "shared_access_follows_team");
+    }
+    alpha.leader.put(&access_place(&delta_guest), json!({ "role": "observer" })).await.expect_error(404, "not_found");
+    alpha.leader.put(&access_place(&bravo.id), json!({ "role": "observer" })).await.expect_error(404, "not_found");
+    alpha.leader.put(&access_place(&supervisor), player_of(&delta.id)).await.expect_error(404, "not_found");
+    alpha.leader.put(&access_place(&supervisor), json!({ "role": "referee" })).await.expect_error(400, "invalid_input");
+    bravo
+        .leader
+        .put(&format!("/teams/{}/events/{event_id}/placements/accesses/{supervisor}", bravo.id), json!({ "role": "observer" }))
+        .await
+        .expect_error(403, "forbidden");
+    alpha_member.delete(&access_place(&supervisor)).await.expect_error(403, "forbidden");
+    // The organisers make an access of another team an observer: its leaders are told.
+    let observes = alpha.leader.put(&access_place(&supervisor), json!({ "role": "observer" })).await.ok();
+    assert_eq!((observes["placement"]["role"].as_str(), observes["synced"].as_bool()), (Some("observer"), Some(true)));
+    let mail = mail_about(&bravo.leader.email, "the place of").await;
+    assert!(mail.subject.contains(&name) && mail.subject.contains(&supervisor_username), "{}", mail.subject);
+    assert!(
+        mail.text.contains("It is now an observer") && mail.text.contains(&format!("{supervisor_username} (Supervisor)")),
+        "{}",
+        mail.text
+    );
+    assert!(
+        mail.text.contains(&format!("the team \"{}\"", alpha.name)) && mail.text.contains(&format!("/teams/{}", bravo.id)),
+        "{}",
+        mail.text
+    );
+    assert!(!mail_subjects(&bravo_member.email).await.iter().any(|s| s.contains("the place of")), "members are not written to");
+    // Its team sees it on its page: the leader, not a member who may not use that access.
+    let own = event_seen_by(&bravo.leader, &bravo.id, &event_id).await["access_placements"].clone();
+    assert_eq!(
+        own,
+        json!([{ "id": supervisor, "kind": "external", "name": "Supervisor", "username": supervisor_username, "placement": { "role": "observer", "group_id": null } }])
+    );
+    assert_eq!(event_seen_by(&bravo_member, &bravo.id, &event_id).await["access_placements"], json!([]));
+    assert_eq!(
+        event_seen_by(&alpha.leader, &alpha.id, &event_id).await["access_placements"],
+        json!([]),
+        "the organisers find it in the composition"
+    );
+    let composition = alpha.leader.get(&on("/placements")).await.ok();
+    let placed = team_in(&composition, &bravo)["accesses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == supervisor.as_str())
+        .cloned()
+        .unwrap();
+    assert_eq!(placed["placement"], json!({ "role": "observer", "group_id": null }));
+    // Moved to a group that is not its team's: the team is shown that group too.
+    alpha.leader.put(&access_place(&bravo_own), player_of(&first_id)).await.ok();
+    let leader_view = event_seen_by(&bravo.leader, &bravo.id, &event_id).await;
+    assert_eq!(group_names(&leader_view), ["Blue force", "Opposing force"]);
+    assert_eq!(leader_view["access_placements"].as_array().unwrap().len(), 2);
+    assert_eq!(event_teams(&leader_view), teams([format!("{}:accepted", bravo.name)]), "but none of that group's teams");
+    assert!(mail_about(&bravo.leader.email, &format!("{}-leader", bravo.slug))
+        .await
+        .text
+        .contains(&format!("in the group \"Blue force\" (channel {channel})")));
+    // The same placement again changes nothing and tells nobody; back with its team.
+    let mails = mail_count(&bravo.leader.email).await;
+    alpha.leader.put(&access_place(&supervisor), json!({ "role": "observer" })).await.ok();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(mail_count(&bravo.leader.email).await, mails, "nothing changed: no e-mail");
+    let back = alpha.leader.delete(&access_place(&supervisor)).await.ok();
+    assert_eq!((back["placement"].clone(), back["synced"].as_bool()), (Value::Null, Some(true)));
+    let mail = next_mail(&bravo.leader.email, mails).await;
+    assert!(mail.subject.contains(&supervisor_username) && mail.text.contains("It follows your team again"), "{}", mail.text);
+    alpha.leader.put(&access_place(&supervisor), json!({ "role": "observer" })).await.ok();
+    // The host places one of its own accesses: the leader who did it gets no e-mail.
+    alpha.leader.put(&access_place(&referee), json!({ "role": "observer" })).await.ok();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!mail_subjects(&alpha.leader.email).await.iter().any(|s| s.contains("the place of")));
+
+    // ---- A team that leaves, or is removed, loses its placement and those of its accesses:
+    // invited again, it is in the first group and its accesses follow it.
+    bravo.leader.post(&format!("/teams/{}/events/{event_id}/leave", bravo.id), json!({})).await.ok();
+    assert_eq!(team_in(&alpha.leader.get(&on("/placements")).await.ok(), &bravo), Value::Null);
+    alpha.leader.put(&team_place(&bravo), player_of(&red_id)).await.expect_error(404, "not_found");
+    alpha.leader.put(&access_place(&supervisor), json!({ "role": "observer" })).await.expect_error(404, "not_found");
+    alpha.leader.post(&on("/teams"), json!({ "team_id": bravo.id })).await.ok();
+    let composition = alpha.leader.get(&on("/placements")).await.ok();
+    let invited = team_in(&composition, &bravo);
+    assert_eq!((invited["status"].as_str(), invited["placement"].clone()), (Some("invited"), player_of(&first_id)));
+    assert_eq!(invited["accesses"], json!([]), "the accesses of a team that has not said yes are not shown");
+    // An invited team can be placed, not one of its accesses.
+    alpha.leader.put(&team_place(&bravo), player_of(&staff_id)).await.ok();
+    alpha.leader.put(&access_place(&supervisor), json!({ "role": "observer" })).await.expect_error(404, "not_found");
+    bravo.leader.post(&format!("/teams/{}/events/{event_id}/answer", bravo.id), json!({ "accept": true })).await.ok();
+    let composition = alpha.leader.get(&on("/placements")).await.ok();
+    let returned = team_in(&composition, &bravo);
+    assert_eq!(returned["placement"], player_of(&staff_id));
+    assert!(returned["accesses"].as_array().unwrap().iter().all(|a| a["placement"].is_null()), "{returned}");
+    assert_eq!(event_seen_by(&bravo.leader, &bravo.id, &event_id).await["access_placements"], json!([]));
+    alpha.leader.delete(&on(&format!("/teams/{}", charlie.id))).await.ok();
+    alpha.leader.post(&on("/teams"), json!({ "team_id": charlie.id })).await.ok();
+    assert_eq!(
+        team_in(&alpha.leader.get(&on("/placements")).await.ok(), &charlie)["placement"],
+        player_of(&first_id),
+        "no longer an observer"
+    );
+    // Deleting a group puts what was in it back where it would be without it.
+    assert_eq!(alpha.leader.delete(&on(&format!("/groups/{staff_id}"))).await.ok()["synced"], true);
+    assert_eq!(team_in(&alpha.leader.get(&on("/placements")).await.ok(), &bravo)["placement"], player_of(&first_id));
+
+    // ---- The audit log.
+    let of_host = audit_entries(&admin, &format!("team_id={}", alpha.id)).await;
+    let about = |action: &str| -> Vec<Value> {
+        of_host.iter().filter(|e| e["action"] == action && e["object"] == name.as_str()).cloned().collect()
+    };
+    assert_eq!(about("event_group_created").len(), 3 + 6 + 1, "{of_host:?}");
+    assert!(about("event_group_created").iter().any(|e| e["details"] == json!({ "group": "Red force", "channel": red })));
+    assert_eq!(about("event_group_renamed").len(), 2);
+    assert!(about("event_group_renamed").iter().any(|e| e["details"] == json!({ "group": "Opposing force", "channel": red })));
+    assert_eq!(about("event_group_deleted").len(), 6 + 1 + 1);
+    let placed_teams = about("event_team_placed");
+    assert_eq!(placed_teams.len(), 3, "{placed_teams:?}");
+    assert!(placed_teams
+        .iter()
+        .any(|e| e["details"]
+            == json!({ "other_team": alpha.name, "placement": "player", "group": "Opposing force", "channel": red })));
+    let invited_in = about("event_team_invited");
+    assert!(
+        invited_in.iter().any(|e| e["details"] == json!({ "other_team": charlie.name, "placement": "observer" })),
+        "{invited_in:?}"
+    );
+    // A placed access is recorded on its own team, by its TAK username.
+    let of_bravo = audit_entries(&admin, &format!("team_id={}&action=event_access_placed", bravo.id)).await;
+    let details: Vec<Value> =
+        of_bravo.iter().filter(|e| e["object"] == supervisor_username.as_str()).map(|e| e["details"].clone()).collect();
+    assert_eq!(
+        details,
+        [
+            json!({ "event": name, "placement": "observer" }),
+            json!({ "event": name, "placement": "with_team" }),
+            json!({ "event": name, "placement": "observer" }),
+        ],
+        "newest first; the placement repeated unchanged is not recorded, nor the one that went with the team"
+    );
+    assert!(of_bravo.iter().all(|e| e["actor_email"] == alpha.leader.email.as_str()), "{of_bravo:?}");
+    assert!(of_bravo
+        .iter()
+        .any(|e| e["details"] == json!({ "event": name, "placement": "player", "group": "Blue force", "channel": channel })));
+
+    // ---- Once the event is over nothing moves.
+    alpha.leader.post(&on("/cancel"), json!({})).await.ok();
+    alpha.leader.post(&on("/groups"), json!({ "name": "Late" })).await.expect_error(409, "event_closed");
+    alpha.leader.patch(&on(&format!("/groups/{red_id}")), json!({ "name": "Late" })).await.expect_error(409, "event_closed");
+    alpha.leader.delete(&on(&format!("/groups/{red_id}"))).await.expect_error(409, "event_closed");
+    alpha.leader.put(&team_place(&bravo), player_of(&red_id)).await.expect_error(409, "event_closed");
+    alpha.leader.put(&access_place(&supervisor), json!({ "role": "observer" })).await.expect_error(409, "event_closed");
+    alpha.leader.delete(&access_place(&referee)).await.expect_error(409, "event_closed");
+    let closed = alpha.leader.get(&on("/placements")).await.ok();
+    assert_eq!(closed["permissions"], json!({ "manage": false, "add_group": false }), "still shown, no longer changed");
+    let mail = mail_about(&bravo.leader.email, "is cancelled").await;
+    assert!(mail.text.contains(&format!("(channel: {channel})")), "the channel of the team's group: {}", mail.text);
+
+    // ---- An event the administrators organise: the same routes in the administration
+    // area, for them alone.
+    let gathering = unique("Gathering ");
+    let organised = admin
+        .post(
+            "/admin/events",
+            json!({ "name": gathering, "starts_at": iso(utc_in(3600)), "ends_at": iso(utc_in(7200)), "team_ids": [alpha.id] }),
+        )
+        .await
+        .ok();
+    let (gathering_id, gathering_channel) =
+        (organised["id"].as_str().unwrap().to_string(), organised["group_name"].as_str().unwrap().to_string());
+    let path = |action: &str| format!("/admin/events/{gathering_id}{action}");
+    alpha.leader.post(&path("/groups"), json!({ "name": "North" })).await.expect_error(403, "forbidden");
+    alpha
+        .leader
+        .post(&format!("/teams/{}/events/{gathering_id}/groups", alpha.id), json!({ "name": "North" }))
+        .await
+        .expect_error(403, "forbidden");
+    alpha.leader.get(&format!("/teams/{}/events/{gathering_id}/placements", alpha.id)).await.expect_error(403, "forbidden");
+    let (north_id, north) = add_group(&admin, &path("/groups"), "North", None).await;
+    assert_eq!(north, format!("{gathering_channel}-north"));
+    admin.patch(&path(&format!("/groups/{north_id}")), json!({ "name": "North sector" })).await.ok();
+    // A team put in the event in a group: its leaders are told the channel of that group.
+    let assigned = admin.post(&path("/teams"), json!({ "team_id": bravo.id, "placement": player_of(&north_id) })).await.ok();
+    assert_eq!((assigned["placement"].clone(), assigned["synced"].as_bool()), (player_of(&north_id), Some(true)));
+    let mail = mail_about(&bravo.leader.email, &gathering).await;
+    assert!(
+        mail.subject.contains("takes part in the event") && mail.text.contains(&format!("The channel is named {north}:")),
+        "{}",
+        mail.text
+    );
+    admin.put(&path(&format!("/placements/teams/{}", alpha.id)), json!({ "role": "observer" })).await.ok();
+    admin
+        .put(&path(&format!("/placements/teams/{}", delta.id)), json!({ "role": "observer" }))
+        .await
+        .expect_error(404, "not_found");
+    admin
+        .put(&path(&format!("/placements/accesses/{alpha_shared}")), json!({ "role": "observer" }))
+        .await
+        .expect_error(409, "shared_access_follows_team");
+    // An administrator places an access: the leaders of its team are told who did.
+    admin.put(&path(&format!("/placements/accesses/{supervisor}")), json!({ "role": "observer" })).await.ok();
+    let mail = mail_about(&bravo.leader.email, &format!("{gathering}: the place of")).await;
+    assert!(mail.text.contains("the platform administration changed the place"), "{}", mail.text);
+    let composition = admin.get(&path("/placements")).await.ok();
+    assert_eq!(composition["permissions"], json!({ "manage": true, "add_group": true }));
+    assert_eq!(team_in(&composition, &alpha)["placement"], json!({ "role": "observer", "group_id": null }));
+    assert_eq!(group_names(&composition), [gathering.as_str(), "North sector"]);
+    let from_bravo = event_seen_by(&bravo.leader, &bravo.id, &gathering_id).await;
+    assert_eq!(
+        (group_names(&from_bravo), event_teams(&from_bravo)),
+        (vec!["North sector".to_string()], teams([format!("{}:accepted", bravo.name)]))
+    );
+    assert_eq!(from_bravo["access_placements"][0]["username"], supervisor_username.as_str());
+    admin.delete(&path(&format!("/placements/accesses/{supervisor}"))).await.ok();
+    admin.delete(&path(&format!("/groups/{north_id}"))).await.ok();
+    assert_eq!(team_in(&admin.get(&path("/placements")).await.ok(), &bravo)["placement"]["role"], "player");
+    admin.post(&path("/cancel"), json!({})).await.ok();
 }
 
 // ------------------------------------------------------------- events of the administrators
@@ -879,7 +1457,8 @@ async fn an_administrator_organises_an_event_and_puts_teams_in_it() {
     alpha.leader.post(&on(&alpha, "/end"), json!({})).await.expect_error(403, "forbidden");
 
     // Seen from the administration area: the administrator runs it.
-    let admin_row = |list: &Value| list["events"].as_array().unwrap().iter().find(|e| e["id"] == event_id.as_str()).cloned().unwrap();
+    let admin_row =
+        |list: &Value| list["events"].as_array().unwrap().iter().find(|e| e["id"] == event_id.as_str()).cloned().unwrap();
     let row = admin_row(&admin.get("/admin/events").await.ok());
     assert_eq!(row["permissions"], json!({ "manage": true, "end": true, "cancel": true, "answer": false, "leave": false }));
     assert!(row["teams"].as_array().unwrap().iter().all(|t| t["team_id"].is_string()));

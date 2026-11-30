@@ -113,6 +113,36 @@ pub fn group_channel(event_channel: &str, group_name: &str) -> Option<String> {
     (!slug.is_empty() && is_valid_event_channel(event_channel) && is_valid_event_channel(&channel)).then_some(channel)
 }
 
+/// The channel of an event from the name part its organiser confirmed in the form (what stands
+/// between `evt-` and the date), instead of the slug of the event's name. The part must
+/// already be what [`slugify`] gives, [`MAX_EVENT_PART_LEN`] characters at most: the channel
+/// is the one the organiser read, or none.
+pub fn event_channel_of_part(part: &str, date: Date) -> Option<String> {
+    is_channel_part(part, MAX_EVENT_PART_LEN).then(|| event_channel(part, date)).flatten()
+}
+
+/// The channel of a group added to an event from the name part its organiser confirmed (what
+/// follows the event's channel). Same rule as [`event_channel_of_part`], cut to
+/// [`MAX_GROUP_PART_LEN`].
+pub fn group_channel_of_part(event_channel: &str, part: &str) -> Option<String> {
+    is_channel_part(part, MAX_GROUP_PART_LEN).then(|| group_channel(event_channel, part)).flatten()
+}
+
+/// True for a name part that is already a slug: lowercase letters, digits and single dashes,
+/// `max_len` at most. Nothing is folded or cut here: what was typed is what is kept.
+fn is_channel_part(part: &str, max_len: usize) -> bool {
+    !part.is_empty() && slugify(part, max_len) == part
+}
+
+/// Reads the day a browser sends for an event's channel: `YYYY-MM-DD`, its local date.
+pub fn parse_channel_date(text: &str) -> Option<Date> {
+    let format = time::format_description::well_known::Iso8601::DATE;
+    // Ten characters exactly: the well-known format also reads week and ordinal dates.
+    (text.len() == 10 && text.as_bytes()[4] == b'-' && text.as_bytes()[7] == b'-')
+        .then(|| Date::parse(text, &format).ok())
+        .flatten()
+}
+
 /// True for a well-formed channel of an event: the prefix, then 2 characters or more of
 /// `[a-z0-9-]` without a leading, trailing or double dash, [`MAX_CHANNEL_LEN`] at most in all.
 /// The channels of the events created before channels carried a date are valid too.
@@ -286,6 +316,48 @@ mod tests {
         assert!(is_valid_event_channel(&longest));
         let old = format!("evt-{}", "a".repeat(28));
         assert_eq!(group_channel(&old, &"y".repeat(60)).unwrap().len(), 45);
+    }
+
+    #[test]
+    fn a_channel_takes_the_name_part_its_organiser_confirmed() {
+        let day = date!(2026 - 12 - 05);
+        assert_eq!(event_channel_of_part("mont-blanc", day).as_deref(), Some("evt-mont-blanc-261205"));
+        assert_eq!(event_channel_of_part("mb", day).as_deref(), Some("evt-mb-261205"));
+        assert_eq!(event_channel_of_part(&"x".repeat(MAX_EVENT_PART_LEN), day).unwrap().len(), 4 + MAX_EVENT_PART_LEN + 7);
+        // Nothing is folded or cut: a part that is not a slug already is refused.
+        for bad in ["", "m", "Mont-Blanc", "mont blanc", "mont--blanc", "-mont", "mont-", "été", "a_b", &"x".repeat(25)] {
+            assert_eq!(event_channel_of_part(bad, day), None, "{bad:?}");
+        }
+        let event = event_channel("Exercice Mont-Blanc", day).unwrap();
+        assert_eq!(group_channel_of_part(&event, "red").as_deref(), Some("evt-exercice-mont-blanc-261205-red"));
+        assert_eq!(group_channel_of_part(&event, "b").as_deref(), Some("evt-exercice-mont-blanc-261205-b"));
+        assert_eq!(group_channel_of_part(&event, &"y".repeat(MAX_GROUP_PART_LEN)).unwrap().len(), 31 + MAX_GROUP_PART_LEN);
+        for bad in ["", "Red", "red force", "red-", "-red", "r--d", "a_READ", &"y".repeat(13)] {
+            assert_eq!(group_channel_of_part(&event, bad), None, "{bad:?}");
+        }
+        assert_eq!(group_channel_of_part("alpha", "red"), None, "only an event has groups");
+        // The longest parts still fit.
+        let longest = group_channel_of_part(&event_channel_of_part(&"x".repeat(24), day).unwrap(), &"y".repeat(12)).unwrap();
+        assert_eq!(longest.len(), MAX_CHANNEL_LEN);
+    }
+
+    #[test]
+    fn the_day_of_a_channel_is_read_as_the_browser_sends_it() {
+        assert_eq!(parse_channel_date("2026-12-05"), Some(date!(2026 - 12 - 05)));
+        assert_eq!(parse_channel_date("2028-02-29"), Some(date!(2028 - 02 - 29)));
+        for bad in [
+            "",
+            "2026-13-01",
+            "2026-02-30",
+            "05/12/2026",
+            "2026-12-5",
+            "2026-W49-6",
+            "2026-339",
+            "20261205",
+            "2026-12-05T10:00:00Z",
+        ] {
+            assert_eq!(parse_channel_date(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

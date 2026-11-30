@@ -41,13 +41,26 @@
     "team": "the team \"{{host}}\"",
     "admin": "the platform administration"
   },
+  "event_visibility": {
+    "player": "the members of your team and those of the other teams on the same channel see each other on the TAK server, from the start of the event to its end. The channel is named {{channel}}: it appears by itself in ATAK and iTAK and disappears at the end.",
+    "observer": "your team is an observer: from the start of the event to its end, its members see every team of the event on the TAK server and nobody sees them. Channels of the event: {{channel}}. They appear by themselves in ATAK and iTAK and disappear at the end."
+  },
+  "event_standing": {
+    "player": "Its members are on the channel {{channel}} for the duration of the event.",
+    "observer": "It takes part as an observer: its members see every team of the event and nobody sees them."
+  },
+  "event_access_placement": {
+    "observer": "It is now an observer: while the event runs, it sees every team of the event and nobody sees it, your own team included. Before and after the event it is an ordinary access of your team.",
+    "group": "It now plays in the group \"{{group}}\" (channel {{channel}}), whatever the group of your team: while the event runs, it sees the teams of that group and they see it.",
+    "with_team": "It follows your team again: in the event, it is wherever your team is."
+  },
   "event_invitation": {
     "subject": "{{host}} invites your team to the event {{event}}",
-    "body": "Hello,\n\nThe team \"{{host}}\" invites your team \"{{team}}\" to the event \"{{event}}\".\n\n    Start: {{start}}\n    End:   {{end}}\n\nIf you accept, the members of your team and those of the other participating teams see each other on the TAK server for the duration of the event, through a channel named {{channel}} that appears by itself in ATAK and iTAK and disappears at the end. Nothing has to be installed or set up on the devices.\n\nAs a team leader, accept or decline on your team's page (the dates are shown there in your own time zone):\n\n    {{url}}"
+    "body": "Hello,\n\nThe team \"{{host}}\" invites your team \"{{team}}\" to the event \"{{event}}\".\n\n    Start: {{start}}\n    End:   {{end}}\n\nIf you accept, {{visibility}} Nothing has to be installed or set up on the devices.\n\nAs a team leader, accept or decline on your team's page (the dates are shown there in your own time zone):\n\n    {{url}}"
   },
   "event_accepted": {
     "subject": "{{team}} joins your event {{event}}",
-    "body": "Hello,\n\nThe team \"{{team}}\" accepted your invitation to the event \"{{event}}\" ({{start}} to {{end}}).\n\nIts members share the channel {{channel}} with yours for the duration of the event.\n\n    {{url}}"
+    "body": "Hello,\n\nThe team \"{{team}}\" accepted your invitation to the event \"{{event}}\" ({{start}} to {{end}}).\n\n{{standing}}\n\n    {{url}}"
   },
   "event_declined": {
     "subject": "{{team}} declined your event {{event}}",
@@ -59,15 +72,15 @@
   },
   "event_cancelled": {
     "subject": "The event {{event}} is cancelled",
-    "body": "Hello,\n\nThe event \"{{event}}\" organised by {{organizer}} ({{start}} to {{end}}) has been cancelled.\n\nIts channel {{channel}} no longer exists: the teams that took part no longer see each other on the TAK server.\n\n    {{url}}"
+    "body": "Hello,\n\nThe event \"{{event}}\" organised by {{organizer}} ({{start}} to {{end}}) has been cancelled.\n\nNothing of it is left on the TAK server (channel: {{channel}}): the teams that took part no longer see each other.\n\n    {{url}}"
   },
   "event_rescheduled": {
     "subject": "New dates for the event {{event}}",
-    "body": "Hello,\n\nThe dates of the event \"{{event}}\" have been changed by {{organizer}}. It now runs:\n\n    Start: {{start}}\n    End:   {{end}}\n\nThe channel {{channel}} appears and disappears by itself at these times. Your team's page shows them in your own time zone:\n\n    {{url}}"
+    "body": "Hello,\n\nThe dates of the event \"{{event}}\" have been changed by {{organizer}}. It now runs:\n\n    Start: {{start}}\n    End:   {{end}}\n\nIn ATAK and iTAK it appears and disappears by itself at these times (channel: {{channel}}). Your team's page shows them in your own time zone:\n\n    {{url}}"
   },
   "event_ended_early": {
     "subject": "The event {{event}} has ended",
-    "body": "Hello,\n\nThe event \"{{event}}\" has been ended before its planned end by {{organizer}}.\n\nIts channel {{channel}} no longer exists: the teams that took part no longer see each other on the TAK server.\n\n    {{url}}"
+    "body": "Hello,\n\nThe event \"{{event}}\" has been ended before its planned end by {{organizer}}.\n\nNothing of it is left on the TAK server (channel: {{channel}}): the teams that took part no longer see each other.\n\n    {{url}}"
   },
   "event_team_removed": {
     "subject": "Your team is no longer part of the event {{event}}",
@@ -75,7 +88,11 @@
   },
   "event_assigned": {
     "subject": "Your team takes part in the event {{event}}",
-    "body": "Hello,\n\nThe platform administration has added your team \"{{team}}\" to the event \"{{event}}\".\n\n    Start: {{start}}\n    End:   {{end}}\n\nFor the duration of the event, the members of your team and those of the other participating teams see each other on the TAK server, through a channel named {{channel}} that appears by itself in ATAK and iTAK and disappears at the end. Nothing has to be installed or set up on the devices.\n\nYour team's page shows the event, the other teams and the dates in your own time zone. As a team leader, you can also make your team leave the event there:\n\n    {{url}}"
+    "body": "Hello,\n\nThe platform administration has added your team \"{{team}}\" to the event \"{{event}}\".\n\n    Start: {{start}}\n    End:   {{end}}\n\nIn this event, {{visibility}} Nothing has to be installed or set up on the devices.\n\nYour team's page shows the event and the dates in your own time zone. As a team leader, you can also make your team leave the event there:\n\n    {{url}}"
+  },
+  "event_access_placed": {
+    "subject": "Event {{event}}: the place of {{access}} has changed",
+    "body": "Hello,\n\nIn the event \"{{event}}\" ({{start}} to {{end}}), {{organizer}} changed the place of a TAK access of your team \"{{team}}\":\n\n    {{access}}\n\n{{placement}}\n\nYour team's page shows where each of its accesses stands in the event:\n\n    {{url}}"
   },
   "alert_digest": {
     "subject": "{{subject}}",

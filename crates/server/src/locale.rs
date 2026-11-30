@@ -77,6 +77,45 @@ pub fn event_organizer(language: &str, host_team: Option<&str>) -> String {
     }
 }
 
+/// What an e-mail to the leaders of a team says the event gives their team: who its members
+/// see and through which channel, or that the team observes. It continues a sentence ("If you
+/// accept, …"). `channel` is the channel of the team's group; for an observer, every channel
+/// of the event.
+pub fn event_visibility(language: &str, observes: bool, channel: &str) -> String {
+    let key = if observes { "observer" } else { "player" };
+    fill(text(resolve(language), &["event_visibility", key]), &[("channel", channel)])
+}
+
+/// How an e-mail tells the organisers where another team stands in their event: on which
+/// channel it plays, or that it observes.
+pub fn event_standing(language: &str, observes: bool, channel: &str) -> String {
+    let key = if observes { "observer" } else { "player" };
+    fill(text(resolve(language), &["event_standing", key]), &[("channel", channel)])
+}
+
+/// Where the organisers of an event put a single access of a team.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccessPlace {
+    /// Sees every group of the event, seen by nobody.
+    Observer,
+    /// A player of a group that may not be its team's.
+    Group { name: String, channel: String },
+    /// Back to following its team.
+    WithTeam,
+}
+
+/// The sentence that tells the leaders of a team where one of its accesses now stands.
+pub fn event_access_placement(language: &str, place: &AccessPlace) -> String {
+    let language = resolve(language);
+    match place {
+        AccessPlace::Observer => text(language, &["event_access_placement", "observer"]).to_string(),
+        AccessPlace::Group { name, channel } => {
+            fill(text(language, &["event_access_placement", "group"]), &[("group", name), ("channel", channel)])
+        }
+        AccessPlace::WithTeam => text(language, &["event_access_placement", "with_team"]).to_string(),
+    }
+}
+
 fn fill(template: &str, vars: &[(&str, &str)]) -> String {
     let mut out = template.to_string();
     for (name, value) in vars {
@@ -115,6 +154,9 @@ pub enum Template {
     EventTeamRemoved,
     /// To the leaders of a team an administrator put in an event they organise.
     EventAssigned,
+    /// To the leaders of a team: the organisers of an event made one of its accesses an
+    /// observer, moved it to a group, or put it back with the team.
+    EventAccessPlaced,
     /// To every administrator: alerts raised, resolved, or still open. Its subject and its
     /// list are built by [`render_alerts`].
     AlertDigest,
@@ -145,6 +187,7 @@ impl Template {
         Template::EventEndedEarly,
         Template::EventTeamRemoved,
         Template::EventAssigned,
+        Template::EventAccessPlaced,
         Template::AlertDigest,
         Template::CertificateNotice,
         Template::MailTest,
@@ -169,6 +212,7 @@ impl Template {
             Template::EventEndedEarly => "event_ended_early",
             Template::EventTeamRemoved => "event_team_removed",
             Template::EventAssigned => "event_assigned",
+            Template::EventAccessPlaced => "event_access_placed",
             Template::AlertDigest => "alert_digest",
             Template::CertificateNotice => "certificate_notice",
             Template::MailTest => "mail_test",
@@ -477,20 +521,29 @@ mod tests {
 
     #[test]
     fn event_emails_are_complete_in_every_language() {
-        let vars = [
-            ("event", "Exercice Mont-Blanc"),
-            ("channel", "evt-exercice-mont-blanc"),
-            ("host", "Alpha"),
-            ("organizer", "the team \"Alpha\""),
-            ("team", "Bravo"),
-            ("start", "20/11/2026 à 14:05 UTC"),
-            ("end", "21/11/2026 à 18:00 UTC"),
-            ("url", "https://tak.example.org/teams/1"),
-        ];
+        let channel = "evt-exercice-mont-blanc-261120";
         let event_templates: Vec<Template> = Template::ALL.iter().copied().filter(|t| t.key().starts_with("event_")).collect();
-        assert_eq!(event_templates.len(), 9);
+        assert_eq!(event_templates.len(), 10);
+        let vars_in = |language: &str| -> Vec<(&'static str, String)> {
+            vec![
+                ("event", "Exercice Mont-Blanc".to_string()),
+                ("channel", channel.to_string()),
+                ("visibility", event_visibility(language, false, channel)),
+                ("standing", event_standing(language, false, channel)),
+                ("host", "Alpha".to_string()),
+                ("organizer", "the team \"Alpha\"".to_string()),
+                ("team", "Bravo".to_string()),
+                ("access", "bravo-x-supervisor (Supervisor)".to_string()),
+                ("placement", event_access_placement(language, &AccessPlace::Observer)),
+                ("start", "20/11/2026 à 14:05 UTC".to_string()),
+                ("end", "21/11/2026 à 18:00 UTC".to_string()),
+                ("url", "https://tak.example.org/teams/1".to_string()),
+            ]
+        };
         for template in event_templates {
             for language in languages() {
+                let owned = vars_in(language);
+                let vars: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
                 let mail = render(template, language, &vars);
                 let all = format!("{}\n{}", mail.subject, mail.body);
                 assert!(!all.contains("{{"), "{language} {}: a placeholder was left: {all}", template.key());
@@ -498,10 +551,74 @@ mod tests {
                 assert!(mail.body.contains("https://tak.example.org/teams/1"), "{language} {}", template.key());
             }
         }
+        let owned = vars_in("fr");
+        let vars: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let fr = render(Template::EventInvitation, "fr", &vars);
-        assert!(fr.subject.contains("Alpha") && fr.body.contains("20/11/2026 à 14:05 UTC") && fr.body.contains("evt-exercice-mont-blanc"));
+        assert!(fr.subject.contains("Alpha") && fr.body.contains("20/11/2026 à 14:05 UTC") && fr.body.contains(channel));
+        let owned = vars_in("en");
+        let vars: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let en = render(Template::EventAccepted, "en", &vars);
-        assert!(en.subject.contains("Bravo"), "{}", en.subject);
+        assert!(en.subject.contains("Bravo") && en.body.contains(channel), "{}\n{}", en.subject, en.body);
+    }
+
+    /// An e-mail names the channel of the team it is written to, and says what the event
+    /// gives it: a team that observes is not told that the others will see it.
+    #[test]
+    fn an_email_says_whether_the_team_plays_or_observes() {
+        for language in languages() {
+            let plays = event_visibility(language, false, "evt-drill-261205-red");
+            let observes = event_visibility(language, true, "evt-drill-261205, evt-drill-261205-red");
+            for said in [&plays, &observes] {
+                assert!(!said.contains("{{") && said.contains("evt-drill-261205-red"), "{language}: {said}");
+                assert!(said.chars().next().is_some_and(char::is_lowercase), "{language}: it continues a sentence: {said}");
+                assert!(said.ends_with('.'), "{language}: {said}");
+            }
+            assert!(observes.contains("evt-drill-261205, "), "{language}: an observer has every channel: {observes}");
+            assert_ne!(plays, observes);
+            let standing = [event_standing(language, false, "evt-drill-261205-red"), event_standing(language, true, "")];
+            assert!(standing[0].contains("evt-drill-261205-red") && !standing[1].contains("{{"), "{language}: {standing:?}");
+            assert_ne!(standing[0], standing[1]);
+        }
+        assert!(event_visibility("en", true, "c").contains("nobody sees them"));
+        assert!(event_visibility("fr", true, "c").contains("personne ne les voit"));
+        assert_eq!(event_visibility("xx", false, "c"), event_visibility("en", false, "c"), "unknown language: English");
+    }
+
+    #[test]
+    fn the_leaders_of_a_team_are_told_where_one_of_its_accesses_was_placed() {
+        let red = AccessPlace::Group { name: "Red force".into(), channel: "evt-drill-261205-red".into() };
+        for language in languages() {
+            let said: Vec<String> = [AccessPlace::Observer, red.clone(), AccessPlace::WithTeam]
+                .iter()
+                .map(|p| event_access_placement(language, p))
+                .collect();
+            assert!(said.iter().all(|s| !s.contains("{{") && s.chars().count() > 20), "{language}: {said:?}");
+            assert!(said[1].contains("Red force") && said[1].contains("evt-drill-261205-red"), "{language}: {}", said[1]);
+            assert_eq!(said.iter().collect::<BTreeSet<_>>().len(), 3, "{language}: three different sentences");
+            let vars = [
+                ("event", "Drill"),
+                ("team", "Alpha"),
+                ("organizer", "x"),
+                ("access", "alpha-x-supervisor (Supervisor)"),
+                ("placement", said[0].as_str()),
+                ("start", "s"),
+                ("end", "e"),
+                ("url", "https://tak.example.org/teams/1"),
+            ];
+            let mail = render(Template::EventAccessPlaced, language, &vars);
+            assert!(
+                mail.subject.contains("Drill") && mail.subject.contains("alpha-x-supervisor"),
+                "{language}: {}",
+                mail.subject
+            );
+            assert!(
+                mail.body.contains(&said[0]) && mail.body.contains("Alpha") && !mail.body.contains("{{"),
+                "{language}: {}",
+                mail.body
+            );
+        }
+        assert!(event_access_placement("fr", &AccessPlace::Observer).contains("observateur"));
+        assert!(event_access_placement("en", &AccessPlace::WithTeam).contains("follows your team again"));
     }
 
     #[test]

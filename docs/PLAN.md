@@ -294,7 +294,8 @@ the end. Outside events, teams do not see each other.
   at once, lasts between one minute and 366 days, and once it runs only its end can move.
 - **E-mails**, to team leaders, in their saved language: invitation; answer (accepted, declined,
   left) to the host; cancellation, new dates and early end to every team concerned; removal to the
-  team removed.
+  team removed; an access made an observer, moved to a group or put back with its team, to the
+  team of that access. A message that names a channel names the one of the team it is written to.
 - **Shared identity.** The event applies to the whole team, since the team is one account.
 
 ### Monitoring (administrator)
@@ -778,6 +779,154 @@ to users yet (no route, no page), and existing events and teams behave as before
     channel of the team's group once a group can be chosen.
   - The connected devices page lists group names only; an observer's session shows the channels
     it watches like any other.
+
+**Step C report (2026-11-30).** The API of groups and placements is built, with its policy, its
+audit entries and its e-mails; no page uses it yet (step D), and video, maps and files still read
+`events.group_name` (step E). Below, `E` stands for `/api/teams/{id}/events/{event_id}` (the host
+team's leaders) and for `/api/admin/events/{id}` (the administrators, for the events they
+organise): every route exists under both, with the same body and the same answer.
+- **Creating an event** (`POST /api/teams/{id}/events`, `POST /api/admin/events`) takes two more
+  optional fields: `channel_name`, the name part between `evt-` and the date as the organiser left
+  it (lowercase letters, digits, single dashes, 2 to 24 characters), and `channel_date`, the
+  browser's local day `YYYY-MM-DD`, accepted within a day of the start in UTC. Without them: the
+  slug of the event's name and the UTC day, as before. The answer is unchanged (`group_name` is
+  the channel). A name part that is not already a slug is refused, never folded or cut: the channel
+  created is the one the organiser read, or none.
+- **Groups.**
+  - `POST E/groups` `{name, channel_name?}` → 201 `{id, name, channel, position, synced}`. The
+    channel is `<event's channel>-<channel_name>` (1 to 12 characters), or
+    `group_channel(event's channel, name)` without it; it is registered through
+    `channels::register` and never changes.
+  - `PATCH E/groups/{group_id}` `{name}` → `{id, name, channel, synced}`: the display name only,
+    of the first group too (it starts as the event's name).
+  - `DELETE E/groups/{group_id}` → `{synced}`: before the start only, never the first group
+    (`events::group_deletion`). The placements in it go with it.
+  - Display names: 1 to 40 characters, spaces tidied, unique within the event whatever the case;
+    10 groups at most (`events::MAX_EVENT_GROUPS`).
+- **Placements**, at any time while the event is open. A placement is `{"role": "player",
+  "group_id": …}` or `{"role": "observer"}`.
+  - `PUT E/placements/teams/{team_id}` → `{team_id, placement, synced}`: the host, a team that
+    accepted, or an invited team (it is told where it would stand).
+  - `PUT E/placements/accesses/{access_id}` → `{access_id, placement, synced}`, and `DELETE` on
+    the same path puts the access back with its team (`placement: null`): an individual or
+    external access of the host or of a team that accepted.
+  - The group chosen with the invitation: `POST E/teams` takes `{team_id, placement?}` and answers
+    with the `placement` stored (`null` without one). Not in `POST /api/admin/events`: only the
+    first group exists then.
+  - A team that declines, leaves or is removed loses its placement and those of its accesses in
+    that event (`forget_placements`, in the transaction that changes its participation): invited
+    again, it is in the first group.
+- **What each viewer gets.** The event views (`GET /api/teams/{id}/events`, `GET
+  /api/admin/events`) carry four more things, the same shape for everyone:
+  - `groups`: `[{id, name, channel, position, deletable}]`, in order, the first one first;
+  - `placement`: where the team the event is looked at from stands (`null` in the administration
+    area);
+  - `teams[].placement`: where each listed team stands (`null` for one that declined, left or was
+    removed);
+  - `access_placements`: `[{id, kind, name, username, placement}]`, the accesses of that same team
+    placed apart from it.
+
+  The organisers (`Action::ViewEventComposition`: the leaders of the host team) and the
+  administrators get every group and every team. Anyone else gets the group of their own team, the
+  teams that play in that same group, and the accesses of their team they may use (`UseAccess`: a
+  leader all of them, a member their own); the group one of those accesses plays in is added to
+  `groups`, without its teams. A team that observes is listed to no other team and is shown no
+  group. With a single group this is what the views gave before. `GET E/placements` gives the
+  organisers the whole composition: `{groups, teams: [{team_id, name, status, placement, accesses:
+  [{id, kind, name, username, placement}]}], permissions: {manage, add_group}}`, with the individual
+  and external accesses of the host and of the teams that accepted (none for an invited team),
+  `name` being the label of an external access or the member's display name, never an e-mail
+  address, and an access's `placement` being `null` while it follows its team. In the
+  administration area it answers for any event, read-only for those a team hosts.
+- **Error codes** (English and French): `invalid_channel_name` 400, `invalid_channel_date` 400,
+  `channel_name_taken` 409 (a channel given before: another group of the event, or the name part
+  an organiser chose for a new event; an event whose channel was left as proposed still answers
+  `event_name_taken`), `invalid_group_name` 400, `group_name_taken` 409, `too_many_event_groups`
+  409, `event_started` 409 (deleting a group once the event runs), `first_event_group` 409,
+  `shared_access_follows_team` 409. Already there: `event_closed` 409 for anything on an event that
+  is over, `invalid_input` 400 for a placement that is neither form, `not_found` 404 for a group of
+  another event, a team that does not take part and an access of such a team, `forbidden` 403 for
+  whoever does not run the event.
+- **Policy.** `ManageEvent` and `OrganizeEvent` now cover groups and placements;
+  `ViewEventComposition` is new (administrators, and the leaders of the host team).
+- **Audit log**: `event_group_created`, `event_group_renamed`, `event_group_deleted` and
+  `event_team_placed` on the event, in its host team, with the details `group`, `channel`,
+  `placement` (`player`, `observer`) and `other_team`; `event_access_placed` on the team of the
+  access, with its TAK username as the object and the details `event` and `placement` (`with_team`
+  when it follows its team again). `event_team_invited` and `event_team_assigned` carry the
+  placement chosen with them. An access placed where it already stood writes nothing.
+- **E-mails.** A message that names a channel names the one of the team it is written to: the
+  channel of its group, or every channel of the event for a team that observes
+  (`event_visibility`, which also tells such a team that nobody will see it, in the invitation and
+  in the message of a team an administrator added). The organisers are told where a team that
+  accepted stands (`event_standing`). New: `event_access_placed`, to the leaders of a team one of
+  whose accesses was made an observer, moved to a group or put back with the team, by anyone but
+  themselves.
+- **Verified.**
+  - Unit tests (`scripts/test-unit.sh`): 354 Rust tests and the web checks pass. New ones cover the
+    name parts and the day of a channel, the names of groups, when a group can be deleted, the new
+    action, what each viewer is shown (organisers, administrators, a team of another group, a team
+    that observes, an invited team, a member and their own access), the channel an e-mail names,
+    and the e-mail texts in both languages.
+  - Integration tests, on the local stack with this branch's build of `app`: all 53 pass (`e2e`
+    26, `events` 7, `files` 2, `maps` 2, `monitoring` 10, `tak_admin` 1, `video` 5), the two about
+    groups run once more on the final build.
+  - `the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all` now goes through the
+    routes instead of SQL: the group, the team placed in it and the observer before the start;
+    the observer made a player and an observer again while the event runs, written to the
+    directory when the call returns; a group added during the event, which the observer watches at
+    once, and a team moved into it on its open connection; no group deleted once it runs
+    (`event_started`).
+  - A new test, `groups_and_placements_follow_their_rules`, covers the rest without a TAK client:
+    the channel an organiser confirms and its refusals; the names of groups, ten at most, the
+    first one kept, a channel freed by a deletion and given again; who may call each route (a
+    member, a leader of another team, an administrator on a team's event, a leader on the
+    administrators' event); what the organisers, the administrators, a team of another group, a
+    team that observes and an invited team are shown; the composition without a shared access or an
+    e-mail address; the refusals asked for (a shared access, a registered channel, a team and an
+    access that do not take part, a group of another event, everything on an event that is over);
+    a team that leaves or is removed and comes back without its placements; the audit entries
+    with their details; the e-mails, the one to a team that observes and the three about an
+    access included.
+  - Afterwards the migration was undone on the local stack (the three tables dropped, version 16
+    removed from `_sqlx_migrations`) and `app` put back on the build it ran (1.3.2); its first
+    pass reported no error and changed nothing. The stack holds 405 TAK accesses, fixtures of the
+    test runs.
+  - Not verified: anything on a real ATAK (step A's open check), and the web UI, which this step
+    does not touch.
+- **Deviations and choices not written above.**
+  - Reordering groups is not built: they stay in the order they were added. It would have brought
+    a route, an audit entry and a drag-and-drop for a list of ten at most; the `position` column
+    and its deferrable constraint are ready for it.
+  - The channel of a group deleted before the start is given back to the registry
+    (`channels::release`): nothing ever existed in TAK Server under it, and deleting is the only
+    way to correct a channel typed wrong. A cancelled event still keeps its channels, as step B
+    left it.
+  - A team observes "every team of the event" in the e-mails, and the web views tell it nothing of
+    who plays where: the decision gives the whole composition to the organisers only.
+  - A team moved to another group after it joined is not e-mailed: its page shows it. Only the
+    placement of a single access is announced, as planned.
+  - The existing e-mails that named "the channel" were reworded so that they hold for a team in
+    another group than the host and for a team that observes.
+  - The translations added beyond the error codes are those the unit tests require: the five audit
+    actions and the three audit details. No other UI text.
+  - `cargo fmt`: the new code is formatted, the code this step did not touch is left as it was.
+- **What step D must know.**
+  - The creation form sends `channel_name` and `channel_date` (the local day of the start it
+    shows, today for an event that starts now); the proposal needs `slugify` of `names.rs` on the
+    browser's side, cut to 24 characters for an event and 12 for a group, with the vectors of its
+    unit tests. The server refuses what is not a slug (`invalid_channel_name`), so a difference
+    shows as an error, never as another channel.
+  - A participant's page must show the channel of `placement.group_id` found in `groups`, not
+    `group_name`, which stays the channel of the first group. A team that observes has no group
+    there: its channels are every channel of the event, which only the organisers' views list.
+  - `groups[].deletable` and `permissions.manage` / `add_group` say what the panel may offer; the
+    limits are in the error texts.
+  - The four limits of an observer (last position until stale, mesh networking, visible through
+    TAK Server's API, send nothing from the device) have no text yet: they are the UI's to state
+    wherever an observer is chosen and on the page of the team whose access observes.
+  - `GET E/placements` is the only place that lists the accesses of other teams; an access's
+    `name` can be empty (a member who gave no display name): show the username.
 
 CloudTAK, checked 2026-11-20 on v13.124.0 (licence, then accounts). Licence: AGPL-3.0-only,
 standard text with no added terms. Its production dependencies (MIT, Apache-2.0, BSD, ISC,

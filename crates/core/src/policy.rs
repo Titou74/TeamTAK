@@ -99,12 +99,19 @@ pub enum Action {
     /// List the names of the other active teams, for the sole purpose of inviting them.
     ListInvitableTeams,
     /// On an event the team hosts: invite a team, withdraw an invitation, remove a
-    /// participating team, change the dates, end it early.
+    /// participating team, change the dates, end it early; add, rename and delete its groups;
+    /// place each participating team, and any single access of one, in a group or among the
+    /// observers.
     ManageEvent,
+    /// See the whole composition of an event: every group, the team placed in each, and the
+    /// accesses placed apart from their team, observers included. The actor is looked at in
+    /// the host team. A participating team only sees where it stands itself.
+    ViewEventComposition,
     /// Call an event off. The actor is looked at in the host team.
     CancelEvent,
     /// Create an event organised by the administrators, which no team hosts; put active
-    /// teams in it and take them out, change its dates, end it early.
+    /// teams in it and take them out, change its dates, end it early; run its groups and its
+    /// placements as the leaders of a host team do for theirs.
     OrganizeEvent,
     /// On an event the team is invited to: accept, decline, or leave after accepting.
     AnswerEventInvitation,
@@ -164,6 +171,12 @@ pub struct VideoStreamRef {
 ///   event of their own, which no team hosts, and put teams in it directly; such a team
 ///   takes part without answering, and its leaders can still make it leave.
 ///
+/// An event has groups, and its organisers (the leaders of the host team, or the
+/// administrators for an event they organise) decide who is in which, down to a single access
+/// of another team made an observer. Organisers and administrators see the whole composition;
+/// a participating team sees its own group and where its own accesses stand, and nothing of
+/// the other groups: who plays against whom, and who observes, is the organisers' to tell.
+///
 /// Video streams belong to the team, like its accesses: every leader and member declares
 /// streams (a phone, a drone) and sees the keys of the team's streams; a member manages the
 /// streams they declared, a leader every stream of the team. An administrator sees that they
@@ -201,7 +214,7 @@ pub fn can(actor: Actor, action: Action) -> bool {
         },
         Action::ViewEvents => actor.is_admin || actor.team_role.is_some(),
         Action::ViewEventInvitations => actor.is_admin || actor.team_role == Some(Leader),
-        Action::CancelEvent => actor.is_admin || actor.team_role == Some(Leader),
+        Action::CancelEvent | Action::ViewEventComposition => actor.is_admin || actor.team_role == Some(Leader),
         Action::OrganizeEvent => actor.is_admin,
         Action::CreateEvent | Action::ListInvitableTeams | Action::ManageEvent | Action::AnswerEventInvitation => {
             actor.team_role == Some(Leader)
@@ -270,6 +283,7 @@ mod tests {
             Action::CreateEvent,
             Action::ListInvitableTeams,
             Action::ManageEvent,
+            Action::ViewEventComposition,
             Action::CancelEvent,
             Action::OrganizeEvent,
             Action::AnswerEventInvitation,
@@ -357,6 +371,7 @@ mod tests {
             Action::CreateEvent,
             Action::ListInvitableTeams,
             Action::ManageEvent,
+            Action::ViewEventComposition,
             Action::CancelEvent,
             Action::AnswerEventInvitation,
         ] {
@@ -372,6 +387,7 @@ mod tests {
             Action::CreateEvent,
             Action::ListInvitableTeams,
             Action::ManageEvent,
+            Action::ViewEventComposition,
             Action::CancelEvent,
             Action::OrganizeEvent,
             Action::AnswerEventInvitation,
@@ -392,6 +408,15 @@ mod tests {
         }
         // Organising an event without a host is not for team leaders.
         assert!(!can(LEADER, Action::OrganizeEvent));
+    }
+
+    #[test]
+    fn the_composition_of_an_event_is_for_its_organisers_and_the_administrators() {
+        assert!(can(LEADER, Action::ViewEventComposition), "a leader of the host team");
+        assert!(can(ADMIN, Action::ViewEventComposition), "an administrator sees every event whole");
+        assert!(!can(ADMIN, Action::ManageEvent), "and still places nobody in a team's event");
+        assert!(!can(MEMBER, Action::ViewEventComposition), "a member sees where their own team stands, no more");
+        assert!(!can(OUTSIDER, Action::ViewEventComposition));
     }
 
     #[test]
