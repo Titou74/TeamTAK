@@ -192,6 +192,8 @@ export const api = {
 
   // Cross-team events. Every call names the team the caller acts for.
   teamEvents: (teamId: string) => json<TeamEvents>("GET", `/teams/${teamId}/events`),
+  /** One event as the team sees it: the event's page. */
+  teamEvent: (teamId: string, eventId: string) => json<TeamEvent>("GET", `/teams/${teamId}/events/${eventId}`),
   invitableTeams: (teamId: string) => json<{ teams: InvitableTeam[] }>("GET", `/teams/${teamId}/invitable-teams`),
   /** Dates are ISO 8601 in UTC; a missing start means "now". */
   createEvent: (teamId: string, body: NewEvent) =>
@@ -259,6 +261,7 @@ export const api = {
 
   adminTeams: () => json<AdminTeams>("GET", "/admin/teams"),
   adminEvents: () => json<{ events: TeamEvent[] }>("GET", "/admin/events"),
+  adminEvent: (eventId: string) => json<TeamEvent>("GET", `/admin/events/${eventId}`),
   adminCancelEvent: (eventId: string) => json<Synced>("POST", `/admin/events/${eventId}/cancel`),
   // Events the administrators organise: no host team, the teams are put in directly.
   adminCreateEvent: (body: NewEvent & { team_ids: string[] }) =>

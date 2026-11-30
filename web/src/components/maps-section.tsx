@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DownloadIcon, MapIcon, PencilIcon, RefreshCwIcon, Trash2Icon, TriangleAlertIcon, UploadIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -16,7 +16,7 @@ import { currentLanguage } from "@/i18n";
 import { api, type Synced } from "@/lib/api";
 import { fileToBase64, saveBlob } from "@/lib/download";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
-import type { ChannelMaps, MapChannel, MapProblem, MapSource, MapTerms, MapUploadResult, Team } from "@/lib/types";
+import type { MapChannel, MapProblem, MapSource, MapTerms, MapUploadResult, Team } from "@/lib/types";
 
 /** What the provider of a map allows, with the explanation on hover. */
 export function MapTermsBadge({ terms }: { terms: MapTerms }) {
@@ -251,46 +251,6 @@ export function MapChooserDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The maps of an event, picked by its organisers: loaded when the dialog opens. */
-export function EventMapsDialog({
-  eventId,
-  eventName,
-  load,
-  save,
-  onClose,
-}: {
-  eventId: string;
-  eventName: string;
-  load: () => Promise<ChannelMaps>;
-  save: (ids: string[]) => Promise<Synced>;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const notifyError = useNotifyError();
-  const query = useQuery({ queryKey: ["event-maps", eventId], queryFn: load, gcTime: 0, retry: false });
-  const failed = query.isError ? query.error : null;
-  useEffect(() => {
-    if (failed) {
-      notifyError(failed);
-      onClose();
-    }
-  }, [failed, notifyError, onClose]);
-  if (query.isPending || query.isError) return null;
-  return (
-    <MapChooserDialog
-      title={t("maps.choose.eventTitle", { name: eventName })}
-      description={t("maps.choose.eventDescription")}
-      catalogue={query.data.catalogue}
-      selected={query.data.maps.map((m) => m.id)}
-      perChannel={query.data.per_channel}
-      save={save}
-      onClose={onClose}
-      onSaved={() => queryClient.invalidateQueries({ queryKey: ["maps"] })}
-    />
   );
 }
 

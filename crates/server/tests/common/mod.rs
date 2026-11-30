@@ -793,9 +793,19 @@ pub async fn place_in_event(host: &TeamFixture, event: &EventFixture, team: &Tea
 }
 
 /// An event as `session` sees it from the team `team_id`; `Null` when it is not listed.
+///
+/// The event's own page (`GET /teams/{id}/events/{event_id}`) must show the same, or answer
+/// "not found" when the list does not have it: every call checks it.
 pub async fn event_seen_by(session: &Session, team_id: &str, event_id: &str) -> Value {
     let list = session.get(&format!("/teams/{team_id}/events")).await.ok();
-    list["events"].as_array().unwrap().iter().find(|e| e["id"] == event_id).cloned().unwrap_or(Value::Null)
+    let listed = list["events"].as_array().unwrap().iter().find(|e| e["id"] == event_id).cloned().unwrap_or(Value::Null);
+    let page = session.get(&format!("/teams/{team_id}/events/{event_id}")).await;
+    if listed.is_null() {
+        page.expect_error(404, "not_found");
+    } else {
+        assert_eq!(page.ok(), listed, "the event's page shows what the team's list does");
+    }
+    listed
 }
 
 /// `name:status` of the teams listed in an event, sorted.

@@ -8,6 +8,7 @@ import { adoptAccountLanguage } from "@/i18n";
 import { useErrorText, useMe, usePublicConfig } from "@/lib/hooks";
 import { applyTheme, isTheme } from "@/lib/theme";
 import { AdminPage } from "@/pages/admin";
+import { AdminEventPage, TeamEventPage } from "@/pages/event";
 import { HomePage } from "@/pages/home";
 import { LoginPage } from "@/pages/login";
 import { MonitoringPage } from "@/pages/monitoring";
@@ -63,8 +64,10 @@ export function App() {
       <Routes>
         <Route path="/" element={<HomePage me={me.data} />} />
         <Route path="/teams/:id" element={<TeamPage me={me.data} />} />
+        <Route path="/teams/:id/events/:eventId" element={<TeamEventPage />} />
         <Route path="/profile" element={<ProfilePage me={me.data} />} />
         <Route path="/admin" element={me.data.account.is_admin ? <AdminPage me={me.data} /> : <Navigate to="/" replace />} />
+        <Route path="/admin/events/:eventId" element={me.data.account.is_admin ? <AdminEventPage /> : <Navigate to="/" replace />} />
         <Route path="/monitoring" element={me.data.account.is_admin ? <MonitoringPage /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

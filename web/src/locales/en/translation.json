@@ -357,7 +357,6 @@
       "help": "Each team ticked takes part at once, without having to accept: its leaders receive an e-mail. You can add or remove teams later."
     },
     "removeTeam": {
-      "action": "Remove {{team}} from the event",
       "title": "Remove {{team}} from the event?",
       "text": "If the team takes part, its members stop seeing the other teams, and being seen by them, at once. Its leaders are told by e-mail. You can invite it again later.",
       "textAdmin": "Its members stop seeing the other teams, and being seen by them, at once. Its leaders are told by e-mail. You can add it again later.",
@@ -395,9 +394,6 @@
       "confirm": "Leave the event",
       "done": "Your team left the event."
     },
-    "maps": {
-      "action": "Maps"
-    },
     "channelField": {
       "label": "Channel in ATAK and iTAK"
     },
@@ -427,20 +423,10 @@
       }
     },
     "groups": {
-      "title": "Groups and observers",
       "count_one": "{{count}} group",
       "count_other": "{{count}} groups",
-      "intro": "The teams of a group see each other and do not see the other groups. Groups and placements can change before and during the event.",
-      "readOnly": "The host team runs this event: its leaders set the groups and the placements. You can read them here.",
       "first": "first group",
       "name": "Group name",
-      "teams": "Teams and their accesses",
-      "placeHelp": "A team that is not placed is in the first group. An access follows its team unless you place it apart; a shared access always follows its team.",
-      "accesses_one": "{{count}} access",
-      "accesses_other": "{{count}} accesses",
-      "apart_one": "· {{count}} placed apart",
-      "apart_other": "· {{count}} placed apart",
-      "placeTeam": "Where {{team}} stands",
       "placeAccess": "Where {{access}} stands",
       "kind": {
         "individual": "member",
@@ -494,6 +480,83 @@
         "text": "The teams and the accesses placed in it go back to the first group. Once the event has started, a group can no longer be deleted.",
         "confirm": "Delete the group",
         "done": "Group deleted."
+      }
+    },
+    "list": {
+      "observes": "Observers: every channel of the event",
+      "group": "Group “{{group}}”",
+      "channel": "channel",
+      "teams_one": "{{count}} team taking part",
+      "teams_other": "{{count}} teams taking part",
+      "waiting_one": "{{count}} invitation unanswered",
+      "waiting_other": "{{count}} invitations unanswered",
+      "details": "See the event"
+    },
+    "page": {
+      "backAdmin": "Administration · events",
+      "notFound": "This event does not exist, or your team is no longer concerned by it.",
+      "when": "When",
+      "place": "Your team in this event",
+      "placeIfAccepted": "Your team, if it accepts",
+      "rights": {
+        "titleManage": "You run this event",
+        "titleRead": "Read only",
+        "manage": "You can change its dates, its groups, the teams that take part and where each stands, and its maps.",
+        "ended": "This event has ended: nothing about it can change any more.",
+        "cancelled": "This event was cancelled: nothing about it can change any more.",
+        "adminWatch": "{{host}} runs this event: only its leaders change it. As an administrator, you can cancel it.",
+        "invited": "{{host}} runs this event: its leaders set the groups and place the teams. Answer the invitation above.",
+        "hostMember": "The leaders of your team run this event: they set its dates, its groups and the teams that take part.",
+        "byAdminLeader": "The platform administration runs this event and places the teams. You can take your team out of it below.",
+        "byAdminMember": "The platform administration runs this event and places the teams. The leaders of your team can take it out.",
+        "participantLeader": "{{host}} runs this event: its leaders set the groups and place the teams. You can take your team out of it below.",
+        "participantMember": "{{host}} runs this event: its leaders set the groups and place the teams. The leaders of your team can take it out."
+      },
+      "board": {
+        "title": "Groups and teams",
+        "description": "The teams of a group see each other and do not see the other groups. Observers see every group and are seen by none.",
+        "descriptionOwn": "Your team's group and who plays in it with you. The other groups of the event, if there are any, are not shown to you.",
+        "notTakingPart": "Not taking part:",
+        "help": "A team nobody placed is in the first group. To move a team or an access, open its menu (…) on the right. Groups and places can change before and during the event."
+      },
+      "add": {
+        "team": "Team",
+        "inviteHelp": "Its leaders receive an e-mail and accept or decline. Until they answer, the team shows as invited in the group chosen.",
+        "assignHelp": "The team takes part at once, without having to accept; its leaders receive an e-mail."
+      },
+      "maps": {
+        "title": "Maps",
+        "choose": "Choose the maps",
+        "none": "No map chosen for this event."
+      },
+      "stop": {
+        "title": "Stop the event",
+        "titleLeave": "Take part no longer"
+      }
+    },
+    "board": {
+      "channel": "Channel",
+      "yours": "your team",
+      "apart_one": "{{count}} access placed apart",
+      "apart_other": "{{count}} accesses placed apart",
+      "accessOf": "{{kind}} access of {{team}}, placed apart",
+      "emptyGroup": "Nobody in this group yet.",
+      "observersSubtitle": "See every group, seen by none",
+      "emptyObservers": "Nobody observes. A team or an access placed here sees every group without being seen.",
+      "menu": {
+        "team": "Change where {{team}} stands",
+        "access": "Change where {{access}} stands",
+        "move": "Move to",
+        "toGroup": "Group “{{group}}”",
+        "teamObserves": "Observers: sees every group, unseen",
+        "accessObserves": "Observers: sees every group, unseen",
+        "accesses": "Place its accesses one by one…",
+        "withTeam": "Back with {{team}}",
+        "remove": "Remove from the event"
+      },
+      "accesses": {
+        "title": "Accesses of {{team}}",
+        "description": "An individual or external access follows its team, unless you place it apart: in another group, or among the observers. A shared access always follows its team. The leaders of the team are told by e-mail."
       }
     }
   },

@@ -216,7 +216,15 @@ export interface TeamEvent {
   placement: Placement | null;
   /** The accesses of that team placed apart from it, those the viewer may use. */
   access_placements: PlacedAccess[];
-  permissions: { manage: boolean; end: boolean; cancel: boolean; answer: boolean; leave: boolean };
+  permissions: {
+    manage: boolean;
+    end: boolean;
+    cancel: boolean;
+    answer: boolean;
+    leave: boolean;
+    /** The viewer may read the whole composition (groups, every team, accesses, streams), also once the event is over. */
+    composition: boolean;
+  };
 }
 
 /** A team in the composition of an event, with its individual and external accesses. */

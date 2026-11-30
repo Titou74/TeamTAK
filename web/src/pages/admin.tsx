@@ -16,13 +16,13 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app-shell";
 import { ModeBadge, StatusBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { adminEventActions, CreateEventDialog, EventItem, useEventClock, type Reload } from "@/components/events-section";
+import { CreateEventDialog, EventListItem, useEventClock, type Reload } from "@/components/events-section";
 import { MapCatalogueTab } from "@/components/map-catalogue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -316,9 +316,7 @@ function EventsTab() {
   const events = query.data.events;
   const current = events.filter((event) => event.phase === "scheduled" || event.phase === "running");
   const past = events.filter((event) => event.phase === "ended" || event.phase === "cancelled");
-  const item = (event: TeamEvent) => (
-    <EventItem key={event.id} event={event} actions={adminEventActions(event.id)} addable={activeTeams} isMember={false} reload={reload} />
-  );
+  const item = (event: TeamEvent) => <EventListItem key={event.id} event={event} to={`/admin/events/${event.id}`} isMember={false} />;
   return (
     <Card>
       <CardHeader>
@@ -344,7 +342,7 @@ function EventsTab() {
               {showPast ? <ChevronDownIcon className="size-4" /> : <ChevronRightIcon className="size-4" />}
               {t("events.past", { count: past.length })}
             </button>
-            {showPast && <ul className="mt-3 divide-y">{past.map(item)}</ul>}
+            {showPast && <ul className="mt-1 divide-y">{past.map(item)}</ul>}
           </div>
         )}
       </CardContent>
@@ -356,6 +354,7 @@ function EventsTab() {
         create={api.adminCreateEvent}
         createdText={t("admin.events.create.created")}
         reload={reload}
+        pageOf={(eventId) => `/admin/events/${eventId}`}
       />
     </Card>
   );
@@ -682,10 +681,13 @@ function SyncTab() {
 /** Administration: team requests, teams, events, accounts, and the directory's state. */
 export function AdminPage({ me }: { me: Me }) {
   const { t } = useTranslation();
+  // The tab open is in the address: a page that leads back here (an event's) reopens it.
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "teams";
   return (
     <>
       <PageHeader title={t("admin.title")} description={t("admin.description")} />
-      <Tabs defaultValue="teams">
+      <Tabs value={tab} onValueChange={(next) => setParams(next === "teams" ? {} : { tab: String(next) }, { replace: true })}>
         <TabsList>
           <TabsTrigger value="teams">{t("admin.tabs.teams")}</TabsTrigger>
           <TabsTrigger value="events">{t("admin.tabs.events")}</TabsTrigger>

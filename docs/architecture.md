@@ -221,6 +221,18 @@ force" for instance. A group can be deleted only before the event starts, and ne
   and where its own accesses stand (a member: their own access); nothing of the other groups or
   of who observes. A team that observes is listed to no other team. E-mails name the channel of
   the team they are written to.
+- **The event's page.** Each event has its own page: `/teams/<team>/events/<event>` seen from a
+  team concerned by it (its host, a team taking part, a team invited), `/admin/events/<event>`
+  from the administration area. It reads `GET /api/teams/{id}/events/{event_id}` or
+  `GET /api/admin/events/{id}`, the same view of the event as the lists. The lists only give the
+  event's name, dates and where the team stands, and link to the page. The page says when the
+  event takes place, where the team stands (its group and the channel its devices show), what the
+  viewer may change and, when nothing, why; then the groups side by side, each with its channel,
+  its teams and the accesses placed apart in it, the observers in a column of their own; the
+  video streams, the maps, and the ways to stop. Whoever may not change the event reads the same
+  page without the menus and the buttons; `permissions.composition` of the view says whether the
+  viewer is given the whole composition, also once the event is over. A new event opens on its
+  page.
 - **In the database**: `event_groups` (display name, channel, position; the lowest position is the
   first group, whose channel `events.group_name` also holds) and `event_placements` (a team or an
   access, as a player of a group or as an observer). A placement of a team that left the event is
@@ -284,7 +296,7 @@ platform decides which exist and who may use them.
 - **Which groups.** A stream of a team's channel is listed to the team's group. A stream declared
   for an event is listed to the channel of the group its team plays in; to every channel of the
   event when its team observes; and to every channel when the organisers of the event show it to
-  every group (the panel "Groups and observers" of the event, `PUT …/events/{id}/streams/{stream}`,
+  every group (on the event's page, `PUT …/events/{id}/streams/{stream}`,
   recorded in the audit log on the team of the stream). Devices that observe get it through the
   groups they watch. When the team is moved to another group, the stream follows it: the group
   it left stops listing it at the next pass, the one it joins lists it, and a drone keeps

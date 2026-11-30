@@ -59,9 +59,10 @@ a player and an observer again, a group added while the event runs and a team mo
 follow within seconds; that no group is deleted once the event runs; and that the journal counts
 none of it as drift. Without a TAK client, they prove the rules of the routes: the channel an
 organiser confirms and its refusals, the names of groups, who may call what, what the organisers, the
-administrators, a team of another group, a team that observes and an invited team are shown, the
-audit entries and the e-mails; that the name of an event refused once stays refused when the
-event is cancelled, and the name of a deleted team too.
+administrators, a team of another group, a team that observes and an invited team are shown (in
+the lists and, the same, on the event's own page), the audit entries and the e-mails; that the
+name of an event refused once stays refused when the event is cancelled, and the name of a
+deleted team too.
 
 For the monitoring they prove that the host agent reports this stack and
 refuses every other container, that a stopped service raises one alert e-mail in each
