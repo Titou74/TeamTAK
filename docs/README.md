@@ -6,8 +6,8 @@ repository. The rest is here.
 ## Running a server
 
 - [Architecture](architecture.md): the services, the ports, how teams, accesses, certificates,
-  events, video streams, maps, team files and reconciliation work, the login protections, and the
-  host agent.
+  events with their groups and observers, video streams, maps, team files and reconciliation
+  work, the login protections, and the host agent.
 - [Configuration](configuration.md): the settings in `deploy/.env`.
 - [Day-to-day commands](operations.md): the stack, the platform's own commands, starting again
   from nothing.
@@ -18,7 +18,8 @@ repository. The rest is here.
 ## Working on TeamTAK
 
 - [Development](development.md): layout of the code, local work, adding a language.
-- [Testing](testing.md): unit tests, integration tests, restore proof.
+- [Testing](testing.md): unit tests, integration tests, checks against a bare TAK Server,
+  restore proof.
 
 ## Specification and history
 

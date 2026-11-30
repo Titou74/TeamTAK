@@ -265,9 +265,10 @@ Each access can be handed over in three forms:
   callsign, team colour, role or group in the zip.
 
 ### Cross-team events
-A team creates a dated event (start, end) and invites other teams. On acceptance, the platform creates
-a dedicated TAK group and adds the members of all participating teams to it; the group is removed at
-the end. Outside events, teams do not see each other.
+A team creates a dated event (start, end) and invites other teams. While the event runs, the TAK
+accounts of the participating teams share a dedicated TAK group, or one of several when the event
+is split into groups; nothing of it exists before the start or after the end. Outside events, teams
+do not see each other.
 
 - **Who does what.** A leader of an active team creates an event for their team (the host), invites
   other teams, changes the dates, ends the event early, cancels it, and removes a participating
@@ -283,13 +284,42 @@ the end. Outside events, teams do not see each other.
 - **Finding a team to invite.** A leader of an active team can list the names of the other active
   teams, for that purpose only. Nothing else about them is given out.
 - **The group** is named `evt-<slug of the event's name>-<YYMMDD>`, the day the event starts (events
-  created before version 1.4 keep `evt-<slug of the event's name>`), and a name is never given
-  twice, even once its event is over. An event can have several groups and observers: see "Event
-  groups and observers" in section 5, being built. It holds every TAK account (shared, individual, external)
-  of the host and of each team that accepted, from the start to the end, and only while the team is
-  active. An access created during the event gets it; a team that accepts while the event runs
-  joins at once; a team that leaves, is removed, is suspended or is deleted loses it at once.
-  Deleting the host team cancels the event. A finished event leaves nothing in the directory.
+  created before version 1.4 keep `evt-<slug of the event's name>`); the organiser may change the
+  name part when creating the event, and the name then stays for good. It holds every TAK account
+  (shared, individual, external) of the host and of each team that accepted, from the start to the
+  end, and only while the team is active. An access created during the event gets it; a team that
+  accepts while the event runs joins at once; a team that leaves, is removed, is suspended or is
+  deleted loses it at once. Deleting the host team cancels the event. A finished event leaves
+  nothing in the directory.
+- **Channel names are never given twice**, to an event, a group or a team, even once the event is
+  over or the team deleted: missions, points and files stay on a name in TAK Server.
+- **Several groups.** An event has one group by default. Its organisers (the leaders of the host
+  team, or the administrators for an event they organise) add others, ten at most, before or
+  during the event, each with a display name that can change and a channel
+  (`<event's channel>-<slug of the group's name>`, 48 characters at most) that cannot. They place
+  each team in a group, at the invitation or later; a team nobody placed is in the first one. The
+  teams of a group see each other and nothing of the other groups. A group is deleted only before
+  the event starts, never the first.
+- **Observers.** The organisers can place a team, or a single individual or external access of a
+  participating team, among the observers: while the event runs it sees every group of the event,
+  and none of them sees it. A shared access always follows its team. To be seen by a group, the
+  person connects with another access. An observer stays in its own team's channel: its team
+  sees it there, and a team that observes keeps seeing itself. To hide from the team too, the
+  person switches the team's channel off on the device (ATAK's Channels tool); the server does
+  not do it, and channels are on by default. The limits are stated wherever an observer is
+  chosen: its last position stays on the devices of the event's groups until it goes stale;
+  devices on the same local network still see each other without the server; someone who queries
+  TAK Server's API can list its session; what its device sends to the server (files, missions)
+  reaches every group it watches under its name.
+- **Who sees what of the composition.** The organisers and the administrators see every group,
+  team and placement; a participating team sees its own group and channel, the teams of that
+  group, and where its own accesses stand.
+- **Video, maps and files follow the groups.** The maps of an event go to every group. A video
+  stream a team declares for the event is listed to the group the team plays in (every group for
+  a team that observes), follows the team to another group without its addresses changing, and
+  the organisers can show it to every group. A file sent from TeamTAK for the event goes to the
+  channel of the sender's group; a team that observes sees the files of every group and sends
+  none to the event. Observers get the video, the maps and the files of the groups they watch.
 - **Dates** are stored in UTC and entered and shown in the browser's time zone. An event may start
   at once, lasts between one minute and 366 days, and once it runs only its end can move.
 - **E-mails**, to team leaders, in their saved language: invitation; answer (accepted, declined,
@@ -496,8 +526,9 @@ Still to check on real devices: ATAK listing a data package sent from TeamTAK am
 and importing a wrapped PDF or KML; a file added to a mission from TeamTAK reaching ATAK's Data
 Sync.
 
-**Event groups and observers — planned (2026-11-30), the user's request; decisions settled with
-the user the same day.** Finer control over who sees whom in an event: several named groups
+**Event groups and observers — done (2026-11-30), the user's request; decisions settled with the
+user the same day, built in steps A to E below. Not checked on a real ATAK yet (see the list that
+closes the "Step E report").** Finer control over who sees whom in an event: several named groups
 (factions, "Blue force" and "Red force" for instance) and observers who see everyone without being
 seen. Built on TAK Server's group directions:
 - **The TAK mechanism**, read in the 5.8-RELEASE-103 bytecode
@@ -563,6 +594,18 @@ seen. Built on TAK Server's group directions:
   the last position of an access just made an observer stays on the other devices until it goes
   stale, and devices on the same local network can still see each other without the server (ATAK's
   mesh networking).
+
+  **Changed by the user on 2026-11-30, once steps A to D were done.** Every access stays in the
+  group of its own team, an observer too: the server does not hide an access from its team. An
+  observer is in `<team slug>`, in both directions like any access of its team, and in
+  `<channel>_READ` for the channel of every group of the event. No team of the event sees it; its
+  own team still does, on the team's channel, and a whole team that observes keeps seeing itself.
+  Whether the team sees an observer is the person's choice on the device (in the user's words: the
+  person chooses on the device, the server does not do that filtering): they switch the team's
+  channel off in ATAK's Channels tool. Channels are on by default, so an observer is seen by its
+  team until then. This replaces "its own team included" above and the swap of `<team>` for
+  `<team>_READ` that the reports of steps A to D describe; those reports are left as they were
+  written, and the "Step E report" says what it changed of them and what was checked.
 - **What the web UI shows**: the organisers and the administrators see the whole composition,
   observers included; a participating team sees its own group and channel and the placement of its
   own accesses, and nothing about the teams of the other groups.
@@ -1045,6 +1088,278 @@ still show the channel of the first group (step E).
   - `api.eventGroups(teamId, eventId)` and `api.adminEventGroups(eventId)` give the calls of
     groups and placements for both scopes; `EventActions.groups` carries them to an event's line.
   - Section 4 still says of groups and observers "being built".
+
+**Step E report (2026-11-30).** Video, maps and files follow the groups of an event, in the
+platform and on the web pages; the documentation describes groups and observers; and the rule of
+an observer changed on the user's decision of the same day (an observer stays in its team's
+channel), which this step applied to what steps B, C and D had built. This closes the five steps;
+nothing of them has been tried on a real ATAK yet (the list that ends this report).
+- **The observer's rule, changed by the user** (the note under "An observer" above): an observer
+  is in `cn=<team>` and in `cn=<channel>_READ` for every group of the event; the swap of `<team>`
+  for `<team>_READ` is gone.
+  - **Checked on TAK Server first** (`spike/tests/t9_group_directions.py`, section 8, 17 new
+    checks, 80 in all, passing; the scripted device sends what ATAK's Channels tool sends,
+    `PUT /Marti/api/groups/active?clientUid=` with its groups and their `active` flags,
+    `SubscriptionApi.setActiveGroups` in the 5.8 bytecode). An account in `cn=<team>`, `cn=X_READ`
+    and `cn=Y_READ` is received by its team and by nobody of X or Y, and receives all three. Every
+    channel is on by default. Once it switches its team's channel off: its team stops receiving
+    it at once and is told it left (a `t-x-d-d` message); it no longer receives its team either
+    (a channel is off both ways); it still receives X and Y; its session is not cut;
+    `subscriptions/all` no longer lists the team among its session's groups, and `groups/all`
+    gives the team's two elements with `active: false`. The choice is kept with the account: it
+    holds after `GET /Marti/api/groups/update/{username}` (the platform's call) and after the
+    device reconnects. When the event's groups were taken away and only the team's was left, TAK
+    Server switched it back on by itself. Switched back on from the device, the team sees it again
+    within a second.
+  - **What it changed of step B** (`crates/core/src/events.rs`): `access_groups` always gives the
+    group of the team, plus the channel of a player or the `_READ` form of every channel for an
+    observer; `memberships_due` therefore never holds the team's group. Their unit tests were
+    rewritten (an observer, a whole team that observes, an access apart, observing one event and
+    playing in another, what the schedule explains).
+  - **What it added to the reconciliation**, because of the check: a session whose account
+    switched a channel off no longer lists that group, and the comparison of step B would have
+    asked TAK Server to refresh it at every pass, for ever, each time reported as drift. A pass
+    now asks TAK Server what such an account switched off
+    (`GET /Marti/api/groups/user?username=`, read with the platform's certificate:
+    `TakServer::switched_off_groups`) for the accounts whose session holds some of their groups
+    and misses others (`accounts_missing_groups`), and `plan_sessions` does not expect a group
+    that was switched off. A group missing for another reason, or held in the wrong direction, is
+    refreshed as before. This also holds for anyone who unticks any channel, which until now was
+    refreshed and logged at every pass.
+  - **What it changed of steps C and D**: the texts. `ObserverLimits` says that an observer is
+    invisible to the event's groups, that its own team still sees it on the team's channel, and
+    how the person hides from the team (ATAK's Channels tool, the team's channel unticked), with
+    three cautions: channels are on by default, a channel switched off no longer shows the team
+    either, and with a shared access it is off for every device of the team. The invitation of a
+    team as observers, and the e-mails `event_visibility`, `event_standing` and
+    `event_access_placement`, no longer say "nobody sees them" nor "your own team included". No
+    route, no answer and no table changed.
+- **Established on TAK Server for the video** (5.8-RELEASE-103, `VideoConnectionManagerV2`,
+  `VideoManagerService` and `VideoConnectionRepository` of `takserver-war`, bytecode): `POST
+  /Marti/api/video` takes `group` several times and stores the feed for those groups, creating a
+  group it does not know; the groups of a feed are written when it is created and by nothing
+  else (`PUT /Marti/api/video/{uid}`, and a `POST` of an identifier already listed for one of the
+  groups named, change its name, its address and its XML, never `groups`); no call gives them
+  back; without `group`, the feed takes the groups of the caller. So a feed that must be listed
+  to other groups is removed and registered again, and the platform has to remember what it
+  registered.
+- **Database** (`crates/server/migrations/0017_event_group_streams.sql`, a second migration of
+  this branch, after 0016): `video_streams.every_group` (the organisers show the stream to every
+  group) and `video_streams.listed_groups` (the TAK groups its feed was last registered for;
+  filled with the stream's `group_name` for the streams that exist, which is what was registered
+  until now).
+- **Core.** `ScheduledEvent` carries its `id` and tells the channels a team has in the event
+  (`team_channels`: the one of its group, every channel when it observes, none when it does not
+  take part; `team_is_observer`; `channels`). `video::event_feed_groups(event, team, every_group)`
+  is the rule of the groups a stream is listed to. `DesiredFeed` holds `groups` and
+  `registered_for` (what the platform remembers), `plan_feeds` answers `FeedAction::Relist` when
+  they differ, `sync_video_feeds` then deletes and adds the feed, and the pass reports
+  `registered_feeds` and the change `video_feed_relisted` (journal text in both languages).
+  `TakServer::add_video_feed` takes a list of groups and refuses an empty one.
+- **Maps.** `maps::desired_profiles` gives one profile `teamtak-maps-<channel>` per group of each
+  running event, each with the maps of the event: a group added while the event runs gets its
+  profile at the pass that follows the request. Nothing changed in who picks the maps or in the
+  tables.
+- **Video.**
+  - The path of a stream declared for an event is `<the event's channel>/<name>`, whatever the
+    group of its team, and never changes. Its feed is registered for the channel of the group its
+    team plays in, for every channel of the event when the team observes or when
+    `every_group` is set. A pass run after a placement removes and registers the feed again;
+    the reconciler writes `listed_groups` right after the pass.
+  - `PUT E/streams/{stream_id}` `{every_group}` → `{id, every_group, synced}`, under both scopes
+    of step C (`/api/teams/{id}/events/{event_id}` for the leaders of the host,
+    `/api/admin/events/{id}` for the administrators' events), on an event that is not over, for a
+    stream declared for that event (`not_found` otherwise). Audit log:
+    `video_stream_shown_to_every_group` and `video_stream_shown_to_its_group`, on the team of the
+    stream, with its path as the object and the detail `event`.
+  - `GET E/placements` carries `streams`: `[{id, label, path, team_id, team_name, every_group,
+    team_observes, group_ids}]`, the streams the participating teams declared for the event, with
+    the groups TAK Server lists each to; no key, no address. Empty while the video server is off.
+  - `GET /api/teams/{id}/video`: of the other teams of an event, a team is shown the streams TAK
+    Server lists to its own devices (those of its group, those shown to every group, those of a
+    team that observes), no longer every stream of the event. A stream has `every_group`.
+    `GET /api/video-streams/{id}` names the channels of its own team the stream is listed to
+    (`channel.group`, `channel.groups`, `channel.observes`) and `every_group`: a team is not told
+    the channels of the other groups.
+- **Files.** The groups of a team are its own and, for each running event, the channel of the
+  group it plays in, or every channel when it observes: what it lists and downloads follows. A
+  file sent for an event (`POST /api/teams/{id}/files?channel=`) goes to the channel of the team's
+  group; another channel of the event is `invalid_input`. A package has `elsewhere`: it is stored
+  for channels the team does not have as well, which are not named. A mission has `can_add`.
+  The answer carries `observing`: the team, or an access the caller may use, observes a running
+  event.
+- **What every page says of an event's channel.** In `GET /api/teams/{id}/video`, `/maps` and
+  `/files`, an event's entry has `group` (the channel of the team's group; the event's first
+  channel for a team that observes), `groups` (every channel its devices have) and `observes`.
+  One helper gives it, `events::open_events_of` (`TeamEvent`), which the three modules now share
+  in place of their own query on `events.group_name`. `events.group_name` is still the channel
+  of the first group and the prefix of the event's video paths.
+- **Web** (English and French): the three sections name the channel of the team's group, or
+  "Observers · every channel of the event:" and the channels (`TeamChannelName`). Video: a badge
+  "Every group" on a stream shown to every group, the form says where a stream of an event is
+  listed, the dialog of a stream says which of its team's channels lists it. The panel "Groups and
+  observers" has a block "Video streams" (each stream, its team, the groups it is listed to, a
+  box "Every group"), shown once the event has several groups. Maps: the dialog of an event says
+  that every group gets the maps, observers included. Files: the list of channels to send to
+  holds those the team plays in, with the channel's name; a team that observes is told that it
+  sees the files of every group and sends none to the event; a mission it only watches is marked
+  "Watching only"; a file stored beyond the team's channels is marked "+ other channels"; and
+  the reminder with `ObserverLimits` is shown when `observing`.
+- **Documentation.** `docs/architecture.md`: cross-team events, a new section "Event groups and
+  observers" (groups, placements, directions and the `_READ` suffix, observers, what their own
+  team sees of them, their limits, who sees the composition, the tables, the reconciliation),
+  channel names that never change and are never given twice, a channel switched off on a device
+  and what the platform does about it, video (path, which groups, registering a feed again), maps
+  (one profile per channel), files (per group, observers, a file stored for several channels).
+  `docs/testing.md`: the unit tests of groups, `web/tests`, the integration tests of groups and
+  of this step, and `spike/tests/t9_group_directions.py`. Section 4 of this plan ("Cross-team
+  events") states groups, observers and what follows them, and the title of this section says
+  done.
+- **Verified.**
+  - Unit tests (`scripts/test-unit.sh`): 361 Rust tests (53, 194 in `core`, 114 in `server`), the
+    translation check (1358 texts), ESLint, the type check and the 8 web unit tests pass. New or
+    rewritten: the channels a team has in an event; the groups an event's stream is listed to; a
+    feed registered again when its groups change, and put back by the next pass when TAK Server
+    fails between the two calls; the feed of a stream that follows its team with the same path
+    and address; what the schedule explains in the journal for a feed listed to several groups;
+    the groups of an observer under the new rule; a channel switched off left alone, and what is
+    still refreshed; the answer of `groups/user` as TAK Server writes it.
+  - On the spike stack: `spike/tests/t9_group_directions.py`, 80 checks, all passing (above).
+  - Integration tests, on the local stack with this branch's build of `app`, the observer's new
+    rule included: all 56 pass (`e2e` 26, `events` 7, `files` 3, `maps` 3, `monitoring` 10,
+    `tak_admin` 1, `video` 6). Three are new:
+    - `an_event_stream_is_listed_to_the_group_of_its_team` (video): four teams with a device
+      each, in an event that runs; a stream of the host is listed to its group and to the team
+      that observes, not to the other group; the host is moved, the group it left stops listing
+      the stream and the one it joined lists it, with the same address, the same key, which
+      still publishes (ffmpeg), and `video_feed_relisted` in the journal, not drift; who may
+      show a stream to every group and which streams; shown to every group, a group added
+      meanwhile included, and back; the stream of a team that observes; the audit entry;
+    - `an_events_maps_reach_every_group_of_the_event` (maps): the devices of both groups get the
+      event's map and a team outside does not; one `teamtak-maps-<channel>` per channel in the
+      journal, none of it drift; a group added while the event runs gets its profile at once,
+      and the team moved into it the map; every profile leaves when the event is cancelled;
+    - `the_files_of_an_event_follow_its_groups` (files): a file sent from TeamTAK is listed by
+      the devices of the sender's group and by those that observe, not by the other group;
+      another channel of the event is refused; the pages of each group and of the team that
+      observes; that team downloads a file of a group and is refused sending to the event and to
+      a mission of a group it watches; a data package sent by its device is stored for every
+      channel it watches, shown to each team with its own channel and the mark that there are
+      others, removed by its own team only, for everyone; a team moved sees the files of its new
+      group; after the event the observers see their own files only.
+
+    `the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all` (events) was rewritten
+    for the new rule: the observer is in its team's group in the directory, no team of the event
+    receives it and its own team does; its device then switches the team's channel off: its team
+    stops receiving it, it still receives the event, nobody is cut, two reconciliation passes
+    report nothing about it and do not switch it back on; switched on again, its team sees it.
+  - A first run of the whole suite, before the observer's rule changed, had passed `e2e`,
+    `events` and `files` and stopped in `maps` on an existing test: TAK Server of the local stack
+    no longer answered. Its API process had run out of memory (`OutOfMemoryError: Java heap
+    space` in `takserver-api.log`, after seven days up and the sessions and accounts hundreds of
+    test runs left behind: 537 TAK accesses), while the spike's check ran beside it. TAK Server
+    was restarted (`docker compose restart takserver`); the run counted above is the one made
+    afterwards, alone.
+  - In the app's browser, on the local stack running this branch's build (the built image), with
+    the demo accounts, in an event that ran with a second group "Red force":
+    - the host's leader (Alpine Rescue, first group), in English at 1280 pixels: the three
+      sections with the event's first channel; the panel with its block "Video streams", a stream
+      shown to every group and back (the message, "Listed to: every group"); the limits of an
+      observer unfolded, with the new text; the dialog "Maps" of the event; then, one of its
+      accesses made an observer, the reminder in the files section and the access in the event's
+      line; the same page in French at 375 pixels (the panel, the streams, the reminder);
+    - the leader of a team in the second group (Lake Patrol): its invitation with the group and
+      its channel; once accepted, video, maps and files under `…-red-force`, the stream of the
+      other group not listed, the event's map, its own file only, the list of channels to send
+      to with the channel's name, the help of the form once the event is chosen; a file sent to
+      the first group's channel refused (400);
+    - the same team made observers: "Observers · every channel of the event:" and both channels
+      in video and maps, the streams of both teams, the files of both groups, the sentence that
+      it sends none to the event, the reminder with the observer's limits, no channel of the
+      event in the list to send to, and both sendings refused (409 `observers_send_nothing`).
+  - Afterwards: the event of the walk was cancelled, its streams and files removed, the accounts'
+    language put back; a map source a test of the interrupted run had left in the catalogue
+    (`e2e-gwajqm-event.xml`) was deleted; migrations 0017 and 0016 were undone on the local stack
+    (the two columns of `video_streams` and the three tables dropped, versions 16 and 17 removed
+    from `_sqlx_migrations`), `app` put back on the build it ran (1.3.2), whose first pass
+    reported no error and changed nothing, and the branch's image removed. No screenshot is
+    committed.
+- **Deviations and choices not written above.**
+  - **A team that observes sends nothing to the event from TeamTAK** (`observers_send_nothing`,
+    409): neither a file to one of its channels, nor a file added to a mission of channels it only
+    watches. The plan was silent; TAK Server would show the team's name (`teamtak-<team>` as the
+    device, in every group it watches). It still sends to its own channel. If the organisers must
+    be able to hand a file to every group, that is a new rule to decide.
+  - **The path of an event's stream starts with the event's channel, not with the channel of the
+    team's group.** The plan only asked that it never change; taking the group's channel would
+    leave a path that names a group the team has left, and would show the channel of one group to
+    the others when the stream is shown to every group. The name of a stream stays unique within
+    the event, as before: a team can be refused a name (`stream_name_taken`) that a team of
+    another group took.
+  - **The feed of a moved stream leaves TAK Server for an instant** (removed, then registered
+    again under the same identifier): TAK Server offers nothing else. A device that asks for the
+    list at that very moment does not see it; one that plays it is not cut, the video server
+    being unaware of it.
+  - **`listed_groups` is the platform's memory, not TAK Server's word.** A database restored from
+    a backup older than a move could believe a feed listed where it no longer is; a stream
+    declared again, or its team placed again, puts it right. Not handled otherwise.
+  - **An access placed apart from its team does not change the team's pages**: video, maps and
+    files are those of the team's group. The access itself gets, on its device, what its own
+    groups give.
+  - **Other teams are still shown the TAK username of whoever sent a file**, an observer's
+    included, as TAK Server shows it to their devices (limit 2 of step A). TeamTAK does not hide
+    on its page what the device lists.
+  - **With the observer's new rule, the platform cannot tell who hides from their team**, and does
+    not try: the page of a team does not say which of its accesses switched the team's channel
+    off. The choice is kept by TAK Server with the account; nothing in TeamTAK switches it back
+    on. In the one case tried, TAK Server did it by itself once the team's channel was the only
+    one left; with other channels left (another event running), the person may stay hidden from
+    the team after the event until they tick the channel again. Not tried.
+  - Nobody is e-mailed when a stream is shown to every group: the audit log has it, and the team
+    page shows the badge.
+  - The README was left as it is: its presentation of events (one shared channel) is what an
+    event is by default. It does not present groups and observers.
+  - **Version: not changed** (the workspace still says 1.3.3). A version is its own commit on
+    `main`, made when releasing (`docs/development.md`, "Releasing a version"; `Version 1.3.3`,
+    38cfff9, changes `Cargo.toml`, `crates/server/Cargo.toml`, `Cargo.lock` and
+    `web/package.json` and nothing else). 1.4.0 is to be made that way once this branch is merged.
+    The texts that say "before version 1.4" assume it.
+  - **A team that observes shows itself when it declares a stream for the event**: its stream is
+    listed to every group under "<name> · <team>", in ATAK and on the pages of the other teams,
+    which are otherwise told nothing of who observes.
+  - `cargo fmt`: the new code is formatted, the rest left as it was (three files kept as written,
+    where the formatter could not be applied to the new code alone: `core/src/reconcile.rs`,
+    `server/src/files.rs`, `server/src/maps.rs`).
+- **Still not verified, steps A to E together.**
+  - **On a real ATAK, nothing of this feature** (step A's open check, the first thing to do before
+    relying on it): how the Channels tool shows a group received only (`_READ`) and a
+    48-character channel; **that unticking the team's channel there hides an observer from its
+    team as the scripted device did, and what the person then sees** (the whole rule of the
+    observer's own team rests on it); whether an account that only receives appears anywhere on
+    a player's ATAK (contacts, "send to" lists); what an observer's own ATAK shows and lets it
+    do; whether ATAK lists a feed again by itself after it was registered for other groups, and
+    keeps a stream it was playing; the maps of a group added during an event (ATAK asks for its
+    profiles once per launch); a file sent to a group's channel in ATAK's list of server
+    packages. iTAK: none of it, and whether it lets a channel be switched off at all.
+  - On TAK Server: a channel switched off while the account keeps other channels after the event
+    (above); a shared access with several devices, one of which switches the team's channel off
+    (phase 0 found the state shared; not tried again with an observer); a mission created from
+    an observer's device (step A expects it to be stored for every group it watches); whether
+    TAK Server keeps `uid` unique among video feeds if a feed were registered twice.
+  - In the browser (step D): the refusals the forms prevent (`invalid_channel_name`,
+    `invalid_channel_date`, `invalid_group_name`, `first_event_group`) and the tenth group, the
+    refusals in French, a member whose own access observes, a team that observes an event of the
+    administrators, the dark theme.
+  - In the browser (this step): the panel's block "Video streams" in the administration area; the
+    three texts of a stream's dialog (its group, every group, a team that observes); a file marked
+    "+ other channels" and a mission marked "Watching only" (the integration test covers their
+    data, not their look); a plain member's page; the pages of a team that observes in French;
+    the dark theme.
+  - Reordering groups, a "beacon" role and one-way visibility between groups are not built.
+  - Teams deleted before migration 0016 are unknown to the registry: their names can be given
+    again.
+  - The one point left with the user: step C gives the channel of a group deleted before the
+    event starts back to the registry (`channels::release`); left as it is.
 
 CloudTAK, checked 2026-11-20 on v13.124.0 (licence, then accounts). Licence: AGPL-3.0-only,
 standard text with no added terms. Its production dependencies (MIT, Apache-2.0, BSD, ISC,

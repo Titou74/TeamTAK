@@ -282,6 +282,9 @@
     "hostedBy": "Hosted by {{team}}",
     "organizedByAdmin": "Organised by the platform administration",
     "channel": "Channel in ATAK and iTAK during the event:",
+    "channels": {
+      "observes": "Observers · every channel of the event:"
+    },
     "pendingSync": "Saved, but the TAK server could not be reached: the change will be applied automatically within a minute.",
     "phase": {
       "scheduled": "Upcoming",
@@ -331,7 +334,7 @@
       "others": "Also taking part: {{teams}}.",
       "first": "No other team has accepted yet.",
       "effect": "If you accept, your members and theirs see each other on the TAK server for the duration of the event.",
-      "effectObserver": "If you accept, your team's devices see every team of the event for its duration, and no team sees them.",
+      "effectObserver": "If you accept, your team's devices see every team of the event for its duration, and no team of the event sees them. Your members still see each other on your team's channel.",
       "accept": "Accept",
       "decline": "Decline",
       "accepted": "Your team takes part in “{{event}}”.",
@@ -410,13 +413,14 @@
       "accessObserver": "observer: every channel of the event"
     },
     "observer": {
-      "summary": "While the event runs, an observer sees every group and stays invisible on the other devices' maps and chat, its own team included.",
+      "summary": "While the event runs, an observer sees every group of the event and stays invisible on their maps and in their chat. Its own team still sees it on the team's channel, unless the person switches that channel off on the device.",
       "more": "More",
       "less": "Less",
       "limits": {
-        "seen": "To be seen, the person connects with another access, placed in a group.",
-        "sends": "Its position and its chat messages reach nobody.",
-        "lastPosition": "Its last position stays on the other devices until it goes stale.",
+        "seen": "To be seen by a group of the event, the person connects with another access, placed in that group.",
+        "team": "To hide from its own team too, the person switches the team's channel off on the device: in ATAK, the Channels tool, untick the team's channel. Channels are on by default, so the team sees an observer until then. A channel switched off no longer shows the team either, and with a shared access it is off for every device of the team at once.",
+        "sends": "Its position and its chat messages reach its own team only, and nobody once the team's channel is off.",
+        "lastPosition": "When an access is made an observer during the event, its last position stays on the devices of the event's groups until it goes stale.",
         "mesh": "Devices on the same local network can still see each other without the server (ATAK's mesh networking).",
         "api": "Someone who queries TAK Server's API directly can list its session: it is hidden on the map and in the chat, nowhere else.",
         "files": "Send nothing from the device (files, data packages, missions): it would show the observer and reach every group it watches."
@@ -454,6 +458,18 @@
         "accessObserver": "{{access}} is an observer. The leaders of its team are told by e-mail.",
         "accessTeam": "{{access}} follows its team again. The leaders of its team are told by e-mail."
       },
+      "streams": {
+        "title": "Video streams",
+        "help": "A stream is listed in ATAK to the group its team plays in. Show it to every group when everyone needs it (a drone over the whole area); its addresses do not change.",
+        "byTeam": "by {{team}}",
+        "listedTo": "Listed to:",
+        "everyGroup": "every group",
+        "teamObserves": "every group (its team observes)",
+        "toggle": "Show “{{stream}}” to every group",
+        "toggleLabel": "Every group",
+        "shown": "“{{stream}}” is now listed to every group",
+        "hidden": "“{{stream}}” is listed to its team's group only again"
+      },
       "add": {
         "open": "Add a group",
         "title": "New group in “{{event}}”",
@@ -487,6 +503,8 @@
     "unreachable": "The video server does not answer: whether a stream is live cannot be told right now.",
     "none": "No stream yet.",
     "byTeam": "by {{team}}",
+    "everyGroup": "Every group",
+    "everyGroupHelp": "The organisers of the event show this stream to every group.",
     "addresses": "Addresses",
     "declaredOn": "Declared on {{date}}",
     "regeneratedOn": "Keys changed on {{date}}",
@@ -512,12 +530,14 @@
       "channel": "Channel",
       "submit": "Declare",
       "help": "The name ATAK shows. It also gives the end of the stream's address (drone-1). Each stream gets its own keys: to publish, and to watch.",
+      "eventHelp": "For an event, TAK Server lists the stream to the group your team plays in, and the organisers can show it to every group. Its addresses stay the same if the team changes group.",
+      "eventHelpObserver": "Your team observes this event: TAK Server lists the stream to every group of the event.",
       "pendingSync": "The stream is declared, but TAK Server could not be told yet: it will appear in ATAK within a minute."
     },
     "dialog": {
       "description": "Where to publish this stream, and where to watch it.",
       "teamChannel": "{{path}}, on the team's channel.",
-      "eventChannel": "{{path}}, on the channel of the event “{{event}}”."
+      "eventChannel": "{{path}}, for the event “{{event}}”."
     },
     "inactive": {
       "title": "This stream does not work right now",
@@ -540,6 +560,8 @@
     "view": {
       "atakTitle": "Nothing to type in ATAK",
       "atakText": "TAK Server lists this stream to the members of the channel {{channel}}, and to nobody else: it appears among the server's videos in ATAK. The addresses below are for other players.",
+      "atakEveryGroup": "TAK Server lists this stream to every group of the event, as its organisers chose: it appears among the server's videos in ATAK. The addresses below are for other players.",
+      "atakObserver": "Your team observes this event: TAK Server lists this stream to every group of the event. It appears among the server's videos in ATAK. The addresses below are for other players.",
       "rtspHelp": "ATAK, iTAK, VLC",
       "srtHelp": "VLC, ffmpeg (UDP)",
       "rtmpHelp": "older players",
@@ -624,7 +646,7 @@
       "teamTitle": "Maps of the team channel",
       "teamDescription": "The devices of the team get these maps from TAK Server.",
       "eventTitle": "Maps of “{{name}}”",
-      "eventDescription": "The devices of every team that takes part get these maps while the event runs.",
+      "eventDescription": "The devices of every team that takes part get these maps while the event runs, whatever their group: the channel of each group gets them, observers included.",
       "done": "Maps saved",
       "pendingSync": "Saved, but TAK Server could not be told yet: it will be within a minute.",
       "emptyCatalogue": "The catalogue is empty: an administrator adds map sources in the administration area.",
@@ -710,6 +732,9 @@
     "sending": "Sending…",
     "download": "Download {{name}}",
     "tooLarge": "This file is larger than {{size}}, the most this server takes.",
+    "observerReminder": "The team, or one of its accesses, observes an event. Send nothing from a device that observes (files, data packages, missions): it would be stored for every group it watches, under its name.",
+    "elsewhere": "+ other channels",
+    "elsewhereHelp": "Also stored for channels your team does not have: a device that observes sent it to every group it watches.",
     "sender": {
       "teamtak": "sent by {{name}} through TeamTAK",
       "tak": "sent by {{name}}"
@@ -722,6 +747,7 @@
       "eventChannel": "Event “{{name}}”",
       "send": "Send a file",
       "help": "Up to {{size}}. ATAK lists it among the server's data packages for the channel's devices. A file that is not a data package (a PDF, a KML, a picture) is wrapped in one so that ATAK can import it.",
+      "observes": "Your team observes “{{name}}”: the files of every group of the event are listed here, and it sends none to the event from TeamTAK.",
       "none": "No data package on the team's channels.",
       "sent": "{{name}} sent to TAK Server",
       "sentWrapped": "Sent to TAK Server as the data package {{name}}"
@@ -735,6 +761,7 @@
       "locked": "Password",
       "lockedHelp": "Protected by a password: its files are shown in ATAK only, to whoever has the password.",
       "readOnly": "Read only",
+      "observed": "Watching only",
       "add": "Add a file",
       "added": "{{name}} added to {{mission}}",
       "remove": {
@@ -899,6 +926,7 @@
       "groups_refreshed": "Groups pushed to the connected device",
       "video_feed_added": "Video stream listed in TAK Server",
       "video_feed_updated": "Address of a video stream updated in TAK Server",
+      "video_feed_relisted": "Video stream listed to other groups in TAK Server",
       "video_feed_removed": "Video stream withdrawn from TAK Server",
       "video_stopped": "Devices disconnected from a video stream",
       "device_profile_added": "Device profile created in TAK Server",
@@ -1464,6 +1492,8 @@
       "video_stream_keys_viewed": "Addresses and keys of a video stream shown",
       "video_stream_regenerated": "Keys of a video stream changed",
       "video_stream_removed": "Video stream deleted",
+      "video_stream_shown_to_every_group": "Video stream shown to every group of an event",
+      "video_stream_shown_to_its_group": "Video stream shown to its team's group only",
       "reconciliation_requested": "TAK server check requested",
       "settings_changed": "Settings changed",
       "service_restarted": "Service restarted",
@@ -1651,6 +1681,7 @@
     "event_started": "The event has started: its groups can no longer be deleted.",
     "first_event_group": "The first group of an event cannot be deleted.",
     "shared_access_follows_team": "A shared access is the whole team: it cannot be placed apart from it. Place the team instead.",
+    "observers_send_nothing": "Your team observes this event: it sends nothing to it from TeamTAK, where its name would show to every group it watches.",
     "internal": "The server met an unexpected problem. Please try again.",
     "agent_unavailable": "The host agent is not answering: nothing was done. Check it on the server (docker compose ps agent).",
     "agent_busy": "The host agent is busy with another action (a backup or a restart). Try again in a moment.",

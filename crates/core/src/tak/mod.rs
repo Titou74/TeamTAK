@@ -197,6 +197,10 @@ pub trait TakServer: Send + Sync {
     /// Makes the server re-read the groups of `username` now and push them to its open
     /// sessions, instead of waiting for the next periodic refresh.
     async fn refresh_groups(&self, username: &str) -> Result<(), TakError>;
+    /// The groups an account switched off on a device (ATAK's Channels tool), with the
+    /// directions it holds them in. TAK Server keeps that choice with the account, and leaves
+    /// such a group out of what it lists for the account's sessions.
+    async fn switched_off_groups(&self, username: &str) -> Result<DirectedGroups, TakError>;
     async fn subscriptions(&self) -> Result<Vec<Subscription>, TakError>;
     /// TAK Server 5.8 answers 400 for any identifier it has no connection for: a session it
     /// does not list, sometimes one it has just cut, and a leftover entry it keeps listing
@@ -213,9 +217,10 @@ pub trait TakServer: Send + Sync {
     /// Every video feed of the video manager. The platform's certificate sees them all,
     /// whatever their group.
     async fn video_feeds(&self) -> Result<Vec<VideoFeed>, TakError>;
-    /// Registers a feed for the members of `group` only.
-    async fn add_video_feed(&self, feed: &VideoFeed, group: &str) -> Result<(), TakError>;
-    /// Changes the name and address of a feed; its group stays.
+    /// Registers a feed for the members of these groups only. TAK Server sets the groups of a
+    /// feed when it creates it and never changes them afterwards.
+    async fn add_video_feed(&self, feed: &VideoFeed, groups: &[String]) -> Result<(), TakError>;
+    /// Changes the name and address of a feed; its groups stay.
     async fn update_video_feed(&self, feed: &VideoFeed) -> Result<(), TakError>;
     async fn delete_video_feed(&self, uid: &str) -> Result<(), TakError>;
     /// Every device profile, whatever its groups.

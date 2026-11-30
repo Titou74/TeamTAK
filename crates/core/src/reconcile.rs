@@ -30,8 +30,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::directory::{Directory, DirectorySnapshot};
 use crate::maps::{group_of_profile, plan_profiles, DesiredProfile, ProfileAction, PROFILE_PREFIX};
-use crate::tak::{directed_groups, IssuedCertificate, Subscription, TakError, TakServer};
-use crate::video::{path_of_url, plan_feeds, split_path, DesiredFeed, FeedAction};
+use crate::tak::{directed_groups, DirectedGroups, IssuedCertificate, Subscription, TakError, TakServer};
+use crate::video::{path_of_url, plan_feeds, said_groups, split_path, DesiredFeed, FeedAction};
 
 /// A TAK account that must exist, with the LDAP groups it must be in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,12 +189,24 @@ pub enum SessionAction {
 /// and would stay visible until its device reconnects. TAK Server changes directions on an
 /// open session as it changes groups, so such a session is refreshed, not cut.
 ///
+/// A person can switch a channel off on the device (ATAK's Channels tool): TAK Server keeps
+/// that choice with the account and no longer lists the group for its sessions. Such a
+/// session holds what it must: `switched_off` gives, per account, the groups it switched
+/// off, which are not expected of its sessions ([`accounts_missing_groups`] says which
+/// accounts to ask TAK Server about). An observer that hides from its own team does exactly
+/// that with its team's channel.
+///
 /// TAK Server lists a session that has no group without its username, so such a session
 /// cannot be matched to an account. It sees nobody and nobody sees it; when
 /// `cut_groupless` is set (the pass has just changed accounts, memberships or certificates)
 /// these sessions are cut, so that a device whose account has just been given a group
 /// reconnects and gets it, and a device whose access has just been withdrawn does not linger.
-pub fn plan_sessions(desired: &DesiredState, subscriptions: &[Subscription], cut_groupless: bool) -> Vec<SessionAction> {
+pub fn plan_sessions(
+    desired: &DesiredState,
+    subscriptions: &[Subscription],
+    switched_off: &BTreeMap<String, DirectedGroups>,
+    cut_groupless: bool,
+) -> Vec<SessionAction> {
     let wanted = desired.by_username();
     let mut actions = Vec::new();
     let mut refreshed = BTreeSet::new();
@@ -213,11 +225,20 @@ pub fn plan_sessions(desired: &DesiredState, subscriptions: &[Subscription], cut
         if desired.protected_usernames.contains(&sub.username) {
             continue;
         }
-        let expected =
+        let mut expected =
             wanted.get(sub.username.as_str()).map(|a| directed_groups(a.groups.iter().map(String::as_str))).unwrap_or_default();
         let held = &sub.groups;
         if *held == expected {
             continue;
+        }
+        // What the directory gives, less the channels the person switched off: a session
+        // that holds exactly that is as it must be.
+        if let Some(off) = switched_off.get(&sub.username) {
+            let given = expected.len();
+            expected.retain(|group| !off.contains(group));
+            if !held.is_empty() && expected.len() < given && *held == expected {
+                continue;
+            }
         }
         if expected.is_empty() || held.is_empty() {
             // TAK Server only updates the groups of an open session that has at least one
@@ -233,6 +254,24 @@ pub fn plan_sessions(desired: &DesiredState, subscriptions: &[Subscription], cut
         }
     }
     actions
+}
+
+/// The accounts with an open session that holds some of the groups the directory gives and
+/// misses others, and nothing else: either TAK Server has not applied a change yet, or the
+/// person switched channels off on the device. Only TAK Server can tell
+/// ([`TakServer::switched_off_groups`]), and it is asked about these accounts alone.
+pub fn accounts_missing_groups(desired: &DesiredState, subscriptions: &[Subscription]) -> BTreeSet<String> {
+    let wanted = desired.by_username();
+    subscriptions
+        .iter()
+        .filter(|sub| !sub.username.is_empty() && !sub.groups.is_empty() && !desired.protected_usernames.contains(&sub.username))
+        .filter(|sub| {
+            let expected =
+                wanted.get(sub.username.as_str()).map(|a| directed_groups(a.groups.iter().map(String::as_str))).unwrap_or_default();
+            sub.groups != expected && sub.groups.is_subset(&expected)
+        })
+        .map(|sub| sub.username.clone())
+        .collect()
 }
 
 /// A cut of a session with an account that TAK Server did not confirm.
@@ -326,10 +365,14 @@ pub enum Change {
     CertificateRevoked { username: String, fingerprint: String, reason: RevocationReason },
     SessionCut { username: String, subscription_uid: String },
     GroupsRefreshed { username: String },
-    /// A video stream listed in TAK Server for the members of its group.
+    /// A video stream listed in TAK Server for the members of its groups (`group` names them
+    /// all: `evt-drill, evt-drill-red`).
     VideoFeedAdded { path: String, group: String },
     /// Its name or address changed (keys regenerated, team renamed).
     VideoFeedUpdated { path: String, group: String },
+    /// It is listed to other groups than before (`group`: the new ones): its team was moved
+    /// to another group of the event, or the organisers show it to every group, or stopped.
+    VideoFeedRelisted { path: String, group: String },
     /// The stream is gone, or its group is (the event is over, the team suspended).
     VideoFeedRemoved { path: String, group: String },
     /// Devices publishing or watching a stream that is no longer valid were disconnected
@@ -359,6 +402,7 @@ pub const CHANGE_KINDS: &[&str] = &[
     "groups_refreshed",
     "video_feed_added",
     "video_feed_updated",
+    "video_feed_relisted",
     "video_feed_removed",
     "video_stopped",
     "device_profile_added",
@@ -382,6 +426,7 @@ impl Change {
             Change::GroupsRefreshed { .. } => "groups_refreshed",
             Change::VideoFeedAdded { .. } => "video_feed_added",
             Change::VideoFeedUpdated { .. } => "video_feed_updated",
+            Change::VideoFeedRelisted { .. } => "video_feed_relisted",
             Change::VideoFeedRemoved { .. } => "video_feed_removed",
             Change::VideoStopped { .. } => "video_stopped",
             Change::DeviceProfileAdded { .. } => "device_profile_added",
@@ -406,6 +451,7 @@ impl Change {
             Change::ForeignMemberRemoved { member, .. } => member,
             Change::VideoFeedAdded { path, .. }
             | Change::VideoFeedUpdated { path, .. }
+            | Change::VideoFeedRelisted { path, .. }
             | Change::VideoFeedRemoved { path, .. }
             | Change::VideoStopped { path, .. } => path,
             Change::DeviceProfileAdded { name, .. }
@@ -423,6 +469,7 @@ impl Change {
             | Change::ForeignMemberRemoved { group, .. } => Some(group),
             Change::VideoFeedAdded { group, .. }
             | Change::VideoFeedUpdated { group, .. }
+            | Change::VideoFeedRelisted { group, .. }
             | Change::VideoFeedRemoved { group, .. }
             | Change::VideoStopped { group, .. }
             | Change::DeviceProfileAdded { group, .. }
@@ -448,6 +495,10 @@ pub struct PassReport {
     pub active_certificates: Option<Vec<IssuedCertificate>>,
     /// Fingerprints revoked by this pass.
     pub revoked: Vec<String>,
+    /// Video feeds this pass registered in TAK Server (added, or registered again), by
+    /// identifier, with the groups each is now listed to: what the platform must remember,
+    /// since TAK Server does not give the groups of a feed back.
+    pub registered_feeds: Vec<(String, BTreeSet<String>)>,
 }
 
 impl PassReport {
@@ -613,8 +664,19 @@ pub async fn run_pass_with(
     match tak.subscriptions().await {
         Err(e) => report.errors.push(format!("listing sessions: {e}")),
         Ok(subscriptions) => {
+            // A session that misses groups may be one whose channels were switched off on the
+            // device. If TAK Server does not say, the session is refreshed, as it would be
+            // without asking: a refresh leaves a channel switched off as it is.
+            let mut switched_off = BTreeMap::new();
+            for username in accounts_missing_groups(desired, &subscriptions) {
+                match tak.switched_off_groups(&username).await {
+                    Ok(off) if !off.is_empty() => drop(switched_off.insert(username, off)),
+                    Ok(_) => {}
+                    Err(e) => tracing::debug!(username, error = %e, "channels switched off not read"),
+                }
+            }
             let mut failed_cuts = Vec::new();
-            for action in plan_sessions(desired, &subscriptions, changed_something) {
+            for action in plan_sessions(desired, &subscriptions, &switched_off, changed_something) {
                 match action {
                     SessionAction::Cut { subscription_uid, username, best_effort } => {
                         match tak.cut_subscription(&subscription_uid).await {
@@ -763,24 +825,41 @@ async fn sync_video_feeds(desired: &[DesiredFeed], tak: &dyn TakServer, report: 
         Ok(listed) => listed,
         Err(e) => return report.errors.push(format!("listing video feeds: {e}")),
     };
+    // A feed listed as it must be and remembered so needs nothing; one the pass registers is
+    // remembered once TAK Server took it.
     for action in plan_feeds(desired, &listed) {
-        let (result, change) = match &action {
+        let groups_of = |want: &DesiredFeed| want.groups.iter().cloned().collect::<Vec<_>>();
+        let (result, change, registered) = match &action {
             FeedAction::Add(want) => (
-                tak.add_video_feed(&want.feed, &want.group).await,
-                Change::VideoFeedAdded { path: want.path.clone(), group: want.group.clone() },
+                tak.add_video_feed(&want.feed, &groups_of(want)).await,
+                Change::VideoFeedAdded { path: want.path.clone(), group: said_groups(&want.groups) },
+                Some(want),
             ),
             FeedAction::Update(want) => (
                 tak.update_video_feed(&want.feed).await,
-                Change::VideoFeedUpdated { path: want.path.clone(), group: want.group.clone() },
+                Change::VideoFeedUpdated { path: want.path.clone(), group: said_groups(&want.groups) },
+                None,
             ),
+            FeedAction::Relist(want) => {
+                // TAK Server never changes the groups of a feed: out, then in again. If the
+                // second call fails, the next pass finds no feed and adds it.
+                let result = match tak.delete_video_feed(&want.feed.uid).await {
+                    Ok(()) => tak.add_video_feed(&want.feed, &groups_of(want)).await,
+                    Err(e) => Err(e),
+                };
+                (result, Change::VideoFeedRelisted { path: want.path.clone(), group: said_groups(&want.groups) }, Some(want))
+            }
             FeedAction::Remove(have) => {
                 let path = path_of_url(&have.url).unwrap_or_else(|| have.uid.clone());
                 let group = split_path(&path).map(|(g, _)| g.to_string()).unwrap_or_default();
-                (tak.delete_video_feed(&have.uid).await, Change::VideoFeedRemoved { path, group })
+                (tak.delete_video_feed(&have.uid).await, Change::VideoFeedRemoved { path, group }, None)
             }
         };
         match result {
-            Ok(()) => report.changes.push(change),
+            Ok(()) => {
+                report.changes.push(change);
+                report.registered_feeds.extend(registered.map(|want| (want.feed.uid.clone(), want.groups.clone())));
+            }
             Err(e) => report.errors.push(format!("video feed of {}: {e}", change.subject())),
         }
     }
@@ -1281,41 +1360,41 @@ mod tests {
             groups: directed_groups(ldap_groups.iter().copied()),
             ..Default::default()
         };
+        // An observer keeps the group of its team and watches the event's channels.
+        let observer = ["alpha", "evt-drill_READ", "evt-drill-red_READ"];
         let want = desired(vec![
             account("alpha-ann", &["alpha", "evt-drill"]),
-            account("alpha-x-supervisor", &["alpha_READ", "evt-drill_READ", "evt-drill-red_READ"]),
+            account("alpha-x-supervisor", &observer),
             account("bravo-shared", &["bravo", "evt-drill-red"]),
             account("bravo-x-beacon", &["bravo_WRITE"]),
         ]);
+        let plan = |sessions: &[Subscription]| plan_sessions(&want, sessions, &BTreeMap::new(), false);
         let refresh = |username: &str| SessionAction::Refresh { username: username.into() };
         // Everyone holds what the directory gives: nothing to do.
         let settled = [
             session("tls:1", "alpha-ann", &["alpha", "evt-drill"]),
-            session("tls:2", "alpha-x-supervisor", &["alpha_READ", "evt-drill_READ", "evt-drill-red_READ"]),
+            session("tls:2", "alpha-x-supervisor", &observer),
             session("tls:3", "bravo-shared", &["bravo", "evt-drill-red"]),
             session("tls:4", "bravo-x-beacon", &["bravo_WRITE"]),
         ];
-        assert!(plan_sessions(&want, &settled, false).is_empty());
+        assert!(plan(&settled).is_empty());
         // A player just made an observer: the same names, still in both directions.
         let still_seen = [session("tls:2", "alpha-x-supervisor", &["alpha", "evt-drill", "evt-drill-red"])];
-        assert_eq!(plan_sessions(&want, &still_seen, false), vec![refresh("alpha-x-supervisor")]);
-        // Half-way: already an observer of its team, still a player of the event.
-        let half = [session("tls:2", "alpha-x-supervisor", &["alpha_READ", "evt-drill", "evt-drill-red_READ"])];
-        assert_eq!(plan_sessions(&want, &half, false), vec![refresh("alpha-x-supervisor")]);
+        assert_eq!(plan(&still_seen), vec![refresh("alpha-x-supervisor")]);
+        // Half-way: already watching one group, still a player of the other.
+        let half = [session("tls:2", "alpha-x-supervisor", &["alpha", "evt-drill", "evt-drill-red_READ"])];
+        assert_eq!(plan(&half), vec![refresh("alpha-x-supervisor")]);
         // An observer made a player again, and a player that holds one direction too few.
         let back = [
-            session("tls:1", "alpha-ann", &["alpha_READ", "evt-drill_READ"]),
+            session("tls:1", "alpha-ann", &["alpha", "evt-drill_READ"]),
             session("tls:3", "bravo-shared", &["bravo", "evt-drill-red_WRITE"]),
             session("tls:4", "bravo-x-beacon", &["bravo"]),
         ];
-        assert_eq!(
-            plan_sessions(&want, &back, false),
-            vec![refresh("alpha-ann"), refresh("bravo-shared"), refresh("bravo-x-beacon")]
-        );
+        assert_eq!(plan(&back), vec![refresh("alpha-ann"), refresh("bravo-shared"), refresh("bravo-x-beacon")]);
         // An observer keeps groups before and after: it is never cut for becoming one. A
         // session is cut only when it holds nothing, or must hold nothing.
         let none = [session("tls:2", "alpha-x-supervisor", &[]), session("tls:9", "gone-shared", &["gone_READ"])];
-        let cuts: Vec<String> = plan_sessions(&want, &none, false)
+        let cuts: Vec<String> = plan(&none)
             .into_iter()
             .map(|a| match a {
                 SessionAction::Cut { subscription_uid, .. } => subscription_uid,
@@ -1323,6 +1402,40 @@ mod tests {
             })
             .collect();
         assert_eq!(cuts, ["tls:2", "tls:9"]);
+    }
+
+    #[test]
+    fn a_channel_switched_off_on_the_device_is_not_a_session_to_put_right() {
+        let session = |uid: &str, username: &str, ldap_groups: &[&str]| Subscription {
+            subscription_uid: uid.into(),
+            username: username.into(),
+            groups: directed_groups(ldap_groups.iter().copied()),
+            ..Default::default()
+        };
+        let observer = ["alpha", "evt-drill_READ", "evt-drill-red_READ"];
+        let want = desired(vec![account("alpha-ann", &["alpha", "evt-drill"]), account("alpha-x-supervisor", &observer)]);
+        let refresh = |username: &str| SessionAction::Refresh { username: username.into() };
+        // The supervisor hides from its own team: TAK Server no longer lists the team's
+        // group for its session. Ann's session misses the event's channel.
+        let sessions =
+            [session("tls:1", "alpha-ann", &["alpha"]), session("tls:2", "alpha-x-supervisor", &["evt-drill_READ", "evt-drill-red_READ"])];
+        let asked: Vec<String> = accounts_missing_groups(&want, &sessions).into_iter().collect();
+        assert_eq!(asked, ["alpha-ann", "alpha-x-supervisor"], "TAK Server is asked about both");
+        // Nothing known of what they switched off: both are refreshed, as before.
+        let unknown = plan_sessions(&want, &sessions, &BTreeMap::new(), false);
+        assert_eq!(unknown, vec![refresh("alpha-ann"), refresh("alpha-x-supervisor")]);
+        // The supervisor switched its team's channel off; Ann switched nothing off.
+        let off = BTreeMap::from([("alpha-x-supervisor".to_string(), directed_groups(["alpha"]))]);
+        assert_eq!(plan_sessions(&want, &sessions, &off, false), vec![refresh("alpha-ann")], "the supervisor's choice is left alone");
+        // A channel switched off does not excuse a group held in the wrong direction, nor one
+        // that is missing without having been switched off.
+        let wrong = [session("tls:2", "alpha-x-supervisor", &["evt-drill", "evt-drill-red_READ"])];
+        assert_eq!(plan_sessions(&want, &wrong, &off, false), vec![refresh("alpha-x-supervisor")]);
+        let missing = [session("tls:2", "alpha-x-supervisor", &["evt-drill_READ"])];
+        assert_eq!(plan_sessions(&want, &missing, &off, false), vec![refresh("alpha-x-supervisor")]);
+        // Sessions that hold a group too many, or none, are not asked about.
+        let others = [session("tls:3", "alpha-ann", &["alpha", "evt-drill", "bravo"]), session("tls:4", "alpha-ann", &[])];
+        assert!(accounts_missing_groups(&want, &others).is_empty());
     }
 
     #[tokio::test]
@@ -1341,8 +1454,8 @@ mod tests {
         tak.add_subscription("tls:9", "", &[]);
         assert!(run_pass(&playing, &dir, &tak).await.is_clean());
 
-        // The supervisor is placed among the observers.
-        let observer_groups = ["alpha_READ", "evt-drill_READ", "evt-drill-red_READ"];
+        // The supervisor is placed among the observers: it keeps its team's group.
+        let observer_groups = ["alpha", "evt-drill_READ", "evt-drill-red_READ"];
         let observing = desired(vec![
             account("alpha-shared", &["alpha", "evt-drill"]),
             account("alpha-x-supervisor", &observer_groups),
@@ -1354,13 +1467,13 @@ mod tests {
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         let state = dir.state();
         assert_eq!(state.groups_of("alpha-x-supervisor"), observer_groups.iter().map(|g| g.to_string()).collect());
-        assert_eq!(state.groups["alpha"].members, ["alpha-shared".to_string()].into());
-        // The read-only groups are written before the others are taken away: the account
-        // is never left without a group, so its session can follow without a cut.
+        assert_eq!(state.groups["alpha"].members, ["alpha-shared".to_string(), "alpha-x-supervisor".to_string()].into());
+        // The read-only group is written before the other is taken away: the account never
+        // holds less than it must, and its session follows without a cut.
         let writes = dir.writes();
         let pos = |w: &str| writes.iter().position(|x| x == w).unwrap();
-        assert!(pos("add_member alpha_READ alpha-x-supervisor") < pos("remove_member alpha alpha-x-supervisor"), "{writes:?}");
-        assert!(pos("add_member evt-drill_READ alpha-x-supervisor") < pos("remove_member evt-drill alpha-x-supervisor"));
+        assert!(pos("add_member evt-drill_READ alpha-x-supervisor") < pos("remove_member evt-drill alpha-x-supervisor"), "{writes:?}");
+        assert!(!writes.iter().any(|w| w.contains("alpha_READ") || w == "remove_member alpha alpha-x-supervisor"), "{writes:?}");
         assert_eq!(
             tak.calls().iter().filter(|c| c.starts_with("refresh_groups")).collect::<Vec<_>>(),
             ["refresh_groups alpha-x-supervisor"]
@@ -1376,16 +1489,33 @@ mod tests {
         assert!(tak.calls().contains(&"refresh_groups alpha-x-supervisor".to_string()));
         assert_eq!(tak.subscription_uids().len(), 4, "still nobody cut");
 
-        // Once the session holds OUT only, there is nothing left to do.
+        // Once the session holds the event's channels OUT only, there is nothing left to do.
         tak.set_session_groups("alpha-x-supervisor", &observer_groups);
         assert!(run_pass(&observing, &dir, &tak).await.is_clean());
+
+        // The person switches the team's channel off on the device, to hide from the team:
+        // the session no longer lists it. That is their choice, not a session to put right.
+        tak.switch_off("alpha-x-supervisor", &["alpha"]);
+        tak.clear_calls();
+        let report = run_pass(&observing, &dir, &tak).await;
+        assert!(report.is_clean(), "{:?} {:?}", report.changes, report.errors);
+        assert!(tak.calls().contains(&"switched_off_groups alpha-x-supervisor".to_string()), "{:?}", tak.calls());
+        assert!(!tak.calls().iter().any(|c| c.starts_with("refresh_groups")), "left alone: {:?}", tak.calls());
+        // Nobody else is asked about: their sessions hold what the directory gives.
+        assert_eq!(tak.calls().iter().filter(|c| c.starts_with("switched_off_groups")).count(), 1);
+        // Switched back on: the session lists the team again, and nothing is asked.
+        tak.switch_off("alpha-x-supervisor", &[]);
+        tak.set_session_groups("alpha-x-supervisor", &observer_groups);
+        tak.clear_calls();
+        assert!(run_pass(&observing, &dir, &tak).await.is_clean());
+        assert!(!tak.calls().iter().any(|c| c.starts_with("switched_off_groups")), "{:?}", tak.calls());
 
         // Made a player again: refreshed the same way, and settled once TAK Server followed.
         tak.clear_calls();
         let report = run_pass(&playing, &dir, &tak).await;
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert!(tak.calls().contains(&"refresh_groups alpha-x-supervisor".to_string()));
-        assert!(!dir.state().groups.contains_key("alpha_READ"), "a read-only group goes with its last member");
+        assert!(!dir.state().groups.contains_key("evt-drill_READ"), "a read-only group goes with its last member");
         tak.set_session_groups("alpha-x-supervisor", &["alpha", "evt-drill"]);
         assert!(run_pass(&playing, &dir, &tak).await.is_clean());
         assert_eq!(tak.subscription_uids().len(), 4);
@@ -1447,6 +1577,7 @@ mod tests {
             Change::GroupsRefreshed { username: u() },
             Change::VideoFeedAdded { path: u(), group: u() },
             Change::VideoFeedUpdated { path: u(), group: u() },
+            Change::VideoFeedRelisted { path: u(), group: u() },
             Change::VideoFeedRemoved { path: u(), group: u() },
             Change::VideoStopped { path: u(), group: u() },
             Change::DeviceProfileAdded { name: u(), group: u() },
@@ -1465,8 +1596,10 @@ mod tests {
                 alias: stream.to_string(),
                 url: format!("rtsp://view:{key}@tak.example.org:8554/{path}"),
             },
-            group: group.into(),
+            groups: BTreeSet::from([group.to_string()]),
             path,
+            // What the platform remembers once a pass registered the feed.
+            registered_for: Some(BTreeSet::from([group.to_string()])),
         }
     }
 
@@ -1483,9 +1616,11 @@ mod tests {
         let added: Vec<(&str, Option<&str>)> =
             report.changes.iter().filter(|c| c.kind() == "video_feed_added").map(|c| (c.subject(), c.group())).collect();
         assert_eq!(added, vec![("alpha/drone", Some("alpha")), ("evt-exercise/cam", Some("evt-exercise"))]);
-        let groups: Vec<(String, String)> = tak.video_feeds_by_group().into_iter().map(|(f, g)| (f.uid, g)).collect();
+        let groups: Vec<(String, String)> = tak.video_feeds_by_group().into_iter().map(|(f, g)| (f.uid, g.join(","))).collect();
         assert!(groups.contains(&("teamtak-video-drone".into(), "alpha".into())), "{groups:?}");
         assert!(groups.contains(&("teamtak-video-cam".into(), "evt-exercise".into())), "{groups:?}");
+        let registered: Vec<&str> = report.registered_feeds.iter().map(|(uid, _)| uid.as_str()).collect();
+        assert_eq!(registered, ["teamtak-video-drone", "teamtak-video-cam"], "to remember: TAK Server will not say");
 
         assert!(run_pass(&want, &dir, &tak).await.is_clean(), "nothing to do the second time");
 
@@ -1495,6 +1630,7 @@ mod tests {
         let kinds: Vec<(&str, &str)> = report.changes.iter().map(|c| (c.kind(), c.subject())).collect();
         assert_eq!(kinds, vec![("video_feed_updated", "alpha/drone"), ("video_feed_removed", "evt-exercise/cam")]);
         assert_eq!(report.changes[1].group(), Some("evt-exercise"), "read back from the address");
+        assert!(report.registered_feeds.is_empty(), "an update leaves the groups as they are");
         let listed = tak.video_feeds_by_group();
         assert!(listed.iter().any(|(f, _)| f.url.contains("view:k3@")));
         assert!(listed.iter().any(|(f, _)| *f == foreign), "a feed registered by someone else stays");
@@ -1504,6 +1640,58 @@ mod tests {
         tak.clear_calls();
         run_pass(&want, &dir, &tak).await;
         assert!(!tak.calls().iter().any(|c| c.contains("video")), "{:?}", tak.calls());
+    }
+
+    #[tokio::test]
+    async fn a_video_feed_follows_its_team_to_another_group() {
+        let (dir, tak) = (MemoryDirectory::new(), MemoryTakServer::new());
+        let mut want = two_teams();
+        let groups = |names: &[&str]| -> BTreeSet<String> { names.iter().map(|g| g.to_string()).collect() };
+        let listed_to = |tak: &MemoryTakServer| -> Vec<(String, Vec<String>)> {
+            tak.video_feeds_by_group().into_iter().map(|(f, g)| (f.uid, g)).collect()
+        };
+        let mut drone = video("drone", "evt-drill", "k1");
+        want.video_feeds = Some(vec![drone.clone()]);
+        assert!(run_pass(&want, &dir, &tak).await.errors.is_empty());
+        assert_eq!(listed_to(&tak), vec![("teamtak-video-drone".to_string(), vec!["evt-drill".to_string()])]);
+
+        // Its team is moved to the red group: same path, same address, other group.
+        drone.groups = groups(&["evt-drill-red"]);
+        want.video_feeds = Some(vec![drone.clone()]);
+        tak.clear_calls();
+        let report = run_pass(&want, &dir, &tak).await;
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        let changes: Vec<(&str, &str, Option<&str>)> = report.changes.iter().map(|c| (c.kind(), c.subject(), c.group())).collect();
+        assert_eq!(changes, vec![("video_feed_relisted", "evt-drill/drone", Some("evt-drill-red"))]);
+        assert_eq!(listed_to(&tak), vec![("teamtak-video-drone".to_string(), vec!["evt-drill-red".to_string()])], "one feed, in its new group");
+        assert_eq!(report.registered_feeds, vec![("teamtak-video-drone".to_string(), groups(&["evt-drill-red"]))]);
+        let calls: Vec<String> = tak.calls().into_iter().filter(|c| c.contains("video_feed ")).collect();
+        assert_eq!(calls, ["delete_video_feed teamtak-video-drone", "add_video_feed teamtak-video-drone evt-drill-red"]);
+
+        // The platform remembers: nothing more to do.
+        drone.registered_for = Some(groups(&["evt-drill-red"]));
+        want.video_feeds = Some(vec![drone.clone()]);
+        assert!(run_pass(&want, &dir, &tak).await.is_clean());
+
+        // The organisers show it to every group.
+        drone.groups = groups(&["evt-drill", "evt-drill-red"]);
+        want.video_feeds = Some(vec![drone.clone()]);
+        let report = run_pass(&want, &dir, &tak).await;
+        assert_eq!(report.changes[0].group(), Some("evt-drill, evt-drill-red"));
+        assert_eq!(listed_to(&tak)[0].1, ["evt-drill", "evt-drill-red"]);
+
+        // TAK Server down between the two calls: the feed is out, and the next pass puts it back.
+        drone.registered_for = Some(groups(&["evt-drill", "evt-drill-red"]));
+        drone.groups = groups(&["evt-drill"]);
+        want.video_feeds = Some(vec![drone.clone()]);
+        tak.fail_call("add_video_feed");
+        let report = run_pass(&want, &dir, &tak).await;
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+        assert!(report.registered_feeds.is_empty(), "nothing to remember of a feed that was not registered");
+        assert!(listed_to(&tak).is_empty());
+        let report = run_pass(&want, &dir, &tak).await;
+        assert_eq!(report.changes.iter().map(Change::kind).collect::<Vec<_>>(), ["video_feed_added"]);
+        assert_eq!(listed_to(&tak)[0].1, ["evt-drill"]);
     }
 
     #[tokio::test]

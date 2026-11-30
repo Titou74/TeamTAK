@@ -6,10 +6,10 @@
 //!
 //! - the catalogue, for the administrators: upload a map source file or a zip of them, add
 //!   the suggested sources, check one again, remove one;
-//! - the team page: the maps of the team's channel and of the channels of its events, which
-//!   the leaders pick from the catalogue and from the team's own sources (they add those
-//!   themselves), and a data package of them for devices that do not take TAK Server's
-//!   profiles (iTAK);
+//! - the team page: the maps of the team's channel and of its events, which the leaders pick
+//!   from the catalogue and from the team's own sources (they add those themselves), and a
+//!   data package of them for devices that do not take TAK Server's profiles (iTAK). The
+//!   maps of an event are the same for every group of the event: each channel gets them;
 //! - the checks: every source is checked before it is stored, and again every few hours
 //!   ([`run_checks_periodically`]); one that fails twice in a row is held back;
 //! - [`desired_profiles`], the device profiles TAK Server must hold at a given time.
@@ -39,6 +39,7 @@ use uuid::Uuid;
 use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, AdminAccount, CurrentAccount};
 use crate::error::{ApiError, ApiResult};
+use crate::events;
 use crate::reconciler::Trigger;
 use crate::state::SharedState;
 use crate::teams::{apply_change, team_context, Team};
@@ -760,41 +761,10 @@ async fn chosen_maps_names(db: &PgPool, channel: Channel) -> sqlx::Result<Vec<St
     Ok(maps_of(db, channel).await?.into_iter().map(|s| s.name).collect())
 }
 
-/// The events of a team that are not over and that it takes part in (hosts or accepted).
-#[derive(Debug, sqlx::FromRow)]
-struct TeamEvent {
-    id: Uuid,
-    name: String,
-    group_name: String,
-    host_team_id: Option<Uuid>,
-    starts_at: OffsetDateTime,
-    ends_at: OffsetDateTime,
-    cancelled_at: Option<OffsetDateTime>,
-}
-
-impl TeamEvent {
-    fn phase(&self, now: OffsetDateTime) -> EventPhase {
-        phase(self.starts_at, self.ends_at, self.cancelled_at, now)
-    }
-}
-
-async fn open_events_of(db: &PgPool, team_id: Uuid, now: OffsetDateTime) -> sqlx::Result<Vec<TeamEvent>> {
-    let rows: Vec<TeamEvent> = sqlx::query_as(
-        "SELECT e.id, e.name, e.group_name, e.host_team_id, e.starts_at, e.ends_at, e.cancelled_at
-           FROM events e LEFT JOIN event_teams p ON p.event_id = e.id AND p.team_id = $1
-          WHERE (e.host_team_id = $1 OR p.status = 'accepted') AND e.cancelled_at IS NULL AND e.ends_at > $2
-          ORDER BY e.starts_at, e.id",
-    )
-    .bind(team_id)
-    .bind(now)
-    .fetch_all(db)
-    .await?;
-    Ok(rows.into_iter().filter(|e| e.phase(now).is_open()).collect())
-}
-
-/// `GET /api/teams/{id}/maps`: the maps of the team's channel and of the channels of the
-/// events it takes part in that are not over, who may change them, and what to pick from
-/// for whoever may: the catalogue and the team's own sources.
+/// `GET /api/teams/{id}/maps`: the maps of the team's channel and of the events it takes
+/// part in that are not over, who may change them, and what to pick from for whoever may:
+/// the catalogue and the team's own sources. The maps of an event go to every group of the
+/// event; the team is told the channel of its own (every channel when it observes).
 pub async fn team_maps(
     State(state): State<SharedState>,
     CurrentAccount(account): CurrentAccount,
@@ -807,6 +777,8 @@ pub async fn team_maps(
     let leads = active && can(ctx.actor, Action::ChooseTeamMaps);
     let mut channels = vec![json!({
         "group": ctx.team.slug,
+        "groups": [ctx.team.slug],
+        "observes": false,
         "kind": "team",
         "name": ctx.team.name,
         "event_id": null,
@@ -814,18 +786,14 @@ pub async fn team_maps(
         "maps": maps_of(&state.db, Channel::Team(team_id)).await?.iter().map(source_view).collect::<Vec<_>>(),
         "can_edit": leads,
     })];
-    for event in open_events_of(&state.db, team_id, now).await? {
+    for event in events::open_events_of(&state.db, team_id, now).await? {
         // The maps of an event are its organisers': here, the leaders of the host team.
         let can_edit = active && event.host_team_id == Some(team_id) && can(ctx.actor, Action::ManageEvent);
-        channels.push(json!({
-            "group": event.group_name,
-            "kind": "event",
-            "name": event.name,
-            "event_id": event.id,
-            "phase": event.phase(now).as_str(),
-            "maps": maps_of(&state.db, Channel::Event(event.id)).await?.iter().map(source_view).collect::<Vec<_>>(),
-            "can_edit": can_edit,
-        }));
+        let mut channel = event.channel_json();
+        let maps = maps_of(&state.db, Channel::Event(event.id)).await?;
+        channel.insert("maps".into(), json!(maps.iter().map(source_view).collect::<Vec<_>>()));
+        channel.insert("can_edit".into(), json!(can_edit));
+        channels.push(Value::Object(channel));
     }
     let editable = channels.iter().any(|c| c["can_edit"] == true);
     let catalogue: Vec<Value> =
@@ -858,7 +826,8 @@ pub async fn set_team_maps(
 }
 
 /// The maps of an event, for its organisers' page: the chosen sources and what to pick from
-/// (the catalogue, and the host team's own sources for an event a team hosts).
+/// (the catalogue, and the host team's own sources for an event a team hosts). They go to
+/// every group of the event.
 pub async fn event_maps_view(state: &SharedState, event_id: Uuid, host: Option<Uuid>) -> ApiResult<Value> {
     let maps = maps_of(&state.db, Channel::Event(event_id)).await?;
     let scope = host.map_or(Scope::Catalogue, Scope::Team);
@@ -884,7 +853,7 @@ pub async fn team_maps_package(
     ctx.require(Action::ViewTeamMaps)?;
     let now = clock_now();
     let events: Vec<Uuid> =
-        open_events_of(&state.db, team_id, now).await?.into_iter().filter(|e| e.phase(now) == EventPhase::Running).map(|e| e.id).collect();
+        events::open_events_of(&state.db, team_id, now).await?.into_iter().filter(|e| e.is_running()).map(|e| e.id).collect();
     let files: Vec<(String, String)> = sqlx::query_as(
         "SELECT DISTINCT s.file_name, s.content FROM map_sources s
           WHERE NOT s.broken
@@ -919,8 +888,10 @@ pub async fn team_maps_package(
 // ------------------------------------------------------------------------------- the reconciliation
 
 /// The device profiles TAK Server must hold at `now`: the enrollment profile for every active
-/// team, and the maps of each group that has some and exists now (an active team; a running
-/// event). A source held back because it does not work is left out.
+/// team, and the maps of each group that has some and exists now: an active team's, and
+/// every group of a running event, one profile per channel, each with the maps of the
+/// event. A group added while the event runs gets its profile at the next pass. A source
+/// held back because it does not work is left out.
 pub async fn desired_profiles(db: &PgPool, now: OffsetDateTime) -> sqlx::Result<Vec<DesiredProfile>> {
     let teams: Vec<(String,)> = sqlx::query_as("SELECT slug FROM teams WHERE status = 'active'").fetch_all(db).await?;
     let mut maps: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
@@ -935,16 +906,17 @@ pub async fn desired_profiles(db: &PgPool, now: OffsetDateTime) -> sqlx::Result<
         maps.entry(group).or_default().insert(file_name, content.into_bytes());
     }
     let event_maps: Vec<(String, OffsetDateTime, OffsetDateTime, Option<OffsetDateTime>, String, String)> = sqlx::query_as(
-        "SELECT e.group_name, e.starts_at, e.ends_at, e.cancelled_at, s.file_name, s.content
-           FROM event_maps m JOIN events e ON e.id = m.event_id JOIN map_sources s ON s.id = m.source_id
+        "SELECT g.channel, e.starts_at, e.ends_at, e.cancelled_at, s.file_name, s.content
+           FROM event_maps m JOIN events e ON e.id = m.event_id JOIN event_groups g ON g.event_id = e.id
+           JOIN map_sources s ON s.id = m.source_id
           WHERE e.cancelled_at IS NULL AND e.ends_at > $1 AND NOT s.broken",
     )
     .bind(now)
     .fetch_all(db)
     .await?;
-    for (group, starts_at, ends_at, cancelled_at, file_name, content) in event_maps {
+    for (channel, starts_at, ends_at, cancelled_at, file_name, content) in event_maps {
         if phase(starts_at, ends_at, cancelled_at, now) == EventPhase::Running {
-            maps.entry(group).or_default().insert(file_name, content.into_bytes());
+            maps.entry(channel).or_default().insert(file_name, content.into_bytes());
         }
     }
     let mut profiles: Vec<DesiredProfile> = enrollment_profile(teams.into_iter().map(|(slug,)| slug).collect()).into_iter().collect();

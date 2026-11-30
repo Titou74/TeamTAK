@@ -230,10 +230,43 @@ export interface CompositionTeam {
 }
 
 /** The whole composition of an event, for its organisers and the administrators. */
+/** A video stream a team declared for an event, as its organisers see it: no key, no address. */
+export interface EventStream {
+  id: string;
+  label: string;
+  path: string;
+  team_id: string;
+  team_name: string;
+  /** The organisers show it to every group, not only to its team's. */
+  every_group: boolean;
+  /** Its team observes: it is listed to every group whatever is chosen. */
+  team_observes: boolean;
+  /** The groups TAK Server lists it to. */
+  group_ids: string[];
+}
+
 export interface EventComposition {
   groups: EventGroup[];
   teams: CompositionTeam[];
+  /** Empty while the video server is off. */
+  streams: EventStream[];
   permissions: { manage: boolean; add_group: boolean };
+}
+
+/**
+ * A channel as a team has it: its own, or what it has of an event, which is the channel of the
+ * group it plays in, or every channel of the event when it observes.
+ */
+export interface TeamChannel {
+  /** The TAK group: the team's slug, or the channel of its group (the event's first for observers). */
+  group: string;
+  /** Every TAK group the team's devices have through it. */
+  groups: string[];
+  /** The team takes part in the event as an observer. */
+  observes: boolean;
+  kind: "team" | "event";
+  name: string;
+  event_id: string | null;
 }
 
 export interface TeamEvents {
@@ -357,6 +390,8 @@ export interface VideoStreamSummary {
   regenerated_at: string | null;
   /** Its channel exists now: the video server takes its keys and ATAK lists it. */
   valid: boolean;
+  /** The organisers of its event show it to every group. */
+  every_group: boolean;
   live: VideoLive | null;
   can_use: boolean;
   can_manage: boolean;
@@ -370,12 +405,7 @@ export interface VideoServerAddress {
   srt_port: number;
 }
 
-export interface VideoChannel {
-  /** The TAK group: the team's slug or the event's group name. */
-  group: string;
-  kind: "team" | "event";
-  name: string;
-  event_id: string | null;
+export interface VideoChannel extends TeamChannel {
   phase: EventPhase | null;
   streams: VideoStreamSummary[];
 }
@@ -402,7 +432,10 @@ export interface VideoStreamDetail {
   label: string;
   name: string;
   path: string;
-  channel: { group: string; kind: "team" | "event"; name: string; phase: EventPhase | null };
+  /** The channels of its team that TAK Server lists it to. */
+  channel: { group: string; groups: string[]; observes: boolean; kind: "team" | "event"; name: string; phase: EventPhase | null };
+  /** Listed to every group of its event, the others included. */
+  every_group: boolean;
   valid: boolean;
   live: VideoLive | null;
   server: VideoServerAddress;
@@ -485,12 +518,7 @@ export interface MapUploadResult {
   terms?: MapTerms;
 }
 
-export interface MapChannel {
-  /** The TAK group: the team's slug or the event's group name. */
-  group: string;
-  kind: "team" | "event";
-  name: string;
-  event_id: string | null;
+export interface MapChannel extends TeamChannel {
   phase: EventPhase | null;
   maps: MapSource[];
   can_edit: boolean;
@@ -531,6 +559,8 @@ export interface TeamDataPackage {
   submitted_at: string | null;
   /** The team's channels it is stored for. */
   channels: string[];
+  /** Stored for channels the team does not have as well: a device that observes sent it. */
+  elsewhere: boolean;
   sender: FileSender;
   can_delete: boolean;
 }
@@ -552,14 +582,18 @@ export interface TeamMission {
   locked: boolean;
   /** Files can be added and taken out. */
   writable: boolean;
+  /** The team may add a file from TeamTAK: not to a mission of channels it only observes. */
+  can_add: boolean;
   created_at: string | null;
   /** Null for a locked mission. */
   files: TeamMissionFile[] | null;
 }
 
 export interface TeamFiles {
-  /** Where a file can be sent: the team's channel and those of the events running. */
-  channels: { group: string; kind: "team" | "event"; name: string }[];
+  /** The team's channel and what it has of the events running; a file is sent where `can_send`. */
+  channels: (TeamChannel & { can_send: boolean })[];
+  /** The team, or an access the viewer may use, observes a running event. */
+  observing: boolean;
   data_packages: TeamDataPackage[];
   missions: TeamMission[];
   max_bytes: number;

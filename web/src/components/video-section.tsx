@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { EventPhaseBadge } from "@/components/badges";
+import { TeamChannelName } from "@/components/event-groups";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -60,6 +61,11 @@ function StreamRow({ stream, onOpen }: { stream: VideoStreamSummary; onOpen: (st
         <p className="truncate text-sm font-medium">
           {stream.label}
           {!stream.own && <span className="font-normal text-muted-foreground"> · {t("video.byTeam", { team: stream.team_name })}</span>}
+          {stream.every_group && (
+            <Badge variant="outline" className="ml-2 align-middle font-normal text-muted-foreground" title={t("video.everyGroupHelp")}>
+              {t("video.everyGroup")}
+            </Badge>
+          )}
         </p>
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <span className="font-mono">{stream.path}</span>
@@ -84,7 +90,7 @@ function ChannelBlock({ channel, onOpen }: { channel: VideoChannel; onOpen: (str
         <h3 className="text-sm font-medium">
           {channel.kind === "team" ? t("video.channel.team") : t("video.channel.event", { name: channel.name })}
         </h3>
-        <span className="font-mono text-xs text-muted-foreground">{channel.group}</span>
+        <TeamChannelName channel={channel} />
         {channel.phase && <EventPhaseBadge phase={channel.phase} />}
       </div>
       {channel.kind === "event" && channel.phase === "scheduled" && (
@@ -127,6 +133,7 @@ function AddStreamForm({ teamId, channels, onCreated }: { teamId: string; channe
   }
 
   const events = channels.filter((c) => c.kind === "event" && c.event_id);
+  const chosen = events.find((c) => c.event_id === channel);
   return (
     <form onSubmit={(e) => void submit(e)} className="flex flex-wrap items-end gap-2 border-t pt-4">
       <div className="min-w-52 flex-1 space-y-1.5">
@@ -161,7 +168,10 @@ function AddStreamForm({ teamId, channels, onCreated }: { teamId: string; channe
         <PlusIcon />
         {pending ? t("common.working") : t("video.add.submit")}
       </Button>
-      <p className="w-full text-xs text-muted-foreground">{t("video.add.help")}</p>
+      <p className="w-full text-xs text-muted-foreground">
+        {t("video.add.help")}
+        {chosen && <> {chosen.observes ? t("video.add.eventHelpObserver") : t("video.add.eventHelp")}</>}
+      </p>
     </form>
   );
 }
@@ -199,7 +209,7 @@ export function VideoSection({ team }: { team: Team }) {
           </Alert>
         )}
         {video.channels.map((channel) => (
-          <ChannelBlock key={channel.group} channel={channel} onOpen={(s) => setOpen({ id: s.id, title: s.label })} />
+          <ChannelBlock key={channel.event_id ?? channel.group} channel={channel} onOpen={(s) => setOpen({ id: s.id, title: s.label })} />
         ))}
         {video.permissions.create && (
           <AddStreamForm
@@ -342,7 +352,13 @@ function StreamBody({ stream, onChanged, onClose }: { stream: VideoStreamDetail;
         <TabsContent value="view" className="space-y-3 pt-2">
           <Alert>
             <AlertTitle>{t("video.view.atakTitle")}</AlertTitle>
-            <AlertDescription>{t("video.view.atakText", { channel: stream.channel.group })}</AlertDescription>
+            <AlertDescription>
+              {stream.channel.observes
+                ? t("video.view.atakObserver")
+                : stream.every_group
+                  ? t("video.view.atakEveryGroup")
+                  : t("video.view.atakText", { channel: stream.channel.group })}
+            </AlertDescription>
           </Alert>
           <dl className="rounded-lg border bg-card px-3 text-sm">
             <UrlField label={PROTOCOL_NAME.rtsp} help={t("video.view.rtspHelp")} url={view.urls.rtsp} secret={view.key} />

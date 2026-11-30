@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { EventPhaseBadge } from "@/components/badges";
+import { TeamChannelName } from "@/components/event-groups";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -301,7 +302,7 @@ function ChannelBlock({ channel, onEdit, reload }: { channel: MapChannel; onEdit
         <h3 className="text-sm font-medium">
           {channel.kind === "team" ? t("maps.channel.team") : t("maps.channel.event", { name: channel.name })}
         </h3>
-        <span className="font-mono text-xs text-muted-foreground">{channel.group}</span>
+        <TeamChannelName channel={channel} />
         {channel.phase && <EventPhaseBadge phase={channel.phase} />}
         {channel.can_edit && (
           <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onEdit(channel)}>
@@ -438,7 +439,7 @@ export function MapsSection({ team }: { team: Team }) {
         {data.permissions.add_sources && <p className="text-xs text-muted-foreground">{t("maps.addSource.help", { max: data.limits.files })}</p>}
         {results.length > 0 && <UploadResults results={results} />}
         {data.channels.map((channel) => (
-          <ChannelBlock key={channel.group} channel={channel} onEdit={setEditing} reload={reload} />
+          <ChannelBlock key={channel.event_id ?? channel.group} channel={channel} onEdit={setEditing} reload={reload} />
         ))}
         <ul className="list-disc space-y-1 border-t pt-4 pl-5 text-xs text-muted-foreground">
           <li>{t("maps.notes.atak")}</li>

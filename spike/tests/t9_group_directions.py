@@ -14,7 +14,10 @@ seen, receives nothing). Checked here on the running stack:
   5. an observer: an open session moved from its team to team_READ + X_READ + Y_READ;
   6. what OUT-only and IN-only members get of a video feed, a device profile, a file and
      a mission of the group, and what a player can learn of an observer through the API;
-  7. a 48-character group name (Y), its 53-character `_READ` and a 61-character profile.
+  7. a 48-character group name (Y), its 53-character `_READ` and a 61-character profile;
+  8. the observer of the rule of 2026-11-30: an account in cn=<team>, cn=X_READ and cn=Y_READ,
+     seen by its team alone, which switches its team's channel off as ATAK's Channels tool
+     does (PUT /Marti/api/groups/active), then back on.
 
 Lines starting with "finding:" record behaviour the plan did not predict; they are checks
 too, so that a later TAK Server version that behaves differently makes this script fail.
@@ -506,6 +509,114 @@ check(obs.connected and m["obs"] == {"t"} and got_obs == [(TEAM, "IN"), (TEAM, "
       f"same session, an ordinary member of its team again: receives {sorted(m['obs'])}, groups {got_obs}")
 check(all(client.connected for client in c.values()),
       "every session stayed connected throughout" + "".join(f" — {k}: {cl.error}" for k, cl in c.items() if not cl.connected))
+
+print("\n== 8. An observer that keeps its team's channel, and switches it off on the device")
+# The rule of 2026-11-30 (docs/PLAN.md): an observer stays in cn=<team>, like any access of its
+# team, and gets cn=<channel>_READ for every group of the event. Whether its team sees it is
+# then the person's choice, in ATAK's Channels tool, which switches a channel off with
+# PUT /Marti/api/groups/active (SubscriptionApi.setActiveGroups in the 5.8 bytecode): the
+# groups as groups/all?useCache=true gave them, each with its `active` flag.
+
+
+def channels(user: str) -> list[dict]:
+    return my_groups(user, "?useCache=true")
+
+
+def active_flags(user: str) -> list[tuple[str, str, bool]]:
+    return sorted((g.get("name", "?"), g.get("direction", "?"), bool(g.get("active"))) for g in channels(user))
+
+
+def switch_channel(user: str, client: TakClient, name: str, on: bool) -> int:
+    """What ATAK's Channels tool sends when a channel is ticked or unticked."""
+    groups = channels(user)
+    for g in groups:
+        if g.get("name") == name:
+            g["active"] = on
+    st, _ = api("PUT", f"/Marti/api/groups/active?clientUid={quote(client.uid)}", cert=identity(user), body=groups)
+    return st
+
+
+t0 = time.time()
+ldap_member(f"{X}_READ", "t9-obs", "add")
+ldap_set_group(f"{Y}_READ", ["t9-obs"])
+refresh("t9-obs")
+time.sleep(SETTLE)
+m = matrix(c)
+show_matrix(m)
+got_obs = session_groups("t9-obs")
+print(f"   obs in subscriptions/all: {got_obs}")
+check(got_obs == sorted([(TEAM, "IN"), (TEAM, "OUT"), (X, "OUT"), (Y, "OUT")]) and session_uid("t9-obs") == uid_obs,
+      "obs in cn=team, cn=X_READ and cn=Y_READ: its team in both directions, X and Y OUT only, same session")
+check(m["obs"] == {"a", "c", "d", "y", "t"}, "obs receives the members of X (a, c, d), of Y (y) and of its team (t)")
+check(seen_by(m, "obs") == {"t"}, "obs is received by its own team (t) and by nobody of X or Y")
+flags = active_flags("t9-obs")
+print(f"   obs's channels as its device reads them (name, direction, active): {flags}")
+check(all(on for _, _, on in flags), "every channel is switched on by default: an observer is seen by its team until it acts")
+
+t0 = time.time()
+st = switch_channel("t9-obs", obs, TEAM, False)
+print(f"   obs switches its team's channel off: PUT /Marti/api/groups/active → HTTP {st}")
+check(st == 200, "TAK Server accepts the channel switched off")
+last = t.wait_silence_from(obs, t0, 40)
+check(last is not None, "t stops receiving obs" + (f" ({max(0.0, last - t0):.1f} s after the call)" if last else ""))
+told = sorted({ty for ts, ty, xml in t.other_types(t0) if obs.uid in xml})
+print(f"   what t was told about obs besides positions: {told or 'nothing'}")
+time.sleep(SETTLE)
+m = matrix(c)
+show_matrix(m)
+check(obs.connected and session_uid("t9-obs") == uid_obs, f"obs's session was not cut{'' if obs.connected else ' — ' + str(obs.error)}")
+check(seen_by(m, "obs") == set(), "nobody receives obs any more, its own team included")
+check({"a", "c", "d", "y"} <= m["obs"], "obs still receives X (a, c, d) and Y (y)")
+check("t" not in m["obs"], "finding: with its team's channel off, obs no longer receives its team either (a channel is off both ways)")
+got_obs = session_groups("t9-obs")
+flags = active_flags("t9-obs")
+print(f"   obs in subscriptions/all: {got_obs}\n   obs's channels as its device reads them: {flags}")
+check((TEAM, "IN", False) in flags and (TEAM, "OUT", False) in flags and (X, "OUT", True) in flags,
+      "the device reads its team's channel as off and the others as on")
+check(got_obs == sorted([(X, "OUT"), (Y, "OUT")]),
+      "finding: subscriptions/all no longer lists the team among the session's groups while its channel is off")
+
+# What the platform does after any change of groups must not switch the channel back on.
+t0 = time.time()
+refresh("t9-obs")
+time.sleep(SETTLE)
+check(not t.received_from(obs, t0 + 1), "a refresh of the account's groups (the platform's call) leaves the channel off")
+
+# The device reconnects: the choice belongs to the account, not to the connection.
+obs.close()
+time.sleep(2)
+obs = c["obs"] = connect_user("t9-obs")
+t0 = time.time()
+time.sleep(SETTLE)
+m = matrix(c)
+check(seen_by(m, "obs") == set() and {"a", "c", "d", "y"} <= m["obs"],
+      "finding: after the device reconnects, its team's channel is still off (the choice is kept with the account)")
+
+# The end of the event: the platform takes the read-only groups away. The channel the person
+# switched off stays off: it is theirs to switch back on.
+t0 = time.time()
+ldap_member(f"{X}_READ", "t9-obs", "delete")
+ldap_set_group(f"{Y}_READ", [])
+refresh("t9-obs")
+time.sleep(SETTLE)
+m = matrix(c)
+flags = active_flags("t9-obs")
+print(f"   after the event (only cn=team left): obs receives {sorted(m['obs'])}, is received by {sorted(seen_by(m, 'obs'))}, channels {flags}")
+still_off = seen_by(m, "obs") == set()
+check(obs.connected, f"obs stays connected with its only channel off{'' if obs.connected else ' — ' + str(obs.error)}")
+print("   finding: once the event is over, " + ("the team's channel is still off: obs stays hidden from its team until it switches it back on"
+                                                if still_off else "TAK Server switched the team's channel back on by itself"))
+
+t0 = time.time()
+st = switch_channel("t9-obs", obs, TEAM, True)
+first = t.wait_first_from(obs, t0, 40)
+check(st == 200 and first is not None,
+      f"obs switches its team's channel back on (HTTP {st}): t sees it again" + (f" ({first - t0:.1f} s after the call)" if first else ""))
+time.sleep(SETTLE - 2)
+m = matrix(c)
+got_obs = session_groups("t9-obs")
+check(obs.connected and m["obs"] == {"t"} and got_obs == [(TEAM, "IN"), (TEAM, "OUT")],
+      f"an ordinary member of its team again: receives {sorted(m['obs'])}, groups {got_obs}")
 
 for client in c.values():
     client.close()

@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { ApiError, type EventGroupsApi, type Synced } from "@/lib/api";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
 import { isChannelPart, MAX_GROUP_PART_LEN, slugify, typedChannelPart } from "@/lib/names";
-import type { CompositionTeam, EventComposition, EventGroup, PlacedAccess, Placement, TeamEvent } from "@/lib/types";
+import type { CompositionTeam, EventComposition, EventGroup, EventStream, PlacedAccess, Placement, TeamChannel, TeamEvent } from "@/lib/types";
 
 /** The look of a `<select>`, the one of the fields around it. */
 export const selectClass =
@@ -45,7 +45,9 @@ function codeAmong<Code extends string>(error: unknown, codes: readonly Code[]):
 
 /**
  * What an observer is and what it is not, said wherever one is chosen and wherever a team
- * sees that it, or one of its accesses, observes: one sentence, the rest on request.
+ * sees that it, or one of its accesses, observes: one sentence, the rest on request. The
+ * server hides an observer from the event's groups, never from its own team: that is the
+ * person's choice on the device, and the text says how.
  */
 export function ObserverLimits({ className = "" }: { className?: string }) {
   const { t } = useTranslation();
@@ -68,6 +70,7 @@ export function ObserverLimits({ className = "" }: { className?: string }) {
       {more && (
         <ul id={id} className="mt-1.5 list-disc space-y-1 pl-4">
           <li>{t("events.observer.limits.seen")}</li>
+          <li>{t("events.observer.limits.team")}</li>
           <li>{t("events.observer.limits.sends")}</li>
           <li>{t("events.observer.limits.lastPosition")}</li>
           <li>{t("events.observer.limits.mesh")}</li>
@@ -76,6 +79,20 @@ export function ObserverLimits({ className = "" }: { className?: string }) {
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * The channel of a team as the video, maps and files sections name it: its own, the channel of
+ * the group it plays in, or every channel of the event for a team that observes.
+ */
+export function TeamChannelName({ channel }: { channel: Pick<TeamChannel, "group" | "groups" | "observes"> }) {
+  const { t } = useTranslation();
+  if (!channel.observes) return <span className="font-mono text-xs wrap-anywhere text-muted-foreground">{channel.group}</span>;
+  return (
+    <span className="text-xs text-muted-foreground">
+      {t("events.channels.observes")} <span className="font-mono wrap-anywhere">{channel.groups.join(", ")}</span>
+    </span>
   );
 }
 
@@ -544,6 +561,68 @@ function TeamPlacements({
   );
 }
 
+/** The video streams declared for the event: where each is listed, and the choice to show it to every group. */
+function EventStreams({
+  streams,
+  groups,
+  editable,
+  busy,
+  groupsApi,
+  change,
+}: {
+  streams: EventStream[];
+  groups: EventGroup[];
+  editable: boolean;
+  busy: boolean;
+  groupsApi: EventGroupsApi;
+  change: Change;
+}) {
+  const { t } = useTranslation();
+  const listedTo = (stream: EventStream) => {
+    if (stream.team_observes) return t("events.groups.streams.teamObserves");
+    if (stream.every_group) return t("events.groups.streams.everyGroup");
+    return groups
+      .filter((group) => stream.group_ids.includes(group.id))
+      .map((group) => group.name)
+      .join(", ");
+  };
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <p className="text-sm font-medium">{t("events.groups.streams.title")}</p>
+      <ul className="space-y-1.5">
+        {streams.map((stream) => (
+          <li key={stream.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 text-sm break-words">
+              <span className="font-medium">{stream.label}</span>{" "}
+              <span className="text-xs text-muted-foreground">
+                {t("events.groups.streams.byTeam", { team: stream.team_name })} · {t("events.groups.streams.listedTo")} {listedTo(stream)}
+              </span>
+            </p>
+            {editable && !stream.team_observes && (
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={stream.every_group}
+                  disabled={busy}
+                  aria-label={t("events.groups.streams.toggle", { stream: stream.label })}
+                  onChange={(e) => {
+                    const shown = e.target.checked;
+                    const done = shown ? t("events.groups.streams.shown", { stream: stream.label }) : t("events.groups.streams.hidden", { stream: stream.label });
+                    void change(() => groupsApi.showStream(stream.id, shown), done);
+                  }}
+                />
+                {t("events.groups.streams.toggleLabel")}
+              </label>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">{t("events.groups.streams.help")}</p>
+    </div>
+  );
+}
+
 /** The composition once loaded: the groups, then each team and its accesses. */
 function Composition({
   event,
@@ -562,7 +641,7 @@ function Composition({
   const [renaming, setRenaming] = useState<EventGroup | null>(null);
   const [deleting, setDeleting] = useState<EventGroup | null>(null);
   const [busy, setBusy] = useState(false);
-  const { groups, teams, permissions } = composition;
+  const { groups, teams, streams, permissions } = composition;
   const editable = permissions.manage;
 
   const change: Change = async (action, done) => {
@@ -633,6 +712,10 @@ function Composition({
         </ul>
         {editable && <p className="text-xs text-muted-foreground">{t("events.groups.placeHelp")}</p>}
       </div>
+      {/* With a single group and nobody observing, a stream is listed to everyone already. */}
+      {streams.length > 0 && (groups.length > 1 || streams.some((stream) => stream.every_group)) && (
+        <EventStreams streams={streams} groups={groups} editable={editable} busy={busy} groupsApi={groupsApi} change={change} />
+      )}
       <ObserverLimits className="border-t pt-3" />
 
       {adding && <AddGroupDialog event={event} groupsApi={groupsApi} onClose={() => setAdding(false)} refresh={refresh} />}

@@ -687,7 +687,7 @@ function InvitationItem({ team, event, reload }: { team: Team; event: TeamEvent;
           </p>
           <p className="text-xs text-muted-foreground">
             {observes ? (
-              // A team that observes is not told who plays, and nobody will see it.
+              // A team that observes is not told who plays, and no team of the event will see it.
               t("events.invitation.effectObserver")
             ) : (
               <>

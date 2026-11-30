@@ -12,8 +12,9 @@
 //! applied here:
 //!
 //! - a team sees what TAK Server would hand its devices now: the data packages and the missions
-//!   whose groups meet the team's groups (its own, and those of the events it takes part in
-//!   while they run);
+//!   whose groups meet the team's groups (its own and, for each event it takes part in while it
+//!   runs, the channel of the group it plays in, or every channel when it observes: TAK Server
+//!   hands a group's files to whoever has the group, whatever the direction);
 //! - never anything of a password-protected or invite-only mission: such a mission is listed
 //!   locked, without its files, and those files are left out of the data packages too; so are
 //!   the archives TAK Server makes of deleted missions;
@@ -21,7 +22,8 @@
 //!   sent through TeamTAK, and a leader what the team sent (through TeamTAK or with its TAK
 //!   accesses), never another team's file;
 //! - an upload always names its group: without one, a file sent with the administrator's
-//!   certificate would be stored for every group.
+//!   certificate would be stored for every group. A team sends to the channels it plays in,
+//!   never to those it only observes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};

@@ -96,7 +96,7 @@ pub fn event_standing(language: &str, observes: bool, channel: &str) -> String {
 /// Where the organisers of an event put a single access of a team.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccessPlace {
-    /// Sees every group of the event, seen by nobody.
+    /// Sees every group of the event, seen by none of them; its own team still sees it.
     Observer,
     /// A player of a group that may not be its team's.
     Group { name: String, channel: String },
@@ -579,8 +579,15 @@ mod tests {
             assert!(standing[0].contains("evt-drill-261205-red") && !standing[1].contains("{{"), "{language}: {standing:?}");
             assert_ne!(standing[0], standing[1]);
         }
-        assert!(event_visibility("en", true, "c").contains("nobody sees them"));
-        assert!(event_visibility("fr", true, "c").contains("personne ne les voit"));
+        assert!(event_visibility("en", true, "c").contains("no team of the event sees them"));
+        assert!(event_visibility("fr", true, "c").contains("aucune équipe de l'événement ne les voit"));
+        // An observer is not hidden from its own team by the server: the texts say so.
+        for language in ["en", "fr"] {
+            assert!(
+                !event_visibility(language, true, "c").contains("nobody")
+                    && !event_visibility(language, true, "c").contains("personne ne")
+            );
+        }
         assert_eq!(event_visibility("xx", false, "c"), event_visibility("en", false, "c"), "unknown language: English");
     }
 

@@ -291,6 +291,9 @@
     "hostedBy": "Organisé par {{team}}",
     "organizedByAdmin": "Organisé par l'administration de la plateforme",
     "channel": "Canal dans ATAK et iTAK pendant l'événement :",
+    "channels": {
+      "observes": "Observateurs · tous les canaux de l'événement :"
+    },
     "pendingSync": "Enregistré, mais le serveur TAK est injoignable : la modification sera appliquée automatiquement dans la minute.",
     "phase": {
       "scheduled": "À venir",
@@ -340,7 +343,7 @@
       "others": "Participent aussi : {{teams}}.",
       "first": "Aucune autre équipe n'a encore accepté.",
       "effect": "Si vous acceptez, vos membres et les leurs se voient sur le serveur TAK pendant la durée de l'événement.",
-      "effectObserver": "Si vous acceptez, les appareils de votre équipe voient toutes les équipes de l'événement pendant sa durée, et aucune équipe ne les voit.",
+      "effectObserver": "Si vous acceptez, les appareils de votre équipe voient toutes les équipes de l'événement pendant sa durée, et aucune équipe de l'événement ne les voit. Vos membres se voient toujours entre eux sur le canal de votre équipe.",
       "accept": "Accepter",
       "decline": "Refuser",
       "accepted": "Votre équipe participe à l'événement « {{event}} ».",
@@ -419,13 +422,14 @@
       "accessObserver": "observateur : tous les canaux de l'événement"
     },
     "observer": {
-      "summary": "Pendant l'événement, un observateur voit tous les groupes et reste invisible sur la carte et dans le chat des autres appareils, y compris ceux de sa propre équipe.",
+      "summary": "Pendant l'événement, un observateur voit tous les groupes de l'événement et reste invisible sur leur carte et dans leur chat. Sa propre équipe le voit toujours sur le canal de l'équipe, sauf si la personne coupe ce canal sur son appareil.",
       "more": "En savoir plus",
       "less": "Réduire",
       "limits": {
-        "seen": "Pour être vue, la personne se connecte avec un autre accès, placé dans un groupe.",
-        "sends": "Sa position et ses messages de chat n'arrivent à personne.",
-        "lastPosition": "Sa dernière position reste sur les autres appareils jusqu'à ce qu'elle expire.",
+        "seen": "Pour être vue par un groupe de l'événement, la personne se connecte avec un autre accès, placé dans ce groupe.",
+        "team": "Pour se cacher aussi de sa propre équipe, la personne coupe le canal de l'équipe sur son appareil : dans ATAK, outil Channels (Canaux), décocher le canal de l'équipe. Les canaux sont actifs par défaut : l'équipe voit donc un observateur jusque-là. Un canal coupé ne montre plus l'équipe non plus, et avec un accès partagé il est coupé pour tous les appareils de l'équipe à la fois.",
+        "sends": "Sa position et ses messages de chat n'arrivent qu'à sa propre équipe, et à personne une fois le canal de l'équipe coupé.",
+        "lastPosition": "Quand un accès devient observateur pendant l'événement, sa dernière position reste sur les appareils des groupes de l'événement jusqu'à ce qu'elle expire.",
         "mesh": "Des appareils sur le même réseau local peuvent encore se voir sans passer par le serveur (réseau maillé d'ATAK).",
         "api": "Quelqu'un qui interroge directement l'API de TAK Server peut lister sa session : il est caché sur la carte et dans le chat, pas ailleurs.",
         "files": "N'envoyez rien depuis l'appareil (fichiers, paquets de données, missions) : cela révélerait l'observateur et arriverait à tous les groupes qu'il observe."
@@ -466,6 +470,18 @@
         "accessObserver": "{{access}} est observateur. Les chefs de son équipe sont prévenus par e-mail.",
         "accessTeam": "{{access}} suit de nouveau son équipe. Les chefs de son équipe sont prévenus par e-mail."
       },
+      "streams": {
+        "title": "Flux vidéo",
+        "help": "Un flux apparaît dans ATAK pour le groupe où joue son équipe. Montrez-le à tous les groupes quand tout le monde en a besoin (un drone au-dessus de toute la zone) ; ses adresses ne changent pas.",
+        "byTeam": "par {{team}}",
+        "listedTo": "Listé à :",
+        "everyGroup": "tous les groupes",
+        "teamObserves": "tous les groupes (son équipe observe)",
+        "toggle": "Montrer « {{stream}} » à tous les groupes",
+        "toggleLabel": "Tous les groupes",
+        "shown": "« {{stream}} » est maintenant listé à tous les groupes",
+        "hidden": "« {{stream}} » n'est de nouveau listé qu'au groupe de son équipe"
+      },
       "add": {
         "open": "Ajouter un groupe",
         "title": "Nouveau groupe dans « {{event}} »",
@@ -499,6 +515,8 @@
     "unreachable": "Le serveur vidéo ne répond pas : impossible de savoir pour l'instant quels flux sont en direct.",
     "none": "Aucun flux pour l'instant.",
     "byTeam": "par {{team}}",
+    "everyGroup": "Tous les groupes",
+    "everyGroupHelp": "Les organisateurs de l'événement montrent ce flux à tous les groupes.",
     "addresses": "Adresses",
     "declaredOn": "Déclaré le {{date}}",
     "regeneratedOn": "Clés changées le {{date}}",
@@ -526,12 +544,14 @@
       "channel": "Canal",
       "submit": "Déclarer",
       "help": "Le nom qu'affiche ATAK. Il donne aussi la fin de l'adresse du flux (drone-1). Chaque flux a ses propres clés : une pour diffuser, une pour regarder.",
+      "eventHelp": "Pour un événement, TAK Server liste le flux au groupe où joue votre équipe, et les organisateurs peuvent le montrer à tous les groupes. Ses adresses ne changent pas si l'équipe change de groupe.",
+      "eventHelpObserver": "Votre équipe observe cet événement : TAK Server liste le flux à tous les groupes de l'événement.",
       "pendingSync": "Le flux est déclaré, mais TAK Server n'a pas encore pu être prévenu : il apparaîtra dans ATAK d'ici une minute."
     },
     "dialog": {
       "description": "Où diffuser ce flux, et où le regarder.",
       "teamChannel": "{{path}}, sur le canal de l'équipe.",
-      "eventChannel": "{{path}}, sur le canal de l'événement « {{event}} »."
+      "eventChannel": "{{path}}, pour l'événement « {{event}} »."
     },
     "inactive": {
       "title": "Ce flux ne fonctionne pas en ce moment",
@@ -554,6 +574,8 @@
     "view": {
       "atakTitle": "Rien à saisir dans ATAK",
       "atakText": "TAK Server liste ce flux aux membres du canal {{channel}}, et à personne d'autre : il apparaît parmi les vidéos du serveur dans ATAK. Les adresses ci-dessous servent aux autres lecteurs.",
+      "atakEveryGroup": "TAK Server liste ce flux à tous les groupes de l'événement, comme l'ont choisi ses organisateurs : il apparaît parmi les vidéos du serveur dans ATAK. Les adresses ci-dessous servent aux autres lecteurs.",
+      "atakObserver": "Votre équipe observe cet événement : TAK Server liste ce flux à tous les groupes de l'événement. Il apparaît parmi les vidéos du serveur dans ATAK. Les adresses ci-dessous servent aux autres lecteurs.",
       "rtspHelp": "ATAK, iTAK, VLC",
       "srtHelp": "VLC, ffmpeg (UDP)",
       "rtmpHelp": "anciens lecteurs",
@@ -639,7 +661,7 @@
       "teamTitle": "Cartes du canal de l'équipe",
       "teamDescription": "Les appareils de l'équipe reçoivent ces cartes de TAK Server.",
       "eventTitle": "Cartes de « {{name}} »",
-      "eventDescription": "Les appareils de toutes les équipes participantes reçoivent ces cartes pendant l'événement.",
+      "eventDescription": "Les appareils de toutes les équipes participantes reçoivent ces cartes pendant l'événement, quel que soit leur groupe : le canal de chaque groupe les reçoit, observateurs compris.",
       "done": "Cartes enregistrées",
       "pendingSync": "Enregistré, mais TAK Server n'a pas encore pu être prévenu : il le sera d'ici une minute.",
       "emptyCatalogue": "Le catalogue est vide : un administrateur ajoute des sources de cartes depuis l'administration.",
@@ -727,6 +749,9 @@
     "sending": "Envoi…",
     "download": "Télécharger {{name}}",
     "tooLarge": "Ce fichier dépasse {{size}}, le maximum accepté par ce serveur.",
+    "observerReminder": "L'équipe, ou l'un de ses accès, observe un événement. N'envoyez rien depuis un appareil qui observe (fichiers, data packages, missions) : ce serait enregistré pour tous les groupes qu'il observe, sous son nom.",
+    "elsewhere": "+ d'autres canaux",
+    "elsewhereHelp": "Aussi enregistré pour des canaux que votre équipe n'a pas : un appareil qui observe l'a envoyé à tous les groupes qu'il observe.",
     "sender": {
       "teamtak": "envoyé par {{name}} via TeamTAK",
       "tak": "envoyé par {{name}}"
@@ -740,6 +765,7 @@
       "eventChannel": "Événement « {{name}} »",
       "send": "Envoyer un fichier",
       "help": "Jusqu'à {{size}}. ATAK le liste parmi les data packages du serveur pour les appareils du canal. Un fichier qui n'est pas un data package (PDF, KML, image) est emballé dans un data package pour qu'ATAK puisse l'importer.",
+      "observes": "Votre équipe observe « {{name}} » : les fichiers de tous les groupes de l'événement sont listés ici, et elle n'envoie rien à l'événement depuis TeamTAK.",
       "none": "Aucun data package sur les canaux de l'équipe.",
       "sent": "{{name}} envoyé à TAK Server",
       "sentWrapped": "Envoyé à TAK Server dans le data package {{name}}"
@@ -754,6 +780,7 @@
       "locked": "Mot de passe",
       "lockedHelp": "Protégée par un mot de passe : ses fichiers ne s'affichent que dans ATAK, pour qui a le mot de passe.",
       "readOnly": "Lecture seule",
+      "observed": "En observation",
       "add": "Ajouter un fichier",
       "added": "{{name}} ajouté à {{mission}}",
       "remove": {
@@ -923,6 +950,7 @@
       "groups_refreshed": "Groupes transmis à l'appareil connecté",
       "video_feed_added": "Flux vidéo listé dans TAK Server",
       "video_feed_updated": "Adresse d'un flux vidéo mise à jour dans TAK Server",
+      "video_feed_relisted": "Flux vidéo listé à d'autres groupes dans TAK Server",
       "video_feed_removed": "Flux vidéo retiré de TAK Server",
       "video_stopped": "Appareils déconnectés d'un flux vidéo",
       "device_profile_added": "Profil d'appareil créé dans TAK Server",
@@ -1517,6 +1545,8 @@
       "video_stream_keys_viewed": "Adresses et clés d'un flux vidéo affichées",
       "video_stream_regenerated": "Clés d'un flux vidéo changées",
       "video_stream_removed": "Flux vidéo supprimé",
+      "video_stream_shown_to_every_group": "Flux vidéo montré à tous les groupes d'un événement",
+      "video_stream_shown_to_its_group": "Flux vidéo montré au seul groupe de son équipe",
       "reconciliation_requested": "Vérification du serveur TAK demandée",
       "settings_changed": "Réglages modifiés",
       "service_restarted": "Service redémarré",
@@ -1704,6 +1734,7 @@
     "event_started": "L'événement a commencé : ses groupes ne peuvent plus être supprimés.",
     "first_event_group": "Le premier groupe d'un événement ne peut pas être supprimé.",
     "shared_access_follows_team": "Un accès partagé, c'est toute l'équipe : il ne peut pas être placé à part. Placez plutôt l'équipe.",
+    "observers_send_nothing": "Votre équipe observe cet événement : elle n'y envoie rien depuis TeamTAK, où son nom apparaîtrait à tous les groupes qu'elle observe.",
     "internal": "Le serveur a rencontré un problème inattendu. Veuillez réessayer.",
     "agent_unavailable": "L'agent de l'hôte ne répond pas : rien n'a été fait. Vérifiez-le sur le serveur (docker compose ps agent).",
     "agent_busy": "L'agent de l'hôte est occupé par une autre action (une sauvegarde ou un redémarrage). Réessayez dans un instant.",

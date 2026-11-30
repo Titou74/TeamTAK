@@ -48,7 +48,8 @@ reach it over the Docker network.
 - **Teams.** One team is one TAK group (its name is the channel shown in ATAK and iTAK, see
   [Channels on the devices](#channels-on-the-devices)). By default an
   administrator approves team requests and sets the member cap; that is the only approval step,
-  and it can be turned off. A team leader invites members by e-mail, up to the cap.
+  and it can be turned off. A team leader invites members by e-mail, up to the cap. The name of a
+  team that was once active is never given to another team, even once it is deleted.
 - **TAK accesses.** The leader picks the mode: one shared identity for the team (the default), or
   one account per member. In either mode the leader can add named external accesses for people
   outside the platform. Each access can be handed over as a QR code, as a username and password, or as a
@@ -60,11 +61,15 @@ reach it over the Docker network.
   the account.
 - **Cross-team events.** A team leader creates an event with a start and an end and invites other
   teams; each invited team's leader accepts or declines. No administrator is involved. While the
-  event runs, every TAK account of the host and of the teams that accepted is also in a group
-  named `evt-<event name>`, which ATAK and iTAK show as one more channel: the teams see each
-  other. The group appears at the start and disappears at the end by itself, on devices that stay
-  connected; nothing is added to any zip. A team that leaves, is removed or is suspended loses it
-  at once. Dates are entered and shown in the browser's time zone and stored in UTC.
+  event runs, every TAK account of the host and of the teams that accepted is also in a group of
+  the event, which ATAK and iTAK show as one more channel, named
+  `evt-<event name>-<YYMMDD>`: the teams see each other. The group appears at the start and
+  disappears at the end by itself, on devices that stay connected; nothing is added to any zip.
+  A team that leaves, is removed or is suspended loses it at once. Dates are entered and shown
+  in the browser's time zone and stored in UTC.
+  An event can have several groups (factions that must not see each other) and observers, who
+  see every group and are seen by none of them: see
+  [Event groups and observers](#event-groups-and-observers).
   An administrator can also organise an event from the administration area (`organizer = admin`
   in the `events` table): it has no host team, and the administrator puts active teams in it
   directly, with no invitation to answer, takes them out, changes the dates, ends it or cancels
@@ -72,21 +77,25 @@ reach it over the Docker network.
   administrators are then told. An event hosted by a team stays the team's to run: an
   administrator can only cancel it.
 - **Video streams.** A member or a leader declares a stream (a drone, a camera, a phone) for the
-  team's channel or for an event's; it gets an address to publish to and one to watch from, each
-  with its own key, and TAK Server lists it to the members of that channel, so ATAK shows it
-  without anything to type ([Video streams](#video-streams)).
+  team's channel or for an event; it gets an address to publish to and one to watch from, each
+  with its own key, and TAK Server lists it to the members of the team's channel, or of the
+  group the team plays in for an event's stream, so ATAK shows it without anything to type
+  ([Video streams](#video-streams)).
 - **Maps.** The administrators keep a catalogue of map sources; a team's leaders pick the team's
-  maps from it, and an event's organisers the event's. TAK Server hands them to the devices of
-  that channel, as device profiles, when ATAK starts and connects, and ATAK lists them among its
-  maps ([Maps](#maps)).
+  maps from it, and an event's organisers the event's, which go to every group of the event. TAK
+  Server hands them to the devices of each channel, as device profiles, when ATAK starts and
+  connects, and ATAK lists them among its maps ([Maps](#maps)).
 - **Team files.** A team's members see the TAK Server files of the team's channels (data
   packages, files of Data Sync missions), download them, and send files to them, from the team
   page ([Team files](#team-files)).
 - **Reconciliation.** PostgreSQL is the source of truth. After every change, every minute, and at
   the instant an event starts or ends, a pass compares it with OpenLDAP and TAK Server and corrects
-  the difference: accounts, group memberships, passwords, certificates that should not work,
-  sessions left with no group, the video feeds TAK Server lists, the devices still using a
-  video stream that no longer works, and the device profiles that carry the maps. A pass reads
+  the difference: accounts, group memberships (a player's group, or its read-only form for an
+  observer), passwords, certificates that should not work, sessions left with no group, with a
+  group in the wrong direction or without a group they must have (unless the person switched
+  that channel off on the device), the video feeds TAK Server lists and the groups it lists
+  each to, the devices still using a video stream that no longer works, and the device profiles
+  that carry the maps. A pass reads
   every TAK access and every group of OpenLDAP in one search each, more than the 500 entries
   OpenLDAP answers by default: `install.sh` lifts that limit for the platform's and TAK Server's
   service accounts at every start (`deploy/ldap/service_limits.ldif`). What a pass corrects without the platform having asked for
@@ -119,6 +128,119 @@ The group is switched on from the start (`x509useGroupCacheDefaultActive`), and 
 group when it appears. With a shared identity, a channel switched off on one device is off for all
 the devices of the team (phase 0).
 
+**A channel switched off is the person's choice, and the server's doing.** When a channel is
+unticked in ATAK's Channels tool, the device sends its groups back with their `active` flags
+(`PUT /Marti/api/groups/active?clientUid=…`). TAK Server keeps the choice with the account, not
+with the connection: it holds after the device reconnects, and after the platform asks TAK Server
+to read the account's groups again. A channel that is off is off both ways: the account is no
+longer received by the members of that group, who are told it left (a `t-x-d-d` message), and no
+longer receives them; its session stays open, and `subscriptions/all` stops listing that group
+for it. The platform leaves that choice alone: a pass that finds a session without a group the
+directory gives asks TAK Server what the account switched off
+(`GET /Marti/api/groups/user?username=…`, each group with its `active` flag) and refreshes the
+session only for a group that is missing without having been switched off. Checked on TAK Server
+5.8 with scripted devices (`spike/tests/t9_group_directions.py`, section 8); when the account was
+left with its team's channel alone, TAK Server switched it back on by itself.
+
+**A channel name is set once and never given twice.** Data Sync missions, points and files hang
+on the name of a TAK group, and TAK Server keeps them after the group is gone: whoever got the
+name again would get them. So:
+
+- a team's channel is the slug of its name (lowercase, accents folded, 32 characters at most);
+- an event's channel is `evt-<name part>-<YYMMDD>`: the slug of the event's name cut to 24
+  characters, which the organiser may change in the creation form, and the day the event starts
+  as entered, in the organiser's time zone. It stays when the dates of the event move.
+  Events created before version 1.4 keep their `evt-<event name>`;
+- a group added to an event has `<event's channel>-<group part>` (12 characters at most), 48
+  characters in all at most. Renaming a group changes the name TeamTAK shows, never its channel;
+- the table `channel_names` holds every name ever given, to a team once it is active or to a
+  group of an event: a new team or event whose channel is in it is refused (`team_name_taken`,
+  `event_name_taken`, `channel_name_taken`). Only a group deleted before its event starts gives
+  its name back, since nothing ever existed in TAK Server under it.
+
+## Event groups and observers
+
+An event starts with one group, named after it. Its organisers (the leaders of the host team, or
+the administrators for an event they organise) can add groups, ten at most, at any time while the
+event is open, before or during it: factions that must not see each other, "Blue force" and "Red
+force" for instance. A group can be deleted only before the event starts, and never the first.
+
+- **Placements.** The organisers place each team, the host included, in a group or among the
+  **observers**; a team nobody placed is in the first group. The group can be chosen with the
+  invitation. They can also place a single individual or external access apart from its team, in
+  another group or as an observer: a supervisor is usually an external access of the host team
+  placed as an observer. A shared access is its team and always follows it. Placements change
+  at any time while the event is open; the next pass, run with the request, applies them to the
+  devices connected, without cutting them.
+- **TAK Server's group directions.** A device sends to the groups it has IN and receives from
+  those it has OUT; a message from A reaches B when A has a group IN that B has OUT. TAK Server
+  derives the directions from the name of the LDAP group, with its default settings
+  (`readGroupSuffix`, `writeGroupSuffix`; nothing is changed in `CoreConfig.xml`): `cn=X` gives
+  the TAK group `X` in both directions, `cn=X_READ` gives `X` OUT only. Channel names are
+  lowercase, so none ends in a suffix by accident.
+- **A player** of a group is in `cn=<channel>` of that group, besides its team's group: it sees
+  the members of its group and they see it, and it has nothing of the other groups.
+- **An observer**, while the event runs, is in `cn=<channel>_READ` for the channel of every group
+  of the event, and stays in `cn=<team>` like any access of its team: it receives every group of
+  the event and none of them receives it. To be seen by a group, the person connects with
+  another access, placed as a player. Before and after the event the access is an ordinary
+  access of its team. An access is never in a group and in its read-only form at once.
+- **Its own team still sees an observer**, on the team's channel, and a whole team that observes
+  keeps seeing itself: the server does not hide an access from its team. Hiding from the team is
+  the person's choice on the device: in ATAK's Channels tool, they switch the team's channel off
+  (see [Channels on the devices](#channels-on-the-devices)), and the team stops receiving them
+  at once. Three things follow, which the pages state: channels are on by default, so an
+  observer is seen by its team until the person acts; a channel switched off no longer shows the
+  team to the observer either; with a shared access the choice applies to every device of the
+  team at once.
+- **What an observer is not.** Its position and its chat messages reach no group of the event,
+  since TAK Server has no IN group there to route them to; they reach its own team while the
+  team's channel is on. Four limits are stated wherever an observer is chosen and on the page of
+  the team whose access observes:
+  - the last position of an access made an observer during the event stays on the devices of the
+    event's groups until it goes stale: TAK Server tells them nothing;
+  - devices on the same local network still see each other without the server (ATAK's mesh
+    networking);
+  - an observer is hidden on the map and in the chat, not from TAK Server's API: with their own
+    certificate on 8443, a member of a group it watches can list its session
+    (`/Marti/api/subscriptions/all`, `/Marti/api/contacts/all`: callsign, TAK username, IP
+    address, groups), though not read its position. No setting of TAK Server closes this, and
+    ATAK needs 8443;
+  - what an observer's device sends to the server over HTTP is neither hidden nor kept to one
+    group: a data package it uploads is stored for every group it watches, under its TAK
+    username, and it appears among the subscribers of a mission it joins. An observer sends
+    nothing from the device.
+- **What TAK Server hands by group, whatever the direction**: video feeds, device profiles, files
+  of Enterprise Sync and Data Sync missions go to every account that has the group, OUT only
+  included. An observer gets the video, the maps and the files of every group it watches, with
+  nothing more to do ([Video streams](#video-streams), [Maps](#maps),
+  [Team files](#team-files)).
+- **Who sees the composition.** The organisers and the administrators see every group, every
+  team and every access placed apart (`GET …/events/{id}/placements`), observers included. A
+  participating team is shown its own group and channel, the teams that play in that same group,
+  and where its own accesses stand (a member: their own access); nothing of the other groups or
+  of who observes. A team that observes is listed to no other team. E-mails name the channel of
+  the team they are written to.
+- **In the database**: `event_groups` (display name, channel, position; the lowest position is the
+  first group, whose channel `events.group_name` also holds) and `event_placements` (a team or an
+  access, as a player of a group or as an observer). A placement of a team that left the event is
+  forgotten with its participation.
+- **In the reconciliation.** The groups of each access at a given time are computed by one pure
+  function (`teamtak_core::events::access_groups`) from the events, their groups and the
+  placements, read in one database snapshot. TAK Server lists a session's groups with their
+  direction (`/Marti/api/subscriptions/all`): a pass compares both, so a player made an observer,
+  whose group keeps its name and loses a direction, has its open session refreshed
+  (`GET /Marti/api/groups/update/{username}`) within seconds, never cut. The LDAP group of the
+  new place is written before the old one is removed, so the account is never without a group.
+  What the start or the end of an event calls for is the schedule at work, not drift: every
+  channel of the event and the read-only memberships. The group of an access's own team is never
+  among them: an access keeps it whatever it does in an event.
+
+Left out for now: reordering groups, a role seen by everyone that sees nothing (`_WRITE`), and
+visibility between two groups that goes one way only. Still to be checked on a real device: how
+ATAK's Channels tool shows a group received only and a 48-character name, and that unticking the
+team's channel there does what the scripted devices did.
+
 ## Video streams
 
 The video server, MediaMTX, runs next to TAK Server when `VIDEO=on` (the default of a new
@@ -126,10 +248,13 @@ installation; [configuration](configuration.md#video-server)). It carries the st
 platform decides which exist and who may use them.
 
 - **A stream is declared.** On the team page, a leader or a member gives it a name ("Drone 1") and
-  a channel: the team's, or that of an event the team takes part in and that is not over. Its path
-  on the video server is `<channel>/<name>`, for example `alpha/drone-1` or
-  `evt-exercise/drone-1`. A team has at most 20 streams per channel. A member manages (changes the
-  keys of, deletes) the streams they declared, a leader every stream of the team.
+  says what it is for: the team's channel, or an event the team takes part in and that is not
+  over. Its path on the video server is `<channel>/<name>`, with the team's channel or the
+  event's own (the one of its first group), for example `alpha/drone-1` or
+  `evt-exercise-261205/drone-1`. The path is set when the stream is declared and never changes:
+  it says nothing of the group the team plays in. A team has at most 20 streams of its own and
+  20 per event, and a name serves once in an event. A member manages (changes the keys of,
+  deletes) the streams they declared, a leader every stream of the team.
 - **Two keys of its own.** One to publish (`publish` user), one to watch (`view` user). They are
   not TAK passwords: RTSP, RTMP and SRT send them unencrypted, and a key that leaks opens that one
   stream, never a TAK account. They are derived from `APP_SECRET`, the stream's identifier and a
@@ -150,12 +275,27 @@ platform decides which exist and who may use them.
   runs and the team takes part. It is the rule of the team's TAK groups, applied at the same
   instants. Outside it, the keys are refused.
 - **In ATAK by itself.** The reconciliation registers each valid stream in TAK Server's video
-  manager, for the channel's group only (`POST /Marti/api/video?group=…`), with the view address
-  and RTSP over TCP. TAK Server hands a feed to the devices that share a group with it, so a
-  stream shows up in ATAK among the server's videos for the channel's members and nobody else; an
-  event's streams appear at its start and leave at its end. New keys update the address there.
-  Feeds whose identifier does not start with `teamtak-video-` were registered by someone else and
-  are left alone.
+  manager, for its groups only (`POST /Marti/api/video?group=…`, one `group` per group), with the
+  view address and RTSP over TCP. TAK Server hands a feed to the devices that have one of its
+  groups, so a stream shows up in ATAK among the server's videos for those members and nobody
+  else; an event's streams appear at its start and leave at its end. New keys update the address
+  there. Feeds whose identifier does not start with `teamtak-video-` were registered by someone
+  else and are left alone.
+- **Which groups.** A stream of a team's channel is listed to the team's group. A stream declared
+  for an event is listed to the channel of the group its team plays in; to every channel of the
+  event when its team observes; and to every channel when the organisers of the event show it to
+  every group (the panel "Groups and observers" of the event, `PUT …/events/{id}/streams/{stream}`,
+  recorded in the audit log on the team of the stream). Devices that observe get it through the
+  groups they watch. When the team is moved to another group, the stream follows it: the group
+  it left stops listing it at the next pass, the one it joins lists it, and a drone keeps
+  publishing to the same address with the same key.
+- **Changing the groups of a feed.** TAK Server sets the groups of a feed when it creates it,
+  never changes them afterwards and does not give them back (`VideoConnectionManagerV2`, 5.8).
+  The platform therefore remembers the groups each feed was last registered for
+  (`video_streams.listed_groups`); a feed registered for other groups than it must have is
+  removed and registered again under the same identifier (journal: "Video stream listed to other
+  groups in TAK Server"). A team of another group is told the stream exists only while TAK
+  Server lists it to its own devices, and never its keys.
 - **Devices cut when a stream stops working.** The video server checks a key when a device
   connects, not afterwards. *Change the keys* and *Delete* disconnect at once whoever publishes
   to or watches the stream; at the end of an event, when a team is suspended or deleted, the
@@ -203,16 +343,19 @@ server or to the phone in advance.
   aerial photographs, and OpenTopoMap. A restricted source can still be added, by an
   administrator or by a team's leaders; it is flagged wherever it is picked.
 - **Who picks.** A team's leaders pick the maps of the team's channel, an event's organisers the
-  maps of the event's channel (the leaders of the host team, from the catalogue and their team's
-  own sources, or the administrators for an event they organise, from the catalogue), at most 30
-  per channel. Every member sees them and can download them.
+  maps of the event (the leaders of the host team, from the catalogue and their team's own
+  sources, or the administrators for an event they organise, from the catalogue), at most 30
+  per team and per event. The maps of an event are the same for every group of the event. Every
+  member sees them and can download them.
 - **Device profiles.** The reconciliation keeps one device profile in TAK Server per group that
   has maps and exists now (TAK Server 5.8's device profiles, `/Marti/api/device/profile`):
-  - `teamtak-maps-<group>`, applied on connection, for that group only. A device that asks for
+  - `teamtak-maps-<channel>`, applied on connection, for that group only. A device that asks for
     its profiles (`GET /Marti/api/device/profile/connection?clientUid=…&syncSecago=…`, with its
     certificate on 8443) gets the profiles of the groups of its streaming connection, as a data
-    package that ATAK imports by itself. An event's profile exists from its start to its end, like
-    its group; a suspended team has none.
+    package that ATAK imports by itself. A running event has one such profile per group, each
+    with the maps of the event: every channel gets them from the start to the end, a group added
+    while the event runs from the pass that follows, and a device that observes through the
+    groups it watches. A suspended team has none.
   - `teamtak-enrollment`, applied at enrollment, for the group of every active team. It holds one
     preference file, which turns on ATAK's *Apply TAK Server profile updates*
     (`deviceProfileEnableOnConnect`): it is off in ATAK by default, and ATAK then asks for no
@@ -253,8 +396,10 @@ and members (not to an administrator outside the team: they are the team's, like
 credentials).
 
 - **What a team sees is what its devices would get now.** A file or a mission is listed when its
-  groups meet the team's: the team's own group, and the group of each event it takes part in
-  while the event runs. The platform reads TAK Server with an administrator's certificate, which
+  groups meet the team's: the team's own group and, for each event it takes part in while the
+  event runs, the channel of the group it plays in, or every channel of the event when the team
+  observes. An access placed apart from its team is not counted: the page is the team's. The
+  platform reads TAK Server with an administrator's certificate, which
   sees every file and every mission, so it applies that rule itself, at every request, on what
   TAK Server answers: `GET /Marti/sync/search` (keys, sizes, senders) joined with
   `GET /Marti/api/files/metadata` (the groups of each upload) by content, name and time, and
@@ -264,9 +409,12 @@ credentials).
   so are the archives TAK Server keeps of deleted missions (`ARCHIVED_MISSION`). This is needed:
   the administrator's certificate gets a protected mission's files without its password (checked
   on 5.8). Downloads go through the platform, which checks again each time.
-- **Sending.** Any member of an active team sends a file to the team's channel or to that of an
-  event running: it is stored for that group only (`Groups=` on `POST /Marti/sync/missionupload`:
-  without it, an upload with the administrator's certificate would be stored for every group).
+- **Sending.** Any member of an active team sends a file to the team's channel or, for an event
+  running, to the channel of the group the team plays in: it is stored for that group only
+  (`Groups=` on `POST /Marti/sync/missionupload`: without it, an upload with the administrator's
+  certificate would be stored for every group). A team that observes an event sends nothing to
+  it from TeamTAK, neither a file nor a file added to a mission of a channel it only watches
+  (`observers_send_nothing`): TAK Server would show the team's name to every group it watches.
   A file that is not a data package (a PDF, a KML, a picture) is wrapped in one, a manifest and
   the file, so that ATAK imports it. A member also adds a file to a mission the team sees, unless
   it is protected or read-only (its default role does not write): the file is stored for the
@@ -277,6 +425,12 @@ credentials).
   file. A data package is removed by its key, never by its content: several uploads can share one.
   Taking a file out of a mission only unlinks it. The table `team_files` records who of which team
   sent what through the platform, since TAK Server records the platform's own account.
+- **A file stored for several channels.** A device sends a data package without naming a group,
+  and TAK Server stores it for every group of its account, directions ignored: what a device that
+  observes sends goes to every group it watches and to its team. Each team is shown the file with
+  the channels it has itself, and a mark when there are others, without their names; only the
+  team that sent it removes it, for everyone at once. The page reminds a team that observes, or
+  whoever may use an access that does, to send nothing from that device.
 - **Size.** A file sent from a team page is limited by a setting (**Monitoring, Settings**,
   100 MB by default, at most TAK Server's own 400 MB, `enterpriseSyncSizeLimitMB`). The platform
   reads the request whole before sending it on: a large file uses that much memory for a moment.

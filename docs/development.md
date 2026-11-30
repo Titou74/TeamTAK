@@ -6,10 +6,10 @@
 crates/core/      domain rules, reconciliation, alert rules, LDAP and TAK Server adapters, zips (no HTTP, no SQL)
 crates/server/    the API, the database, e-mail, the monitoring loop, the `teamtak` binary; migrations/, tests/
 crates/agent/     the host agent (`teamtak-agent`) and the report it produces
-web/              React + TypeScript + Vite, Tailwind, shadcn/ui, react-i18next
+web/              React + TypeScript + Vite, Tailwind, shadcn/ui, react-i18next; tests/ (unit tests)
 deploy/           Docker Compose, Caddy, OpenLDAP bootstrap files, TAK Server configuration, scripts
 scripts/          test runners
-spike/            the phase 0 validation stack, kept as a record
+spike/            the phase 0 stack (TAK Server and OpenLDAP alone), where TAK Server is checked
 docs/             this documentation, the plan and the phase reports
 ```
 

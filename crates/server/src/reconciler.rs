@@ -13,9 +13,10 @@
 //! gives the right result.
 //!
 //! Video streams follow the same clock: a pass gives TAK Server the feeds of the streams
-//! valid at its time, and disconnects from the video server whoever still uses a stream
-//! that is not. So do maps: a pass gives TAK Server the device profiles of the groups that
-//! exist at its time.
+//! valid at its time, each for the groups it must be listed to then (the group its team
+//! plays in, for a stream of an event), and disconnects from the video server whoever still
+//! uses a stream that is not. So do maps: a pass gives TAK Server the device profiles of
+//! the groups that exist at its time, one per channel of each running event.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -164,7 +165,8 @@ impl Reconciler {
 
         let mut events: Vec<ScheduledEvent> = rows
             .iter()
-            .map(|(_, starts_at, ends_at)| ScheduledEvent {
+            .map(|(id, starts_at, ends_at)| ScheduledEvent {
+                id: *id,
                 starts_at: *starts_at,
                 ends_at: *ends_at,
                 cancelled_at: None,
@@ -249,8 +251,11 @@ impl Reconciler {
         // With the video server turned off, TAK Server must list none of its streams.
         let video_feeds = match &self.video {
             Some(server) => {
+                // The groups of an event's stream come from the same reading of the events
+                // as the groups of the accounts: its team's group, as placed there.
+                let by_id: BTreeMap<Uuid, ScheduledEvent> = events.iter().map(|e| (e.id, e.clone())).collect();
                 let streams = video::valid_streams(&self.db, now).await?;
-                video::desired_feeds(&streams, &server.endpoints, self.secrets.mac_key())
+                video::desired_feeds(&streams, &by_id, &server.endpoints, self.secrets.mac_key())
             }
             None => Vec::new(),
         };
@@ -314,6 +319,9 @@ impl Reconciler {
         let automatic = matches!(trigger, Trigger::Periodic | Trigger::Startup | Trigger::Schedule) && !finishing_a_change;
         let options = PassOptions { max_unknown_accounts: automatic.then_some(AUTOMATIC_DELETION_LIMIT) };
         let mut report = run_pass_with(&desired, self.directory.as_ref(), self.tak.as_ref(), options).await;
+        // TAK Server does not give the groups of a feed back: what this pass registered is
+        // remembered at once, whatever becomes of the rest of the pass.
+        video::remember_registered(&self.db, &report.registered_feeds).await;
         if let Some(server) = &self.video {
             // The video server is not a backend of the reconciliation: it being down is a
             // service down (monitoring), not a synchronisation failing.
@@ -479,8 +487,8 @@ struct Due {
     /// Channels of the events that started or ended in between, every group of each.
     channels: BTreeSet<String>,
     /// Memberships that appear or disappear with them, as (LDAP group, username): a channel
-    /// for a player, `<channel>_READ` for an observer, and for an observer its team's group
-    /// swapped with `<team>_READ`.
+    /// for a player, `<channel>_READ` for an observer. Never the group of an access's own
+    /// team: it keeps it whatever it does in an event.
     memberships: BTreeSet<(String, String)>,
 }
 
@@ -502,11 +510,14 @@ fn is_scheduled(change: &Change, due: &Due) -> bool {
         Change::MemberAdded { group, username } | Change::MemberRemoved { group, username } => {
             due.memberships.contains(&(group.clone(), username.clone()))
         }
+        // A feed names every group it is listed to: all of them must be due.
         Change::VideoFeedAdded { .. }
         | Change::VideoFeedRemoved { .. }
         | Change::VideoStopped { .. }
         | Change::DeviceProfileAdded { .. }
-        | Change::DeviceProfileRemoved { .. } => change.group().is_some_and(|g| due.channels.contains(g)),
+        | Change::DeviceProfileRemoved { .. } => {
+            change.group().is_some_and(|groups| !groups.is_empty() && groups.split(", ").all(|g| due.channels.contains(g)))
+        }
         _ => false,
     }
 }
@@ -588,6 +599,7 @@ mod tests {
         ];
         let (blue, red) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let event = ScheduledEvent {
+            id: Uuid::from_u128(7),
             starts_at: START,
             ends_at: START + time::Duration::hours(2),
             cancelled_at: None,
@@ -611,12 +623,13 @@ mod tests {
         assert!(is_scheduled(&added("evt-exercise-261205", "alpha-shared"), &due));
         assert!(is_scheduled(&added("evt-exercise-261205-red", "bravo-shared"), &due));
         assert!(is_scheduled(&removed("evt-exercise-261205", "alpha-shared"), &due), "and leaves it at the end");
-        // The observer enters every channel read-only, and swaps its team's group for the
-        // read-only one: none of that is drift.
-        for group in ["evt-exercise-261205_READ", "evt-exercise-261205-red_READ", "alpha_READ"] {
+        // The observer enters every channel read-only: none of that is drift. Its team's
+        // group is not the schedule's to touch: it keeps it.
+        for group in ["evt-exercise-261205_READ", "evt-exercise-261205-red_READ"] {
             assert!(is_scheduled(&added(group, "alpha-x-supervisor"), &due), "{group}");
         }
-        assert!(is_scheduled(&removed("alpha", "alpha-x-supervisor"), &due));
+        assert!(!is_scheduled(&removed("alpha", "alpha-x-supervisor"), &due), "an observer taken out of its team by nobody");
+        assert!(!is_scheduled(&added("alpha_READ", "alpha-x-supervisor"), &due), "nor made read-only in it");
         // Anything else found by the same pass is still drift.
         assert!(!is_scheduled(&added("evt-exercise-261205-red", "alpha-shared"), &due), "a team in the other group's channel");
         assert!(!is_scheduled(&added("evt-exercise-261205", "alpha-x-supervisor"), &due), "an observer made a player by nobody");
@@ -645,6 +658,15 @@ mod tests {
             let edited = Change::DeviceProfileUpdated { name, group: channel.into() };
             assert!(!is_scheduled(&edited, &due), "a profile changed by nobody is drift");
         }
+        // A stream listed to several groups when the event starts: its team observes, or
+        // the organisers show it to every group.
+        let every = "evt-exercise-261205, evt-exercise-261205-red";
+        let shown = Change::VideoFeedAdded { path: "evt-exercise-261205/cam".into(), group: every.into() };
+        assert!(is_scheduled(&shown, &due), "every group of the event was due");
+        let beyond = Change::VideoFeedAdded { path: "evt-exercise-261205/cam".into(), group: format!("{every}, alpha") };
+        assert!(!is_scheduled(&beyond, &due), "one group that was not due is enough for drift");
+        let moved = Change::VideoFeedRelisted { path: "evt-exercise-261205/cam".into(), group: "evt-exercise-261205-red".into() };
+        assert!(!is_scheduled(&moved, &due), "the schedule never moves a stream to another group");
         let elsewhere = Change::VideoFeedAdded { path: "alpha/cam".into(), group: "alpha".into() };
         assert!(!is_scheduled(&elsewhere, &due), "a team's stream is not the schedule's");
     }

@@ -43,14 +43,14 @@
   },
   "event_visibility": {
     "player": "les membres de votre équipe et ceux des autres équipes du même canal se voient sur le serveur TAK, du début à la fin de l'événement. Le canal s'appelle {{channel}} : il apparaît tout seul dans ATAK et iTAK et disparaît à la fin.",
-    "observer": "votre équipe est observatrice : du début à la fin de l'événement, ses membres voient toutes les équipes de l'événement sur le serveur TAK et personne ne les voit. Canaux de l'événement : {{channel}}. Ils apparaissent tout seuls dans ATAK et iTAK et disparaissent à la fin."
+    "observer": "votre équipe est observatrice : du début à la fin de l'événement, ses membres voient toutes les équipes de l'événement sur le serveur TAK et aucune équipe de l'événement ne les voit ; ils se voient toujours entre eux sur le canal de votre équipe. Canaux de l'événement : {{channel}}. Ils apparaissent tout seuls dans ATAK et iTAK et disparaissent à la fin."
   },
   "event_standing": {
     "player": "Ses membres sont sur le canal {{channel}} pendant la durée de l'événement.",
-    "observer": "Elle participe en observatrice : ses membres voient toutes les équipes de l'événement et personne ne les voit."
+    "observer": "Elle participe en observatrice : ses membres voient toutes les équipes de l'événement et aucune d'elles ne les voit."
   },
   "event_access_placement": {
-    "observer": "Il est maintenant observateur : pendant l'événement, il voit toutes les équipes de l'événement et personne ne le voit, pas même votre équipe. Avant et après l'événement, c'est un accès ordinaire de votre équipe.",
+    "observer": "Il est maintenant observateur : pendant l'événement, il voit toutes les équipes de l'événement et aucune d'elles ne le voit. Votre équipe le voit toujours sur le canal de l'équipe, sauf si la personne coupe ce canal sur son appareil (dans ATAK : outil Channels). Avant et après l'événement, c'est un accès ordinaire de votre équipe.",
     "group": "Il joue maintenant dans le groupe « {{group}} » (canal {{channel}}), quel que soit le groupe de votre équipe : pendant l'événement, il voit les équipes de ce groupe et elles le voient.",
     "with_team": "Il suit de nouveau votre équipe : dans l'événement, il est là où se trouve votre équipe."
   },

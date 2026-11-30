@@ -14,6 +14,10 @@
 //! administrator puts in it take part at once, without an invitation to answer
 //! (`/admin/events/…`).
 //!
+//! Video, maps and files follow the groups: the pages of a team ask [`open_events_of`] where
+//! the team stands in each event, and name the channel of its group (every channel of the
+//! event for a team that observes), never `events.group_name`.
+//!
 //! Nothing here writes to OpenLDAP or TAK Server. A handler changes the database, then runs
 //! a reconciliation pass, which gives each account the groups it must have at that instant
 //! (`Reconciler::desired`). The start and the end of an event are applied the same way, by
@@ -50,6 +54,7 @@ use crate::locale::{self, AccessPlace, Template};
 use crate::maps;
 use crate::state::SharedState;
 use crate::teams::{apply_change, team_context, TeamContext};
+use crate::video;
 
 /// Events a team may host at the same time (scheduled or running).
 const MAX_OPEN_EVENTS_PER_TEAM: i64 = 20;
@@ -268,6 +273,7 @@ impl Composition {
     /// e-mail also asks where an invited team would stand.
     fn standing(&self, event: &EventRow, teams: impl IntoIterator<Item = Uuid>) -> ScheduledEvent {
         ScheduledEvent {
+            id: event.id,
             starts_at: event.starts_at,
             ends_at: event.ends_at,
             cancelled_at: event.cancelled_at,
@@ -348,6 +354,115 @@ async fn compositions(db: &sqlx::PgPool, event_ids: &[Uuid]) -> sqlx::Result<BTr
         }
     }
     Ok(by_event)
+}
+
+// ------------------------------------------------ where a team stands: video, maps and files
+
+/// The events as the rules of the groups read them, each with the teams that take part in
+/// it: its host and those that accepted.
+pub async fn standings(db: &sqlx::PgPool, event_ids: &[Uuid]) -> sqlx::Result<BTreeMap<Uuid, ScheduledEvent>> {
+    let events: Vec<EventRow> = sqlx::query_as(concat!("SELECT ", event_columns!(), " FROM events e WHERE e.id = ANY($1)"))
+        .bind(event_ids)
+        .fetch_all(db)
+        .await?;
+    standings_of(db, &events).await
+}
+
+async fn standings_of(db: &sqlx::PgPool, events: &[EventRow]) -> sqlx::Result<BTreeMap<Uuid, ScheduledEvent>> {
+    let ids: Vec<Uuid> = events.iter().map(|e| e.id).collect();
+    let accepted: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT event_id, team_id FROM event_teams WHERE event_id = ANY($1) AND status = 'accepted'")
+            .bind(&ids)
+            .fetch_all(db)
+            .await?;
+    let mut compositions = compositions(db, &ids).await?;
+    Ok(events
+        .iter()
+        .map(|event| {
+            let teams =
+                event.host_team_id.into_iter().chain(accepted.iter().filter(|(e, _)| *e == event.id).map(|(_, team)| *team));
+            (event.id, compositions.remove(&event.id).unwrap_or_default().standing(event, teams))
+        })
+        .collect())
+}
+
+/// An event that is not over and that a team takes part in (it hosts it, or accepted), with
+/// where the team stands in it: what its video, maps and files pages go by.
+#[derive(Debug, Clone)]
+pub struct TeamEvent {
+    pub id: Uuid,
+    pub name: String,
+    /// The event's own channel, the one of its first group. Not what the team has: see
+    /// [`TeamEvent::channels`].
+    pub channel: String,
+    pub host_team_id: Option<Uuid>,
+    pub phase: EventPhase,
+    /// The event as the rules of the groups read it.
+    pub standing: ScheduledEvent,
+    /// The channels the team's devices have while the event runs: the one of the group it
+    /// plays in, or every channel of the event when it observes.
+    pub channels: Vec<String>,
+    /// The team takes part as an observer.
+    pub observes: bool,
+}
+
+impl TeamEvent {
+    pub fn is_running(&self) -> bool {
+        self.phase == EventPhase::Running
+    }
+
+    /// What every page says of the event's channel for this team: `group` is the channel of
+    /// the team's group (the event's first channel for a team that observes), `groups` every
+    /// channel its devices have.
+    pub fn channel_json(&self) -> serde_json::Map<String, Value> {
+        let said = json!({
+            "group": self.channels.first().unwrap_or(&self.channel),
+            "groups": self.channels,
+            "observes": self.observes,
+            "kind": "event",
+            "name": self.name,
+            "event_id": self.id,
+            "phase": self.phase.as_str(),
+        });
+        match said {
+            Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        }
+    }
+}
+
+/// The events of a team that are not over and that it takes part in, in the order they
+/// start.
+pub async fn open_events_of(db: &sqlx::PgPool, team_id: Uuid, now: OffsetDateTime) -> sqlx::Result<Vec<TeamEvent>> {
+    let rows: Vec<EventRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        event_columns!(),
+        " FROM events e LEFT JOIN event_teams p ON p.event_id = e.id AND p.team_id = $1
+          WHERE (e.host_team_id = $1 OR p.status = 'accepted') AND e.cancelled_at IS NULL AND e.ends_at > $2
+          ORDER BY e.starts_at, e.id"
+    ))
+    .bind(team_id)
+    .bind(now)
+    .fetch_all(db)
+    .await?;
+    let rows: Vec<EventRow> = rows.into_iter().filter(|e| e.phase(now).is_open()).collect();
+    let mut standings = standings_of(db, &rows).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|event| {
+            let standing = standings.remove(&event.id)?;
+            Some(TeamEvent {
+                id: event.id,
+                phase: event.phase(now),
+                channels: standing.team_channels(team_id),
+                observes: standing.team_is_observer(team_id),
+                name: event.name,
+                channel: event.group_name,
+                host_team_id: event.host_team_id,
+                standing,
+            })
+        })
+        .collect())
 }
 
 /// Who looks at an event.
@@ -1752,7 +1867,8 @@ async fn place_access(
 /// group, every team that takes part or is invited with the group it is placed in, and the
 /// individual and external accesses of the teams that take part, each with its placement
 /// when it has one apart from its team. An access is given by what recognises it (kind,
-/// label or member name, TAK username) and nothing else.
+/// label or member name, TAK username) and nothing else. With them, the video streams
+/// declared for the event, each with the groups TAK Server lists it to.
 async fn composition_view(state: &SharedState, event: &EventRow, manage: bool) -> ApiResult<Value> {
     let phase = event.phase(clock_now());
     let links = links_of(state, &[event.id]).await?.remove(&event.id).unwrap_or_default();
@@ -1802,9 +1918,14 @@ async fn composition_view(state: &SharedState, event: &EventRow, manage: bool) -
         .enumerate()
         .map(|(index, group)| composition.group_json(group, manage && group_deletion(phase, index == 0).is_ok()))
         .collect();
+    // The video streams the teams declared for the event: the organisers may show one to
+    // every group. None while the video server is off.
+    let streams =
+        if state.video.is_some() { video::event_streams_view(&state.db, event.id, &standing).await? } else { Vec::new() };
     Ok(json!({
         "groups": groups,
         "teams": teams,
+        "streams": streams,
         "permissions": {
             "manage": manage,
             "add_group": manage && composition.groups.len() < MAX_EVENT_GROUPS,
@@ -1999,6 +2120,34 @@ pub async fn admin_clear_access_placement(
 ) -> ApiResult<Json<Value>> {
     require_organized(&state, event_id).await?;
     place_access(&state, event_id, access_id, None, &admin).await.map(Json)
+}
+
+// ------------------------------------------------------------------- video of an event
+
+/// `PUT /api/teams/{id}/events/{event_id}/streams/{stream_id}`: a leader of the host shows a
+/// video stream declared for the event to every group, or to the group of its team only.
+pub async fn set_stream_audience(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id, stream_id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<video::StreamAudienceBody>,
+) -> ApiResult<Json<Value>> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    let event = open_event(&state, event_id).await?;
+    video::set_every_group(&state, event.id, &event.name, stream_id, body, &account).await.map(Json)
+}
+
+/// `PUT /api/admin/events/{id}/streams/{stream_id}`: the same, by an administrator, in an
+/// event they organise.
+pub async fn admin_set_stream_audience(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path((event_id, stream_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<video::StreamAudienceBody>,
+) -> ApiResult<Json<Value>> {
+    require_organized(&state, event_id).await?;
+    let event = open_event(&state, event_id).await?;
+    video::set_every_group(&state, event.id, &event.name, stream_id, body, &admin).await.map(Json)
 }
 
 // ------------------------------------------------------------------- maps of an event

@@ -117,6 +117,9 @@ api_errors! {
     FirstEventGroup => ("first_event_group", CONFLICT),
     /// A shared access is its team: it cannot be placed apart from it.
     SharedAccessFollowsTeam => ("shared_access_follows_team", CONFLICT),
+    /// The team observes the event: it sends nothing to its channels from TeamTAK, where
+    /// its name would show to the groups it watches.
+    ObserversSendNothing => ("observers_send_nothing", CONFLICT),
     /// The host agent is not installed or does not answer: nothing was done.
     AgentUnavailable => ("agent_unavailable", SERVICE_UNAVAILABLE),
     /// The host agent is in the middle of another action (a backup, a restart).

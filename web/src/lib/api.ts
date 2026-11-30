@@ -143,6 +143,9 @@ function eventGroupsApi(event: string) {
       placement
         ? json<Synced>("PUT", `${event}/placements/accesses/${accessId}`, placement)
         : json<Synced>("DELETE", `${event}/placements/accesses/${accessId}`),
+    /** Shows a stream declared for the event to every group, or to its team's group only. */
+    showStream: (streamId: string, everyGroup: boolean) =>
+      json<Synced & { every_group: boolean }>("PUT", `${event}/streams/${streamId}`, { every_group: everyGroup }),
   };
 }
 

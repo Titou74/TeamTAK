@@ -43,14 +43,14 @@
   },
   "event_visibility": {
     "player": "the members of your team and those of the other teams on the same channel see each other on the TAK server, from the start of the event to its end. The channel is named {{channel}}: it appears by itself in ATAK and iTAK and disappears at the end.",
-    "observer": "your team is an observer: from the start of the event to its end, its members see every team of the event on the TAK server and nobody sees them. Channels of the event: {{channel}}. They appear by themselves in ATAK and iTAK and disappear at the end."
+    "observer": "your team is an observer: from the start of the event to its end, its members see every team of the event on the TAK server and no team of the event sees them; they still see each other on your team's channel. Channels of the event: {{channel}}. They appear by themselves in ATAK and iTAK and disappear at the end."
   },
   "event_standing": {
     "player": "Its members are on the channel {{channel}} for the duration of the event.",
-    "observer": "It takes part as an observer: its members see every team of the event and nobody sees them."
+    "observer": "It takes part as an observer: its members see every team of the event and none of them sees its members."
   },
   "event_access_placement": {
-    "observer": "It is now an observer: while the event runs, it sees every team of the event and nobody sees it, your own team included. Before and after the event it is an ordinary access of your team.",
+    "observer": "It is now an observer: while the event runs, it sees every team of the event and none of them sees it. Your own team still sees it on the team's channel, unless the person switches that channel off on the device (in ATAK: the Channels tool). Before and after the event it is an ordinary access of your team.",
     "group": "It now plays in the group \"{{group}}\" (channel {{channel}}), whatever the group of your team: while the event runs, it sees the teams of that group and they see it.",
     "with_team": "It follows your team again: in the event, it is wherever your team is."
   },

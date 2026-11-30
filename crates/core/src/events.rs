@@ -10,7 +10,9 @@
 //! as a player of one group or as an observer of all of them, and a single access can be
 //! placed apart from its team ([`Placement`]). What an account sees and who sees it comes
 //! from the directions TAK Server gives to LDAP group names: a player is in `cn=<channel>`
-//! (seen and seeing), an observer in `cn=<channel>_READ` (seeing only).
+//! (seen and seeing), an observer in `cn=<channel>_READ` (seeing only). Every access stays in
+//! the group of its own team, an observer too: whether its team sees it is the person's
+//! choice on the device, which can switch that channel off.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -300,7 +302,8 @@ pub struct GroupChannel {
 pub enum Placement {
     /// A player of that group: seen by its members and seeing them.
     Group(Uuid),
-    /// Sees every group of the event and is seen by nobody, its own team included.
+    /// Sees every group of the event and is seen by none of them. It stays in the group of
+    /// its own team, as any access of that team.
     Observer,
 }
 
@@ -339,6 +342,7 @@ pub struct TakAccess<'a> {
 /// (the host and every team that accepted) and where the organisers placed them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScheduledEvent {
+    pub id: Uuid,
     pub starts_at: OffsetDateTime,
     pub ends_at: OffsetDateTime,
     pub cancelled_at: Option<OffsetDateTime>,
@@ -360,6 +364,29 @@ impl ScheduledEvent {
     /// The channel of a group of this event.
     pub fn channel_of(&self, group_id: Uuid) -> Option<&str> {
         self.groups.iter().find(|g| g.id == group_id).map(|g| g.channel.as_str())
+    }
+
+    /// Every channel of the event, the first group's first.
+    pub fn channels(&self) -> Vec<String> {
+        self.groups.iter().map(|g| g.channel.clone()).collect()
+    }
+
+    /// The channels the devices of a team have while the event runs, whatever the direction:
+    /// the channel of its group when it plays, every channel of the event when it observes,
+    /// none when it does not take part. It is what TAK Server hands the team by group and
+    /// not by direction: video feeds, device profiles, files and missions. An access placed
+    /// apart from its team is not counted: this is about the team.
+    pub fn team_channels(&self, team_id: Uuid) -> Vec<String> {
+        match self.team_placement(team_id) {
+            None => Vec::new(),
+            Some(Placement::Group(id)) => self.channel_of(id).map(str::to_string).into_iter().collect(),
+            Some(Placement::Observer) => self.channels(),
+        }
+    }
+
+    /// True when the team takes part as an observer.
+    pub fn team_is_observer(&self, team_id: Uuid) -> bool {
+        self.team_placement(team_id) == Some(Placement::Observer)
     }
 
     /// A placement as it applies: a group this event does not have (or no longer has) means
@@ -395,11 +422,13 @@ impl ScheduledEvent {
 
 /// The LDAP groups an access must be in at `now`.
 ///
-/// Outside events, the group of its team. For each running event its team takes part in:
-/// the channel of its group when it plays, or `<channel>_READ` for every group of the event
-/// when it observes. An access that observes at least one running event is also an observer
-/// of its own team (`<team>_READ` instead of `<team>`): nobody sees it, its team included,
-/// even while it plays in another event at the same time.
+/// Always the group of its team, in both directions. For each running event its team takes
+/// part in: the channel of its group when it plays, or `<channel>_READ` for every group of
+/// the event when it observes. An observer is thus received by nobody of the event and by
+/// its own team, on the team's channel: the server does not hide it from its team (the
+/// user's decision of 2026-11-30, in place of a swap of `<team>` for `<team>_READ`). The
+/// person hides from the team by switching the team's channel off on the device, which TAK
+/// Server remembers for the account.
 ///
 /// An access of a team that is not active (pending, rejected, suspended) has no group at
 /// all: it loses its event groups exactly as it loses its own, and gets them back when the
@@ -409,18 +438,14 @@ pub fn access_groups(access: &TakAccess<'_>, events: &[ScheduledEvent], now: Off
     if !access.team_is_active {
         return groups;
     }
-    let mut observes = false;
     for event in events.iter().filter(|e| e.is_running(now)) {
         match event.access_placement(access) {
             None => {}
             Some(Placement::Group(id)) => groups.extend(event.channel_of(id).map(str::to_string)),
-            Some(Placement::Observer) => {
-                observes = true;
-                groups.extend(event.groups.iter().map(|g| read_only_group(&g.channel)));
-            }
+            Some(Placement::Observer) => groups.extend(event.groups.iter().map(|g| read_only_group(&g.channel))),
         }
     }
-    groups.insert(if observes { read_only_group(access.team_slug) } else { access.team_slug.to_string() });
+    groups.insert(access.team_slug.to_string());
     groups
 }
 
@@ -444,8 +469,8 @@ pub fn groups_due(events: &[ScheduledEvent], since: OffsetDateTime, until: Offse
 
 /// The LDAP groups an access enters or leaves between `since` and `until` because of the
 /// schedule alone: those it must be in at one of the two instants and not at the other.
-/// They carry their suffix, and include the group of its team when the access starts or
-/// stops observing (`<team>` against `<team>_READ`).
+/// They carry their suffix (`<channel>_READ` for an observer). The group of its team is
+/// never among them: an access keeps it whatever it does in an event.
 pub fn memberships_due(
     access: &TakAccess<'_>,
     events: &[ScheduledEvent],
@@ -476,6 +501,7 @@ mod tests {
     /// An event whose groups have the given channels, the first one first.
     fn event(channels: &[&str], start: i64, end: i64, teams: &[&str]) -> ScheduledEvent {
         ScheduledEvent {
+            id: id(channels.first().copied().unwrap_or("no-group")),
             starts_at: at(start),
             ends_at: at(end),
             cancelled_at: None,
@@ -649,26 +675,51 @@ mod tests {
         assert_eq!(groups("alpha-x-supervisor", &events, 59), ["alpha"], "an ordinary access of its team before the start");
         assert_eq!(
             groups("alpha-x-supervisor", &events, 60),
-            ["alpha_READ", "evt-drill-red_READ", "evt-drill_READ"],
-            "OUT only in every group of the event, and in its own team's instead of the team's group"
+            ["alpha", "evt-drill-red_READ", "evt-drill_READ"],
+            "OUT only in every group of the event, and still in its own team's group"
         );
         assert_eq!(groups("alpha-x-supervisor", &events, 120), ["alpha"], "and again after the end");
         // The rest of its team plays as before.
         assert_eq!(groups("alpha-shared", &events, 90), ["alpha", "evt-drill"]);
         assert_eq!(groups("bravo-shared", &events, 90), ["bravo", "evt-drill-red"]);
-        // Never a channel and its read-only form at once.
+        // Never a channel and its read-only form at once, and never its team read-only.
         let held = groups("alpha-x-supervisor", &events, 90);
-        assert!(held.iter().all(|g| g.ends_with("_READ")), "{held:?}");
+        assert!(held.iter().all(|g| g == "alpha" || g.ends_with("_READ")), "{held:?}");
+        assert!(!held.contains(&"alpha_READ".to_string()), "the server does not hide an observer from its team");
     }
 
     #[test]
     fn a_whole_team_can_observe() {
         let events = [event(&["evt-drill", "evt-drill-red"], 0, 100, &["alpha", "bravo"]).team_observes("bravo")];
         for username in ["bravo-shared", "bravo-ann", "bravo-x-pilot"] {
-            assert_eq!(groups(username, &events, 10), ["bravo_READ", "evt-drill-red_READ", "evt-drill_READ"], "{username}");
+            assert_eq!(
+                groups(username, &events, 10),
+                ["bravo", "evt-drill-red_READ", "evt-drill_READ"],
+                "{username}: its members still see each other on the team's channel"
+            );
         }
         assert_eq!(events[0].team_placement(id("bravo")), Some(Placement::Observer));
         assert_eq!(groups("alpha-shared", &events, 10), ["alpha", "evt-drill"]);
+    }
+
+    #[test]
+    fn a_team_has_the_channel_of_its_group_or_every_channel_when_it_observes() {
+        let event = event(&["evt-drill", "evt-drill-red", "evt-drill-staff"], 0, 100, &["alpha", "bravo", "charlie"])
+            .team_in("bravo", "evt-drill-red")
+            .team_observes("charlie")
+            .access_observes("alpha-ann")
+            .access_in("alpha-bob", "evt-drill-red");
+        assert_eq!(event.channels(), ["evt-drill", "evt-drill-red", "evt-drill-staff"], "in the order of the groups");
+        assert_eq!(event.team_channels(id("alpha")), ["evt-drill"], "a team nobody placed: the first group");
+        assert_eq!(event.team_channels(id("bravo")), ["evt-drill-red"]);
+        assert_eq!(event.team_channels(id("charlie")), event.channels(), "a team that observes has them all");
+        assert!(event.team_is_observer(id("charlie")) && !event.team_is_observer(id("alpha")));
+        assert!(event.team_channels(id("delta")).is_empty(), "a team that does not take part has none");
+        assert!(!event.team_is_observer(id("delta")));
+        // The accesses of alpha placed apart change nothing to what the team has.
+        let gone = self::event(&["evt-drill", "evt-drill-red"], 0, 100, &["alpha"]).team_in("alpha", "evt-drill-old");
+        assert_eq!(gone.team_channels(id("alpha")), ["evt-drill"], "a group that is gone: the first group");
+        assert!(self::event(&[], 0, 100, &["alpha"]).team_channels(id("alpha")).is_empty());
     }
 
     #[test]
@@ -682,7 +733,7 @@ mod tests {
         assert_eq!(groups("alpha-bob", &events, 10), ["alpha", "evt-drill"], "the others follow the team");
         // A player in a team of observers: seen in its group, and by its team, which watches.
         assert_eq!(groups("bravo-x-guest", &events, 10), ["bravo", "evt-drill"]);
-        assert_eq!(groups("bravo-ann", &events, 10), ["bravo_READ", "evt-drill-red_READ", "evt-drill_READ"]);
+        assert_eq!(groups("bravo-ann", &events, 10), ["bravo", "evt-drill-red_READ", "evt-drill_READ"]);
         assert_eq!(events[0].access_placement(&access("alpha-ann")), Some(Placement::Group(id("evt-drill-red"))));
         assert_eq!(events[0].access_placement(&access("alpha-bob")), Some(Placement::Group(id("evt-drill"))));
     }
@@ -716,11 +767,11 @@ mod tests {
             event(&["evt-one", "evt-one-red"], 0, 100, &["alpha", "bravo"]).access_observes("alpha-ann"),
             event(&["evt-two"], 50, 200, &["alpha", "charlie"]),
         ];
-        assert_eq!(groups("alpha-ann", &events, 10), ["alpha_READ", "evt-one-red_READ", "evt-one_READ"]);
+        assert_eq!(groups("alpha-ann", &events, 10), ["alpha", "evt-one-red_READ", "evt-one_READ"]);
         assert_eq!(
             groups("alpha-ann", &events, 60),
-            ["alpha_READ", "evt-one-red_READ", "evt-one_READ", "evt-two"],
-            "hidden from its team and from the first event, seen in the second"
+            ["alpha", "evt-one-red_READ", "evt-one_READ", "evt-two"],
+            "hidden from the first event, seen in the second and by its team"
         );
         assert_eq!(groups("alpha-ann", &events, 150), ["alpha", "evt-two"], "the first event is over: seen by its team again");
         assert_eq!(groups("alpha-ann", &events, 200), ["alpha"]);
@@ -790,10 +841,11 @@ mod tests {
         assert_eq!(due("bravo-shared", 59, 60), ["evt-one-red"]);
         assert!(due("alpha-shared", 60, 80).is_empty(), "already applied by the pass run at the start");
         assert_eq!(due("alpha-shared", 80, 120), ["evt-one"], "and leaves it at the end");
-        // An observer swaps its team's group for the read-only one at the start, and back.
-        let swap = ["alpha", "alpha_READ", "evt-one-red_READ", "evt-one_READ"];
-        assert_eq!(due("alpha-ann", 59, 60), swap);
-        assert_eq!(due("alpha-ann", 100, 120), swap);
+        // An observer enters every channel read-only at the start, and leaves them at the
+        // end; its team's group is not the schedule's to touch.
+        let watched = ["evt-one-red_READ", "evt-one_READ"];
+        assert_eq!(due("alpha-ann", 59, 60), watched);
+        assert_eq!(due("alpha-ann", 100, 120), watched);
         // The platform was stopped from 80 to 130: one event ended, the other started.
         assert_eq!(due("bravo-shared", 80, 130), ["evt-one-red", "evt-two"]);
         // An event that came and went while the platform was stopped changed nothing.
