@@ -11,6 +11,11 @@
 //! - after a membership change the server is told to re-read the user's groups at once;
 //! - a session whose account is left with no group keeps its old groups until it is cut;
 //!
+//! one from the event groups (phase 4): an LDAP group gives a TAK group in both directions,
+//! or in one only when its name ends in `_READ` or `_WRITE`, so sessions are compared on
+//! groups and directions ([`plan_sessions`]): a player made an observer keeps the same group
+//! names;
+//!
 //! and one found in phase 1: a session opened while its account had no group never receives
 //! the groups added later, so it is cut as well (the client reconnects by itself).
 //!
@@ -25,17 +30,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::directory::{Directory, DirectorySnapshot};
 use crate::maps::{group_of_profile, plan_profiles, DesiredProfile, ProfileAction, PROFILE_PREFIX};
-use crate::tak::{IssuedCertificate, Subscription, TakError, TakServer};
+use crate::tak::{directed_groups, IssuedCertificate, Subscription, TakError, TakServer};
 use crate::video::{path_of_url, plan_feeds, split_path, DesiredFeed, FeedAction};
 
-/// A TAK account that must exist, with the groups it must be in.
+/// A TAK account that must exist, with the LDAP groups it must be in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesiredAccount {
     pub username: String,
     pub password: String,
     /// Fingerprint of `password`, compared with the one stored in the directory.
     pub password_tag: String,
-    /// Empty when the account's team is suspended: the account stays, without any group.
+    /// Names of LDAP groups, with their suffix when the account has the TAK group in one
+    /// direction only (`<channel>_READ` for an observer). Empty when the account's team is
+    /// suspended: the account stays, without any group.
     pub groups: BTreeSet<String>,
 }
 
@@ -169,11 +176,18 @@ pub enum SessionAction {
         /// them, so a failure to cut one of these is not an error.
         best_effort: bool,
     },
-    /// The session's groups differ from the directory's: ask the server to re-read them.
+    /// The session's groups, or the direction it holds one in, differ from what the
+    /// directory gives: ask the server to re-read them.
     Refresh { username: String },
 }
 
 /// What to do about open sessions whose groups are not the expected ones.
+///
+/// A session is compared on the TAK groups and the directions its account's LDAP groups
+/// give (`cn=X`: `X` IN and OUT; `cn=X_READ`: `X` OUT; `cn=X_WRITE`: `X` IN), not on names
+/// alone: a player made an observer keeps the names of its groups and loses a direction,
+/// and would stay visible until its device reconnects. TAK Server changes directions on an
+/// open session as it changes groups, so such a session is refreshed, not cut.
 ///
 /// TAK Server lists a session that has no group without its username, so such a session
 /// cannot be matched to an account. It sees nobody and nobody sees it; when
@@ -199,10 +213,10 @@ pub fn plan_sessions(desired: &DesiredState, subscriptions: &[Subscription], cut
         if desired.protected_usernames.contains(&sub.username) {
             continue;
         }
-        let expected: BTreeSet<&str> =
-            wanted.get(sub.username.as_str()).map(|a| a.groups.iter().map(String::as_str).collect()).unwrap_or_default();
-        let held: BTreeSet<&str> = sub.groups.iter().map(String::as_str).collect();
-        if held == expected {
+        let expected =
+            wanted.get(sub.username.as_str()).map(|a| directed_groups(a.groups.iter().map(String::as_str))).unwrap_or_default();
+        let held = &sub.groups;
+        if *held == expected {
             continue;
         }
         if expected.is_empty() || held.is_empty() {
@@ -1040,7 +1054,7 @@ mod tests {
         let session = |uid: &str, groups: &[&str]| Subscription {
             subscription_uid: uid.into(),
             username: "alpha-shared".into(),
-            groups: groups.iter().map(|g| g.to_string()).collect(),
+            groups: directed_groups(groups.iter().copied()),
             ..Default::default()
         };
         let listed = [session("tls:1", &[]), session("tls:2", &["alpha"]), session("tls:3", &[]), session("tls:4", &[])];
@@ -1257,6 +1271,124 @@ mod tests {
         assert_eq!(report.changes, vec![Change::GroupsRefreshed { username: "bravo-ann".into() }]);
         assert!(tak.calls().contains(&"refresh_groups bravo-ann".to_string()));
         assert_eq!(tak.subscription_uids().len(), 1, "not cut: it still has a legitimate group");
+    }
+
+    #[test]
+    fn sessions_are_compared_on_groups_and_directions() {
+        let session = |uid: &str, username: &str, ldap_groups: &[&str]| Subscription {
+            subscription_uid: uid.into(),
+            username: username.into(),
+            groups: directed_groups(ldap_groups.iter().copied()),
+            ..Default::default()
+        };
+        let want = desired(vec![
+            account("alpha-ann", &["alpha", "evt-drill"]),
+            account("alpha-x-supervisor", &["alpha_READ", "evt-drill_READ", "evt-drill-red_READ"]),
+            account("bravo-shared", &["bravo", "evt-drill-red"]),
+            account("bravo-x-beacon", &["bravo_WRITE"]),
+        ]);
+        let refresh = |username: &str| SessionAction::Refresh { username: username.into() };
+        // Everyone holds what the directory gives: nothing to do.
+        let settled = [
+            session("tls:1", "alpha-ann", &["alpha", "evt-drill"]),
+            session("tls:2", "alpha-x-supervisor", &["alpha_READ", "evt-drill_READ", "evt-drill-red_READ"]),
+            session("tls:3", "bravo-shared", &["bravo", "evt-drill-red"]),
+            session("tls:4", "bravo-x-beacon", &["bravo_WRITE"]),
+        ];
+        assert!(plan_sessions(&want, &settled, false).is_empty());
+        // A player just made an observer: the same names, still in both directions.
+        let still_seen = [session("tls:2", "alpha-x-supervisor", &["alpha", "evt-drill", "evt-drill-red"])];
+        assert_eq!(plan_sessions(&want, &still_seen, false), vec![refresh("alpha-x-supervisor")]);
+        // Half-way: already an observer of its team, still a player of the event.
+        let half = [session("tls:2", "alpha-x-supervisor", &["alpha_READ", "evt-drill", "evt-drill-red_READ"])];
+        assert_eq!(plan_sessions(&want, &half, false), vec![refresh("alpha-x-supervisor")]);
+        // An observer made a player again, and a player that holds one direction too few.
+        let back = [
+            session("tls:1", "alpha-ann", &["alpha_READ", "evt-drill_READ"]),
+            session("tls:3", "bravo-shared", &["bravo", "evt-drill-red_WRITE"]),
+            session("tls:4", "bravo-x-beacon", &["bravo"]),
+        ];
+        assert_eq!(
+            plan_sessions(&want, &back, false),
+            vec![refresh("alpha-ann"), refresh("bravo-shared"), refresh("bravo-x-beacon")]
+        );
+        // An observer keeps groups before and after: it is never cut for becoming one. A
+        // session is cut only when it holds nothing, or must hold nothing.
+        let none = [session("tls:2", "alpha-x-supervisor", &[]), session("tls:9", "gone-shared", &["gone_READ"])];
+        let cuts: Vec<String> = plan_sessions(&want, &none, false)
+            .into_iter()
+            .map(|a| match a {
+                SessionAction::Cut { subscription_uid, .. } => subscription_uid,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(cuts, ["tls:2", "tls:9"]);
+    }
+
+    #[tokio::test]
+    async fn a_player_made_an_observer_is_refreshed_without_a_cut() {
+        let (dir, tak) = (MemoryDirectory::new(), MemoryTakServer::new());
+        let playing = desired(vec![
+            account("alpha-shared", &["alpha", "evt-drill"]),
+            account("alpha-x-supervisor", &["alpha", "evt-drill"]),
+            account("bravo-ann", &["bravo", "evt-drill-red"]),
+        ]);
+        run_pass(&playing, &dir, &tak).await;
+        tak.add_subscription("tls:1", "alpha-shared", &["alpha", "evt-drill"]);
+        tak.add_subscription("tls:2", "alpha-x-supervisor", &["alpha", "evt-drill"]);
+        tak.add_subscription("tls:3", "bravo-ann", &["bravo", "evt-drill-red"]);
+        // A device of a suspended team, as TAK Server lists it: no username, no group.
+        tak.add_subscription("tls:9", "", &[]);
+        assert!(run_pass(&playing, &dir, &tak).await.is_clean());
+
+        // The supervisor is placed among the observers.
+        let observer_groups = ["alpha_READ", "evt-drill_READ", "evt-drill-red_READ"];
+        let observing = desired(vec![
+            account("alpha-shared", &["alpha", "evt-drill"]),
+            account("alpha-x-supervisor", &observer_groups),
+            account("bravo-ann", &["bravo", "evt-drill-red"]),
+        ]);
+        tak.clear_calls();
+        dir.clear_writes();
+        let report = run_pass(&observing, &dir, &tak).await;
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        let state = dir.state();
+        assert_eq!(state.groups_of("alpha-x-supervisor"), observer_groups.iter().map(|g| g.to_string()).collect());
+        assert_eq!(state.groups["alpha"].members, ["alpha-shared".to_string()].into());
+        // The read-only groups are written before the others are taken away: the account
+        // is never left without a group, so its session can follow without a cut.
+        let writes = dir.writes();
+        let pos = |w: &str| writes.iter().position(|x| x == w).unwrap();
+        assert!(pos("add_member alpha_READ alpha-x-supervisor") < pos("remove_member alpha alpha-x-supervisor"), "{writes:?}");
+        assert!(pos("add_member evt-drill_READ alpha-x-supervisor") < pos("remove_member evt-drill alpha-x-supervisor"));
+        assert_eq!(
+            tak.calls().iter().filter(|c| c.starts_with("refresh_groups")).collect::<Vec<_>>(),
+            ["refresh_groups alpha-x-supervisor"]
+        );
+        assert!(!tak.calls().iter().any(|c| c.starts_with("cut_subscription")), "nobody is cut: {:?}", tak.calls());
+        assert_eq!(tak.subscription_uids().len(), 4);
+
+        // TAK Server has not applied the refresh (it was restarting, say): the session still
+        // holds both directions under the same names. The next pass sees it and asks again.
+        tak.clear_calls();
+        let report = run_pass(&observing, &dir, &tak).await;
+        assert_eq!(report.changes, vec![Change::GroupsRefreshed { username: "alpha-x-supervisor".into() }]);
+        assert!(tak.calls().contains(&"refresh_groups alpha-x-supervisor".to_string()));
+        assert_eq!(tak.subscription_uids().len(), 4, "still nobody cut");
+
+        // Once the session holds OUT only, there is nothing left to do.
+        tak.set_session_groups("alpha-x-supervisor", &observer_groups);
+        assert!(run_pass(&observing, &dir, &tak).await.is_clean());
+
+        // Made a player again: refreshed the same way, and settled once TAK Server followed.
+        tak.clear_calls();
+        let report = run_pass(&playing, &dir, &tak).await;
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(tak.calls().contains(&"refresh_groups alpha-x-supervisor".to_string()));
+        assert!(!dir.state().groups.contains_key("alpha_READ"), "a read-only group goes with its last member");
+        tak.set_session_groups("alpha-x-supervisor", &["alpha", "evt-drill"]);
+        assert!(run_pass(&playing, &dir, &tak).await.is_clean());
+        assert_eq!(tak.subscription_uids().len(), 4);
     }
 
     #[tokio::test]

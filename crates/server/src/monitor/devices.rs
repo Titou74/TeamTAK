@@ -91,7 +91,7 @@ fn device_view(session: &Session, access: Option<&AccessRow>, watching_since: Op
         "username": s.username,
         "callsign": s.callsign,
         "client": s.client,
-        "groups": s.groups,
+        "groups": s.group_names(),
         "connected_since": rfc3339(session.first_seen),
         // Seen at the platform's first look: it was connected before, since when is not known.
         "since_is_lower_bound": watching_since == Some(session.first_seen),
@@ -207,7 +207,7 @@ mod tests {
                 callsign: Some("ALPHA-1".into()),
                 ip_address: Some("203.0.113.9".into()),
                 last_report_at: Some(now - time::Duration::minutes(11)),
-                groups: vec!["alpha".into()],
+                groups: teamtak_core::tak::directed_groups(["alpha", "evt-drill_READ"]),
                 ..Default::default()
             },
             first_seen: datetime!(2026-11-19 12:00 UTC),
@@ -220,5 +220,6 @@ mod tests {
         assert!(for_leader.get("ip_address").is_none());
         assert_eq!((for_leader["callsign"].clone(), for_leader["access"]["team_name"].clone()), (json!("ALPHA-1"), json!("Alpha")));
         assert_eq!(for_leader["since_is_lower_bound"], false);
+        assert_eq!(for_leader["groups"], json!(["alpha", "evt-drill"]), "the names of its groups, whatever the direction");
     }
 }

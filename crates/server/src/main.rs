@@ -4,6 +4,7 @@ mod accesses;
 mod admin;
 mod audit;
 mod auth;
+mod channels;
 mod config;
 mod error;
 mod events;

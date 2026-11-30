@@ -17,7 +17,7 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::login::hashes_equal;
-use crate::names::{is_valid_event_group, is_valid_slug, slugify};
+use crate::names::{is_valid_event_channel, is_valid_slug, slugify};
 use crate::tak::VideoFeed;
 
 /// Longest stream name, the last segment of its path.
@@ -107,7 +107,7 @@ pub fn stream_path(group: &str, name: &str) -> String {
 /// without a leading slash). `None` for anything that cannot be a stream's path.
 pub fn split_path(path: &str) -> Option<(&str, &str)> {
     let (group, name) = path.strip_prefix('/').unwrap_or(path).split_once('/')?;
-    let group_ok = is_valid_slug(group) || is_valid_event_group(group);
+    let group_ok = is_valid_slug(group) || is_valid_event_channel(group);
     (group_ok && is_valid_stream_name(name)).then_some((group, name))
 }
 

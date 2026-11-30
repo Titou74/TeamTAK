@@ -2,6 +2,10 @@
 //! duration the TAK accounts of the host and of every team that accepted share a dedicated
 //! group, shown as a channel in ATAK.
 //!
+//! An event is created with one group (`event_groups`), whose channel is the event's and is
+//! never given to another event (`channel_names`). `events.group_name` holds that first
+//! channel.
+//!
 //! An administrator can also organise an event: it has no host team, and the teams the
 //! administrator puts in it take part at once, without an invitation to answer
 //! (`/admin/events/…`).
@@ -25,7 +29,7 @@ use teamtak_core::events::{
     changed_event_dates, clock_now, end_now, new_event_dates, next_participation, EventPhase, Participation,
     ParticipationChange,
 };
-use teamtak_core::names::event_group_name;
+use teamtak_core::names::event_channel;
 use teamtak_core::policy::{can, Action, Actor};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -33,6 +37,7 @@ use uuid::Uuid;
 
 use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, AdminAccount, CurrentAccount};
+use crate::channels;
 use crate::error::{ApiError, ApiResult};
 use crate::locale::{self, Template};
 use crate::maps;
@@ -43,8 +48,6 @@ use crate::teams::{apply_change, team_context, TeamContext};
 const MAX_OPEN_EVENTS_PER_TEAM: i64 = 20;
 /// Finished events shown in a team's list.
 const SHOWN_PAST_EVENTS: usize = 20;
-/// Serialises event creations, so two requests cannot take the same group name.
-const EVENT_NAME_LOCK: i64 = 7205002;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct EventRow {
@@ -329,12 +332,12 @@ pub async fn create_event(
     let ctx = team_context(&state, team_id, &account).await?;
     ctx.require(Action::CreateEvent)?;
     ctx.team.require_active()?;
-    let (name, group_name) = event_names(&body.name)?;
     let now = clock_now();
     let (starts_at, ends_at) = new_event_dates(body.starts_at, body.ends_at, now)?;
+    let (name, group_name) = event_names(&body.name, starts_at)?;
 
     let mut tx = state.db.begin().await?;
-    lock_group_name(&mut tx, &group_name, now).await?;
+    take_channel(&mut tx, &group_name).await?;
     let (hosted,): (i64,) =
         sqlx::query_as("SELECT count(*) FROM events WHERE host_team_id = $1 AND cancelled_at IS NULL AND ends_at > $2")
             .bind(team_id)
@@ -359,6 +362,7 @@ pub async fn create_event(
     .bind(account.id)
     .execute(&mut *tx)
     .await?;
+    insert_first_group(&mut tx, id, &name, &group_name).await?;
     tx.commit().await?;
     tracing::info!(event = %group_name, host = %ctx.team.slug, %starts_at, %ends_at, by = %account.email, "event created");
     let details = Details::new().time(Detail::StartsAt, starts_at).time(Detail::EndsAt, ends_at);
@@ -378,29 +382,44 @@ fn created_view(id: Uuid, group_name: &str, starts_at: OffsetDateTime, ends_at: 
     })
 }
 
-/// The name of a new event, spaces tidied, and the name of its TAK group.
-fn event_names(raw: &str) -> ApiResult<(String, String)> {
+/// The name of a new event, spaces tidied, and its channel: the TAK group of its first
+/// group, dated with the day the event starts (in UTC here).
+fn event_names(raw: &str, starts_at: OffsetDateTime) -> ApiResult<(String, String)> {
     let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if !(2..=60).contains(&name.chars().count()) || name.chars().any(char::is_control) {
         return Err(ApiError::InvalidInput);
     }
-    let group_name = event_group_name(&name).ok_or(ApiError::InvalidEventName)?;
-    Ok((name, group_name))
+    let date = starts_at.to_offset(time::UtcOffset::UTC).date();
+    let channel = event_channel(&name, date).ok_or(ApiError::InvalidEventName)?;
+    Ok((name, channel))
 }
 
-/// Takes the lock that serialises event creations, then refuses a group name already held
-/// by an event that is not over. The lock lasts until the transaction ends.
-async fn lock_group_name(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, group_name: &str, now: OffsetDateTime) -> ApiResult<()> {
-    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(EVENT_NAME_LOCK).execute(&mut **tx).await?;
-    let (taken,): (bool,) =
-        sqlx::query_as("SELECT EXISTS (SELECT 1 FROM events WHERE group_name = $1 AND cancelled_at IS NULL AND ends_at > $2)")
-            .bind(group_name)
-            .bind(now)
-            .fetch_one(&mut **tx)
-            .await?;
-    if taken {
-        return Err(ApiError::EventNameTaken);
+/// Takes the channel of a new event for good, or refuses a name that was given before, to
+/// an event that is over as well: its missions and files would go to the new one. Undone
+/// with the transaction if the event is not created after all.
+async fn take_channel(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, channel: &str) -> ApiResult<()> {
+    if channels::register(tx, channel).await? {
+        Ok(())
+    } else {
+        Err(ApiError::EventNameTaken)
     }
+}
+
+/// Creates the first group of a new event: it bears the event's name and its channel is the
+/// event's. A team nobody placed is in it.
+async fn insert_first_group(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: Uuid,
+    name: &str,
+    channel: &str,
+) -> ApiResult<()> {
+    sqlx::query("INSERT INTO event_groups (id, event_id, name, channel, position) VALUES ($1, $2, $3, $4, 0)")
+        .bind(Uuid::new_v4())
+        .bind(event_id)
+        .bind(name)
+        .bind(channel)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -887,15 +906,15 @@ pub async fn admin_create_event(
     Json(body): Json<AdminCreateEventBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     require_organizer()?;
-    let (name, group_name) = event_names(&body.name)?;
     let now = clock_now();
     let (starts_at, ends_at) = new_event_dates(body.starts_at, body.ends_at, now)?;
+    let (name, group_name) = event_names(&body.name, starts_at)?;
     let mut team_ids = body.team_ids;
     team_ids.sort();
     team_ids.dedup();
 
     let mut tx = state.db.begin().await?;
-    lock_group_name(&mut tx, &group_name, now).await?;
+    take_channel(&mut tx, &group_name).await?;
     // Every team named must be active, and stays so until the commit.
     let teams: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT id, name FROM teams WHERE id = ANY($1) AND status = 'active' ORDER BY lower(name), id FOR SHARE")
@@ -919,6 +938,7 @@ pub async fn admin_create_event(
     .bind(admin.id)
     .execute(&mut *tx)
     .await?;
+    insert_first_group(&mut tx, id, &name, &group_name).await?;
     sqlx::query(
         "INSERT INTO event_teams (event_id, team_id, status, invited_by, invited_at, answered_by, answered_at)
          SELECT $1, t, $3, $4, $5, $4, $5 FROM unnest($2::uuid[]) AS t",

@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::accesses::{retire_accesses, RetireScope};
 use crate::audit::{self, Actor, AuditAction, Detail, Details, Target};
 use crate::auth::AdminAccount;
+use crate::channels;
 use crate::error::{ApiError, ApiResult};
 use crate::locale::{self, Template};
 use crate::reconciler::Trigger;
@@ -95,6 +96,7 @@ pub async fn decide_team(
     }
     let cap = body.member_cap.map(check_cap).transpose()?;
     let status = if body.approve { "active" } else { "rejected" };
+    let mut tx = state.db.begin().await?;
     let team: Option<Team> = sqlx::query_as(concat!("UPDATE teams SET status = $2, member_cap = COALESCE($3, member_cap), decided_by = $4, decided_at = now(), decision_note = $5
           WHERE id = $1 AND status = 'pending' RETURNING ", team_columns!()))
     .bind(team_id)
@@ -102,13 +104,19 @@ pub async fn decide_team(
     .bind(cap)
     .bind(admin.id)
     .bind(&note)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some(team) = team else {
         let (exists,): (bool,) =
-            sqlx::query_as("SELECT EXISTS (SELECT 1 FROM teams WHERE id = $1)").bind(team_id).fetch_one(&state.db).await?;
+            sqlx::query_as("SELECT EXISTS (SELECT 1 FROM teams WHERE id = $1)").bind(team_id).fetch_one(&mut *tx).await?;
         return Err(if exists { ApiError::TeamAlreadyDecided } else { ApiError::NotFound });
     };
+    // Its TAK group starts to exist: the name is the team's for good, and no other team
+    // gets it once this one is deleted. A rejected request never took it.
+    if body.approve && !channels::register(&mut tx, &team.slug).await? {
+        return Err(ApiError::TeamNameTaken);
+    }
+    tx.commit().await?;
     tracing::info!(team = %team.slug, status, by = %admin.email, "team request decided");
     let (action, details) = if body.approve {
         (AuditAction::TeamApproved, Details::new().number(Detail::MemberCap, team.member_cap as i64))

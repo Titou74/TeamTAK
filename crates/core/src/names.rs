@@ -1,17 +1,40 @@
-//! Names derived from user input: team slugs (the TAK group name), TAK usernames, e-mails.
+//! Names derived from user input: team slugs and event channels (the TAK group names), TAK
+//! usernames, e-mails.
+
+use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 /// Longest team slug. The slug is the `cn` of the LDAP group and the channel name in ATAK.
 pub const MAX_SLUG_LEN: usize = 32;
+/// Longest channel of an event: `evt-`, the event's part, the date, the group's part.
+pub const MAX_CHANNEL_LEN: usize = 48;
+/// Longest part of an event's channel that comes from the event's name.
+pub const MAX_EVENT_PART_LEN: usize = 24;
+/// Longest part of a channel that comes from the name of a group added to an event.
+pub const MAX_GROUP_PART_LEN: usize = 12;
 /// Longest TAK username; it is also the CN of the client certificate (64 characters at most).
 pub const MAX_USERNAME_LEN: usize = 48;
 
-/// Prefix of the TAK group of a cross-team event. No team slug can start with it, so an event
-/// group never collides with a team group.
-pub const EVENT_GROUP_PREFIX: &str = "evt-";
+/// Prefix of the channels (TAK groups) of a cross-team event. No team slug can start with it,
+/// so an event's channel never collides with a team's group.
+pub const EVENT_CHANNEL_PREFIX: &str = "evt-";
 /// Group name prefixes a team cannot use.
-pub const RESERVED_SLUG_PREFIXES: &[&str] = &[EVENT_GROUP_PREFIX];
+pub const RESERVED_SLUG_PREFIXES: &[&str] = &[EVENT_CHANNEL_PREFIX];
 /// Group names TAK Server gives a meaning to.
 pub const RESERVED_SLUGS: &[&str] = &["anon", "tak-admins", "admin", "administrators"];
+
+/// TAK Server's default `readGroupSuffix`: the members of the LDAP group `cn=X_READ` have the
+/// TAK group `X` in the OUT direction only. They receive what the group sends and the group
+/// receives nothing from them: they see, and are not seen. No slug and no channel holds an
+/// underscore, so none ends in this suffix by accident.
+pub const READ_GROUP_SUFFIX: &str = "_READ";
+/// TAK Server's default `writeGroupSuffix`: `cn=X_WRITE` gives `X` in the IN direction only
+/// (seen, and seeing nothing). The platform gives it to nobody yet.
+pub const WRITE_GROUP_SUFFIX: &str = "_WRITE";
+
+/// The LDAP group whose members see the TAK group `group` without being seen in it.
+pub fn read_only_group(group: &str) -> String {
+    format!("{group}{READ_GROUP_SUFFIX}")
+}
 
 fn fold_char(c: char) -> Option<&'static str> {
     Some(match c {
@@ -60,7 +83,7 @@ pub fn slugify(input: &str, max_len: usize) -> String {
     out
 }
 
-/// A slug is accepted as a TAK group name: 2 to 32 characters, `[a-z0-9-]`, not starting or
+/// A slug is accepted as the TAK group name of a team: 2 to 32 characters, `[a-z0-9-]`, not starting or
 /// ending with a dash, not reserved.
 pub fn is_valid_slug(slug: &str) -> bool {
     let shape = (2..=MAX_SLUG_LEN).contains(&slug.len())
@@ -71,24 +94,43 @@ pub fn is_valid_slug(slug: &str) -> bool {
     shape && !RESERVED_SLUGS.contains(&slug) && !RESERVED_SLUG_PREFIXES.iter().any(|p| slug.starts_with(p))
 }
 
-/// Name of the TAK group of an event: `evt-` followed by the slug of the event's name, within
-/// the same length as a team's group. It is the channel shown in ATAK for the duration of the
-/// event. `None` when the name leaves fewer than two usable characters.
-pub fn event_group_name(event_name: &str) -> Option<String> {
-    let slug = slugify(event_name, MAX_SLUG_LEN - EVENT_GROUP_PREFIX.len());
-    let group = format!("{EVENT_GROUP_PREFIX}{slug}");
-    is_valid_event_group(&group).then_some(group)
+/// The channel of an event, which is the channel of its first group: `evt-`, the slug of the
+/// event's name cut to [`MAX_EVENT_PART_LEN`], and the date `YYMMDD`. The date is the day the
+/// event starts as its organiser entered it; it stays when the dates move. `None` when the
+/// name leaves fewer than two usable characters.
+pub fn event_channel(event_name: &str, date: Date) -> Option<String> {
+    let slug = slugify(event_name, MAX_EVENT_PART_LEN);
+    let (year, month, day) = (date.year().rem_euclid(100), u8::from(date.month()), date.day());
+    let channel = format!("{EVENT_CHANNEL_PREFIX}{slug}-{year:02}{month:02}{day:02}");
+    (slug.len() >= 2 && is_valid_event_channel(&channel)).then_some(channel)
 }
 
-/// True for a well-formed event group name.
-pub fn is_valid_event_group(group: &str) -> bool {
-    let Some(slug) = group.strip_prefix(EVENT_GROUP_PREFIX) else { return false };
-    group.len() <= MAX_SLUG_LEN
+/// The channel of a group added to an event: the event's channel, then the slug of the
+/// group's name cut to [`MAX_GROUP_PART_LEN`]. `None` when the name leaves nothing usable.
+pub fn group_channel(event_channel: &str, group_name: &str) -> Option<String> {
+    let slug = slugify(group_name, MAX_GROUP_PART_LEN);
+    let channel = format!("{event_channel}-{slug}");
+    (!slug.is_empty() && is_valid_event_channel(event_channel) && is_valid_event_channel(&channel)).then_some(channel)
+}
+
+/// True for a well-formed channel of an event: the prefix, then 2 characters or more of
+/// `[a-z0-9-]` without a leading, trailing or double dash, [`MAX_CHANNEL_LEN`] at most in all.
+/// The channels of the events created before channels carried a date are valid too.
+pub fn is_valid_event_channel(channel: &str) -> bool {
+    let Some(slug) = channel.strip_prefix(EVENT_CHANNEL_PREFIX) else { return false };
+    channel.len() <= MAX_CHANNEL_LEN
         && slug.len() >= 2
         && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !slug.starts_with('-')
         && !slug.ends_with('-')
         && !slug.contains("--")
+}
+
+/// True when `date` can be the day an event starting at `starts_at` begins somewhere on
+/// Earth: the organiser's browser sends its local date for the channel, and a local date is
+/// never more than a day away from the UTC one.
+pub fn channel_date_fits(date: Date, starts_at: OffsetDateTime) -> bool {
+    (date - starts_at.to_offset(UtcOffset::UTC).date()).abs() <= Duration::days(1)
 }
 
 /// The three ways a team hands out TAK access.
@@ -176,6 +218,7 @@ pub fn normalize_email(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use time::macros::{date, datetime};
 
     #[test]
     fn slug_folds_accents_and_collapses_separators() {
@@ -206,38 +249,90 @@ mod tests {
     }
 
     #[test]
-    fn event_groups_are_prefixed_slugs() {
-        assert_eq!(event_group_name("Exercice Mont-Blanc 2026").as_deref(), Some("evt-exercice-mont-blanc-2026"));
-        assert_eq!(event_group_name("  Fête de l'Été  ").as_deref(), Some("evt-fete-de-l-ete"));
-        assert_eq!(event_group_name("A"), None, "one character is not a name");
-        assert_eq!(event_group_name("日本"), None);
-        assert_eq!(event_group_name("!!!"), None);
-        // Same length limit as a team group, prefix included, without a trailing dash.
-        let long = event_group_name("abcdefghij klmnopqrst uvwxyz-abcdef ghij").unwrap();
-        assert_eq!(long, "evt-abcdefghij-klmnopqrst-uvwxyz");
-        assert!(long.len() <= MAX_SLUG_LEN);
-        let cut_on_a_dash = event_group_name("abcdefghij klmnopqrst uvwxy zzz").unwrap();
-        assert_eq!(cut_on_a_dash, "evt-abcdefghij-klmnopqrst-uvwxy");
-        assert!(!event_group_name(&"x ".repeat(40)).unwrap().ends_with('-'));
+    fn event_channels_carry_the_event_and_its_date() {
+        let day = date!(2026 - 12 - 05);
+        assert_eq!(event_channel("Exercice Mont-Blanc", day).as_deref(), Some("evt-exercice-mont-blanc-261205"));
+        assert_eq!(event_channel("  Fête de l'Été  ", date!(2027 - 01 - 09)).as_deref(), Some("evt-fete-de-l-ete-270109"));
+        assert_eq!(event_channel("A", day), None, "one character is not a name");
+        assert_eq!(event_channel("日本", day), None);
+        assert_eq!(event_channel("!!!", day), None);
+        // The event's part is cut to 24 characters, without a trailing dash.
+        let long = event_channel("abcdefghij klmnopqrst uvwxyz-abcdef ghij", day).unwrap();
+        assert_eq!(long, "evt-abcdefghij-klmnopqrst-uv-261205");
+        let cut_on_a_dash = event_channel("abcdefghij klmnopqrst u wxyz", day).unwrap();
+        assert_eq!(cut_on_a_dash, "evt-abcdefghij-klmnopqrst-u-261205");
+        assert_eq!(event_channel(&"x".repeat(60), day).unwrap().len(), 4 + MAX_EVENT_PART_LEN + 7);
+        // The same name another day is another channel.
+        assert_ne!(event_channel("Drill", day), event_channel("Drill", day.next_day().unwrap()));
     }
 
     #[test]
-    fn event_groups_and_team_groups_never_collide() {
+    fn group_channels_extend_the_channel_of_their_event() {
+        let event = event_channel("Exercice Mont-Blanc", date!(2026 - 12 - 05)).unwrap();
+        assert_eq!(group_channel(&event, "Red force").as_deref(), Some("evt-exercice-mont-blanc-261205-red-force"));
+        assert_eq!(group_channel(&event, "Équipe B").as_deref(), Some("evt-exercice-mont-blanc-261205-equipe-b"));
+        assert_eq!(
+            group_channel(&event, "B").as_deref(),
+            Some("evt-exercice-mont-blanc-261205-b"),
+            "one character names a group"
+        );
+        assert_eq!(group_channel(&event, "Opposing forces").as_deref(), Some("evt-exercice-mont-blanc-261205-opposing-for"));
+        assert_eq!(group_channel(&event, "!!!"), None);
+        assert_eq!(group_channel("alpha", "Red"), None, "only an event has groups");
+        // The longest of each part fits exactly, and so does a group of an event created
+        // before channels carried a date (32 characters at most).
+        let longest = group_channel(&event_channel(&"x".repeat(60), date!(2026 - 12 - 05)).unwrap(), &"y".repeat(60)).unwrap();
+        assert_eq!(longest.len(), MAX_CHANNEL_LEN);
+        assert!(is_valid_event_channel(&longest));
+        let old = format!("evt-{}", "a".repeat(28));
+        assert_eq!(group_channel(&old, &"y".repeat(60)).unwrap().len(), 45);
+    }
+
+    #[test]
+    fn event_channels_and_team_groups_never_collide() {
+        let day = date!(2026 - 12 - 05);
         // A team cannot take an event's name...
         for name in ["Exercise", "evt", "Evt Exercise", "EVT-exercise"] {
-            let group = event_group_name(name).unwrap();
-            assert!(is_valid_event_group(&group), "{group}");
-            assert!(!is_valid_slug(&group), "{group} must not be a valid team slug");
+            let channel = event_channel(name, day).unwrap();
+            assert!(is_valid_event_channel(&channel), "{channel}");
+            assert!(!is_valid_slug(&channel), "{channel} must not be a valid team slug");
         }
-        assert!(!is_valid_slug(&slugify("Evt Exercise", MAX_SLUG_LEN)), "a team named like an event group is refused");
-        // ...and an event group is never a team's slug.
+        assert!(!is_valid_slug(&slugify("Evt Exercise", MAX_SLUG_LEN)), "a team named like an event's channel is refused");
+        // ...and an event's channel is never a team's slug.
         for slug in ["alpha", "team-42", "event", "evtx"] {
             assert!(is_valid_slug(slug));
-            assert!(!is_valid_event_group(slug), "{slug}");
+            assert!(!is_valid_event_channel(slug), "{slug}");
         }
-        for bad in ["evt-", "evt-a", "evt--ab", "evt-ab-", "evt-Ab", "evt-ab cd", &format!("evt-{}", "a".repeat(29))] {
-            assert!(!is_valid_event_group(bad), "{bad}");
+        assert!(is_valid_event_channel("evt-exercise"), "a channel given before channels carried a date");
+        assert!(is_valid_event_channel(&format!("evt-{}", "a".repeat(44))));
+        for bad in
+            ["evt-", "evt-a", "evt--ab", "evt-ab-", "evt-Ab", "evt-ab cd", "evt-ab_READ", &format!("evt-{}", "a".repeat(45))]
+        {
+            assert!(!is_valid_event_channel(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn no_name_ends_in_a_direction_suffix_by_accident() {
+        assert_eq!(read_only_group("evt-drill-261205"), "evt-drill-261205_READ");
+        // TAK Server compares the suffixes without regard to case; neither a slug nor a
+        // channel can hold the underscore they start with.
+        for name in ["alpha_read", "alpha_READ", "alpha_write", "a_b"] {
+            assert!(!is_valid_slug(name), "{name}");
+            assert!(!is_valid_event_channel(&format!("evt-{name}")), "{name}");
+            assert!(!slugify(name, MAX_SLUG_LEN).contains('_'));
+        }
+    }
+
+    #[test]
+    fn the_date_of_a_channel_is_the_local_day_of_the_start() {
+        let starts_at = datetime!(2026-12-05 23:30 UTC);
+        assert!(channel_date_fits(date!(2026 - 12 - 05), starts_at));
+        assert!(channel_date_fits(date!(2026 - 12 - 06), starts_at), "already the 6th east of Greenwich");
+        assert!(channel_date_fits(date!(2026 - 12 - 04), datetime!(2026-12-05 03:00 UTC)), "still the 4th in America");
+        assert!(channel_date_fits(date!(2026 - 12 - 05), datetime!(2026-12-06 00:30 +02:00)), "compared in UTC");
+        assert!(!channel_date_fits(date!(2026 - 12 - 07), starts_at));
+        assert!(!channel_date_fits(date!(2026 - 12 - 03), starts_at));
     }
 
     #[test]

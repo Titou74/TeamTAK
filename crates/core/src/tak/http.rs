@@ -16,8 +16,8 @@ use time::OffsetDateTime;
 
 use super::enroll;
 use super::{
-    normalize_fingerprint, DeviceProfile, EnrolledCertificate, FileUpload, IssuedCertificate, ProfileFile, ProfileKind, Subscription,
-    TakError, TakFiles, TakServer, VideoFeed,
+    normalize_fingerprint, DeviceProfile, DirectedGroups, Direction, EnrolledCertificate, FileUpload, IssuedCertificate,
+    ProfileFile, ProfileKind, Subscription, TakError, TakFiles, TakServer, VideoFeed,
 };
 use crate::files::{join_listings, EnterpriseFile, MetadataRow, Mission, MissionFile, SearchRow};
 
@@ -383,18 +383,20 @@ pub fn hash_of_upload_answer(answer: &str) -> Option<String> {
     (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
 }
 
-/// Reads one element of `subscriptions/all`.
+/// Reads one element of `subscriptions/all`. Its `groups` hold one element per group and
+/// direction (`{"name": "alpha", "direction": "IN", …}`), the name without any suffix: a
+/// member in both directions has two elements of the same name, an observer one (`OUT`).
 pub fn parse_subscription(v: &Value) -> Option<Subscription> {
-    let groups = v
-        .get("groups")
-        .and_then(|g| g.as_array())
-        .map(|items| {
-            let mut names: Vec<String> = items.iter().filter_map(|g| text(g, "name")).collect();
-            names.sort();
-            names.dedup();
-            names
-        })
-        .unwrap_or_default();
+    let mut groups = DirectedGroups::new();
+    for group in v.get("groups").and_then(|g| g.as_array()).into_iter().flatten() {
+        let Some(name) = text(group, "name") else { continue };
+        match text(group, "direction").as_deref() {
+            Some("IN") => groups.extend([(name, Direction::In)]),
+            Some("OUT") => groups.extend([(name, Direction::Out)]),
+            // No direction given: taken as both, as before directions were read.
+            _ => groups.extend([(name.clone(), Direction::In), (name, Direction::Out)]),
+        }
+    }
     // TAK Server writes "unknown" where a client said nothing about itself.
     let said = |key: &str| text(v, key).map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "unknown");
     let client = match (said("takClient"), said("takVersion")) {
@@ -655,6 +657,7 @@ impl TakFiles for HttpTakServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tak::directed_groups;
     use serde_json::json;
 
     #[test]
@@ -691,7 +694,26 @@ mod tests {
             "groups": [{"name": "team-bravo", "direction": "IN"}, {"name": "team-bravo", "direction": "OUT"}]});
         let s = parse_subscription(&v).unwrap();
         assert_eq!(s.subscription_uid, "tls:11");
-        assert_eq!(s.groups, vec!["team-bravo".to_string()]);
+        assert_eq!(s.groups, directed_groups(["team-bravo"]));
+        assert_eq!(s.group_names(), ["team-bravo"]);
+        // As listed on TAK Server 5.8-RELEASE-103 for an observer (`cn=evt-t9-blue_READ`,
+        // `cn=team_READ`), a member seen without seeing (`_WRITE`), and a player.
+        let element = |name: &str, direction: &str| json!({"name": name, "direction": direction, "active": true, "bitpos": 6, "created": "2026-11-30", "type": "SYSTEM"});
+        let listed = |groups: Vec<Value>| {
+            parse_subscription(&json!({"subscriptionUid": "tls:13", "username": "obs", "groups": groups})).unwrap().groups
+        };
+        let observer = listed(vec![element("evt-t9-blue", "OUT"), element("team", "OUT")]);
+        assert_eq!(observer, directed_groups(["evt-t9-blue_READ", "team_READ"]));
+        assert_ne!(observer, directed_groups(["evt-t9-blue", "team"]), "the same names as a player, not the same groups");
+        assert_eq!(listed(vec![element("evt-t9-blue", "IN")]), directed_groups(["evt-t9-blue_WRITE"]));
+        let player = listed(vec![
+            element("team", "OUT"),
+            element("evt-t9-blue", "IN"),
+            element("team", "IN"),
+            element("evt-t9-blue", "OUT"),
+        ]);
+        assert_eq!(player, directed_groups(["evt-t9-blue", "team"]), "whatever the order");
+        assert_eq!(listed(vec![json!({"name": "team"})]), directed_groups(["team"]), "no direction: both");
         let none = parse_subscription(&json!({"subscriptionUid": "tls:12", "username": "x", "groups": []})).unwrap();
         assert!(none.groups.is_empty());
         assert_eq!((none.last_report_at, none.ip_address, none.client), (None, None, None));

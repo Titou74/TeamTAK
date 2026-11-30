@@ -7,7 +7,10 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use time::{Duration, OffsetDateTime};
 
-use super::{DeviceProfile, EnrolledCertificate, IssuedCertificate, ProfileFile, ProfileKind, Subscription, TakError, TakServer, VideoFeed};
+use super::{
+    directed_groups, DeviceProfile, EnrolledCertificate, IssuedCertificate, ProfileFile, ProfileKind, Subscription, TakError,
+    TakServer, VideoFeed,
+};
 
 #[derive(Default)]
 struct State {
@@ -61,15 +64,27 @@ impl MemoryTakServer {
         id
     }
 
-    pub fn add_subscription(&self, uid: &str, username: &str, groups: &[&str]) {
+    /// Adds a session of an account that was in these LDAP groups when its groups were last
+    /// read: as TAK Server does, a plain name gives the group in both directions, `X_READ`
+    /// gives `X` OUT only and `X_WRITE` gives `X` IN only.
+    pub fn add_subscription(&self, uid: &str, username: &str, ldap_groups: &[&str]) {
         self.state.lock().unwrap().subscriptions.push(Subscription {
             subscription_uid: uid.into(),
             username: username.into(),
             callsign: None,
             client_uid: None,
-            groups: groups.iter().map(|g| g.to_string()).collect(),
+            groups: directed_groups(ldap_groups.iter().copied()),
             ..Default::default()
         });
+    }
+
+    /// Makes the open sessions of `username` hold what these LDAP groups give, as TAK Server
+    /// does within a second of a refresh of the account's groups.
+    pub fn set_session_groups(&self, username: &str, ldap_groups: &[&str]) {
+        let groups = directed_groups(ldap_groups.iter().copied());
+        for session in self.state.lock().unwrap().subscriptions.iter_mut().filter(|s| s.username == username) {
+            session.groups = groups.clone();
+        }
     }
 
     /// Adds an entry TAK Server 5.8 keeps listing after the connection is gone, as it does when

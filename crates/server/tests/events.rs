@@ -516,7 +516,16 @@ async fn event_rules_invitations_and_emails() {
     let created = alpha.leader.post(&events_of(&alpha), body(&name)).await.ok();
     let (event_id, group) = (created["id"].as_str().unwrap().to_string(), created["group_name"].as_str().unwrap().to_string());
     assert!(group.starts_with("evt-exercice-d-ete-"), "accents folded, prefix added: {group}");
-    let event = EventFixture { id: event_id, name: name.clone(), group: group.clone(), starts_at: parse_time(&created["starts_at"]), ends_at: parse_time(&created["ends_at"]) };
+    let day = time::macros::format_description!("[year repr:last_two][month][day]");
+    let dated = format!("-{}", parse_time(&created["starts_at"]).format(&day).unwrap());
+    assert!(group.ends_with(&dated) && group.len() <= 48, "the channel carries the day the event starts: {group}");
+    let event = EventFixture {
+        id: event_id,
+        name: name.clone(),
+        group: group.clone(),
+        starts_at: parse_time(&created["starts_at"]),
+        ends_at: parse_time(&created["ends_at"]),
+    };
     let on = |team: &TeamFixture, action: &str| format!("/teams/{}/events/{}{action}", team.id, event.id);
     // The group name is taken while the event is not over, for every team.
     alpha.leader.post(&events_of(&alpha), body(&name)).await.expect_error(409, "event_name_taken");
@@ -608,7 +617,8 @@ async fn event_rules_invitations_and_emails() {
     assert!(ldap_group_members(&group).is_empty());
     assert!(journal_of_group(&admin, &group).await.is_empty());
 
-    // Cancelling; then nothing moves, and the name is free again.
+    // Cancelling; then nothing moves. The channel was given: the same name, the same day,
+    // is refused for good, so that no other event gets what was left on that channel.
     alpha_member.post(&on(&alpha, "/cancel"), json!({})).await.expect_error(403, "forbidden");
     alpha.leader.post(&on(&alpha, "/cancel"), json!({})).await.ok();
     assert!(mail_about(&bravo.leader.email, "est annulé").await.subject.contains(&name));
@@ -617,9 +627,8 @@ async fn event_rules_invitations_and_emails() {
     alpha.leader.patch(&on(&alpha, ""), json!({ "ends_at": iso(utc_in(3 * 86400)) })).await.expect_error(409, "event_closed");
     alpha.leader.post(&on(&alpha, "/teams"), json!({ "team_id": bravo.id })).await.expect_error(409, "event_closed");
     bravo.leader.post(&on(&bravo, "/leave"), json!({})).await.expect_error(409, "event_closed");
-    let again = bravo.leader.post(&events_of(&bravo), body(&name)).await.ok();
-    assert_eq!(again["group_name"], group.as_str(), "the name of an event that is over can serve again");
-    bravo.leader.post(&format!("/teams/{}/events/{}/cancel", bravo.id, again["id"].as_str().unwrap()), json!({})).await.ok();
+    bravo.leader.post(&events_of(&bravo), body(&name)).await.expect_error(409, "event_name_taken");
+    alpha.leader.post(&events_of(&alpha), body(&name)).await.expect_error(409, "event_name_taken");
 
     // The administrator sees every event, with the whole invitation list.
     let all = admin.get("/admin/events").await.ok();
@@ -627,6 +636,182 @@ async fn event_rules_invitations_and_emails() {
     assert_eq!(event_teams(&row), teams([format!("{}:accepted", bravo.name), format!("{}:host", alpha.name)]));
     assert_eq!(row["phase"], "cancelled");
     alpha.leader.get("/admin/events").await.expect_error(403, "forbidden");
+}
+
+// ------------------------------------------------------------------- groups and observers
+
+/// Runs statements on the platform's database. The groups and the placements of an event
+/// have no API yet (step C of the event groups): these tests write them as that API will.
+fn sql(statements: &str) {
+    let (ok, output) =
+        compose_exec("postgres", &["psql", "-U", "teamtak", "-d", "teamtak", "-v", "ON_ERROR_STOP=1"], Some(statements));
+    assert!(ok, "{output}");
+}
+
+/// An event with two groups and an observer, on connections opened before it starts and
+/// never reopened: the teams of a group see each other and not the other group, the
+/// observer sees everyone and nobody sees it, its own team included; all of it comes with
+/// the scheduled start and goes with the end, and none of it is reported as drift.
+#[tokio::test]
+#[ignore = "needs the running stack"]
+async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all() {
+    let admin = Session::admin().await;
+    let (alpha, _, a1) = team_with_device(&admin, "alpha").await;
+    let supervisor_identity =
+        access_identity(&alpha.leader, &alpha.id, json!({ "kind": "external", "label": "Supervisor" })).await;
+    let supervisor = connect(&supervisor_identity, "supervisor").await;
+    let supervisor_username = format!("{}-x-supervisor", alpha.slug);
+    let (bravo, _, b1) = team_with_device(&admin, "bravo").await;
+    let (charlie, _, c1) = team_with_device(&admin, "charlie").await;
+    assert!(
+        a1.sees(&supervisor, SEES).await && supervisor.sees(&a1, SEES).await,
+        "an ordinary access of its team before the event"
+    );
+
+    let event = create_event(&alpha, Some(25), 600).await;
+    for team in [&bravo, &charlie] {
+        invite_to_event(&alpha, &event, team).await;
+        answer_event(team, &event, true).await;
+    }
+    // A second group, bravo placed in it, and the supervisor among the observers. Alpha and
+    // charlie, which nobody placed, are in the first group.
+    let (blue, red) = (event.group.clone(), format!("{}-red", event.group));
+    assert!(red.len() <= 48, "{red}");
+    let placed_in_red = format!(
+        "INSERT INTO event_placements (id, event_id, team_id, role, group_id)
+         SELECT gen_random_uuid(), event_id, '{}', 'player', id FROM event_groups WHERE channel = '{red}';",
+        bravo.id
+    );
+    let observes = format!(
+        "INSERT INTO event_placements (id, event_id, access_id, role)
+         SELECT gen_random_uuid(), '{}', id, 'observer' FROM tak_accesses WHERE username = '{supervisor_username}';",
+        event.id
+    );
+    sql(&format!(
+        "INSERT INTO channel_names (name) VALUES ('{red}');
+         INSERT INTO event_groups (id, event_id, name, channel, position) VALUES (gen_random_uuid(), '{}', 'Red', '{red}', 1);
+         {placed_in_red}
+         {observes}",
+        event.id
+    ));
+    let (read_blue, read_red, read_alpha) = (format!("{blue}_READ"), format!("{red}_READ"), format!("{}_READ", alpha.slug));
+    let start = instant_of(event.starts_at);
+    assert!(Instant::now() + Duration::from_secs(1) < start, "this test ran too slowly to observe the start");
+    assert!(ldap_group_members(&blue).is_empty() && ldap_group_members(&read_blue).is_empty(), "nothing exists before the start");
+
+    // The start, with nobody doing anything.
+    let first = a1.wait_first_seen(&c1, start - Duration::from_secs(2), Duration::from_secs(70)).await;
+    assert!(first.expect("alpha never received charlie after the scheduled start") >= start, "nothing happens early");
+    assert!(c1.sees(&a1, SEES).await, "the teams of the first group see each other");
+    // The directory: each team in the channel of its group, the observer in the read-only
+    // form of every channel and of its own team's group.
+    let shared = |team: &TeamFixture| format!("{}-shared", team.slug);
+    let mut in_blue = vec![shared(&alpha), shared(&charlie)];
+    in_blue.sort();
+    assert_eq!(ldap_group_members(&blue), in_blue);
+    assert_eq!(ldap_group_members(&red), vec![shared(&bravo)]);
+    let mut observer_groups = vec![read_alpha.clone(), read_blue.clone(), read_red.clone()];
+    observer_groups.sort();
+    assert_eq!(ldap_member_of(&supervisor_username), observer_groups, "never a channel and its read-only form at once");
+    assert_eq!(ldap_group_members(&alpha.slug), vec![shared(&alpha)], "out of its team's own group while it observes");
+
+    // The two groups do not see each other; the observer sees both, and its own team.
+    for (name, device) in [("alpha", &a1), ("bravo", &b1), ("charlie", &c1)] {
+        assert!(supervisor.sees(device, SEES).await, "the observer does not receive {name}");
+    }
+    let crossed = crossings(&[("alpha", &a1), ("charlie", &c1)], &[("bravo", &b1)], SILENCE).await;
+    assert!(crossed.is_empty(), "the two groups see each other: {crossed:?}");
+    let watching = [("alpha", &a1), ("bravo", &b1), ("charlie", &c1)];
+    let unseen = |since: Instant| -> Vec<&str> {
+        watching.iter().filter(|(_, device)| device.saw_since(&supervisor, since)).map(|(name, _)| *name).collect()
+    };
+    let since = Instant::now();
+    tokio::time::sleep(SILENCE).await;
+    assert!(unseen(since).is_empty(), "the observer is received by {:?}", unseen(since));
+    let everyone = [("alpha", &a1), ("bravo", &b1), ("charlie", &c1), ("supervisor", &supervisor)];
+    open_connections(&everyone);
+
+    // What the start did, the observer's change of group in its own team included, was the
+    // schedule at work: no drift.
+    for group in [&blue, &red, &read_blue, &read_red, &read_alpha, &alpha.slug] {
+        let journal = journal_of_group(&admin, group).await;
+        assert!(!journal.is_empty() && journal.iter().all(|e| e["is_drift"] == false), "{group}: {journal:?}");
+    }
+    let by_schedule = journal_of_group(&admin, &read_alpha).await;
+    assert_eq!((by_schedule[0]["kind"].as_str(), by_schedule[0]["trigger"].as_str()), (Some("member_added"), Some("schedule")));
+
+    // Made a player of the second group while the event runs, on the same connection: seen
+    // by bravo and by its own team again, and no longer seeing the first group.
+    let event_dates = format!("/teams/{}/events/{}", alpha.id, event.id);
+    sql(&format!(
+        "UPDATE event_placements p SET role = 'player', group_id = g.id FROM event_groups g, tak_accesses a
+          WHERE g.channel = '{red}' AND a.username = '{supervisor_username}' AND p.access_id = a.id AND p.event_id = g.event_id;"
+    ));
+    // Any change made through the API runs the pass that applies it, as the routes of the
+    // placements will.
+    assert_eq!(alpha.leader.patch(&event_dates, json!({ "ends_at": iso(utc_in(500)) })).await.ok()["synced"], true);
+    assert!(
+        b1.sees(&supervisor, SEES).await && a1.sees(&supervisor, SEES).await,
+        "a player again: seen in its group and by its team"
+    );
+    let mut player_groups = vec![alpha.slug.clone(), red.clone()];
+    player_groups.sort();
+    assert_eq!(ldap_member_of(&supervisor_username), player_groups);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let crossed = crossings(&[("supervisor", &supervisor)], &[("charlie", &c1)], SILENCE).await;
+    assert!(crossed.is_empty(), "placed apart from its team, in the second group: {crossed:?}");
+
+    // And an observer again: the same group names, one direction less. Nobody receives it
+    // any more, it still receives everyone, and it was not disconnected.
+    sql(&format!(
+        "UPDATE event_placements p SET role = 'observer', group_id = NULL FROM tak_accesses a
+          WHERE a.username = '{supervisor_username}' AND p.access_id = a.id;"
+    ));
+    assert_eq!(alpha.leader.patch(&event_dates, json!({ "ends_at": iso(utc_in(400)) })).await.ok()["synced"], true);
+    assert_eq!(ldap_member_of(&supervisor_username), observer_groups);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let since = Instant::now();
+    tokio::time::sleep(SILENCE).await;
+    assert!(unseen(since).is_empty(), "made an observer on an open session, yet received by {:?}", unseen(since));
+    for (name, device) in watching {
+        assert!(supervisor.sees(device, SEES).await, "the observer no longer receives {name}");
+    }
+    open_connections(&everyone);
+    // The sessions hold what the directory gives: a pass finds nothing to refresh.
+    let newest = admin.get("/admin/reconciliation").await.ok()["events"][0]["id"].as_i64().unwrap();
+    let clean = admin.post("/admin/reconciliation/run", json!({})).await.ok();
+    assert_eq!(clean["errors"], json!([]));
+    let about_it: Vec<&Value> = clean["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["id"].as_i64().unwrap() > newest && e["subject"] == supervisor_username.as_str())
+        .collect();
+    assert!(about_it.is_empty(), "{about_it:?}");
+
+    // The end, with nobody doing anything: the channels go, the observer is an ordinary
+    // access of its team again, and the groups that were apart stay apart from each other.
+    let new_end = (event.starts_at + time::Duration::seconds(61)).max(utc_in(8));
+    let changed = alpha.leader.patch(&event_dates, json!({ "ends_at": iso(new_end) })).await.ok();
+    let end = instant_of(parse_time(&changed["ends_at"]));
+    assert!(Instant::now() < end, "this test ran too slowly to observe the end");
+    sleep_until(end).await;
+    group_gone(&read_alpha, Duration::from_secs(70)).await.expect("the observer is still out of its team's group");
+    assert!(a1.sees(&supervisor, SEES).await && supervisor.sees(&a1, SEES).await, "seen by its team again after the event");
+    assert_eq!(ldap_member_of(&supervisor_username), vec![alpha.slug.clone()]);
+    for group in [&blue, &red, &read_blue, &read_red, &read_alpha] {
+        assert!(ldap_search("ou=Group", &format!("(cn={group})"), &["cn"]).trim().is_empty(), "{group} is left in the directory");
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let crossed = crossings(&[("alpha", &a1), ("supervisor", &supervisor)], &[("bravo", &b1), ("charlie", &c1)], SILENCE).await;
+    assert!(crossed.is_empty(), "after the end: {crossed:?}");
+    open_connections(&everyone);
+    for group in [&blue, &red, &read_blue, &read_red, &read_alpha, &alpha.slug] {
+        let journal = journal_of_group(&admin, group).await;
+        assert!(journal.iter().all(|e| e["is_drift"] == false), "{group}: {journal:?}");
+    }
+    let last = journal_of_group(&admin, &read_alpha).await.pop().unwrap();
+    assert_eq!((last["kind"].as_str(), last["trigger"].as_str()), (Some("member_removed"), Some("schedule")));
 }
 
 // ------------------------------------------------------------- events of the administrators

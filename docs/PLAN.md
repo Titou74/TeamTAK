@@ -282,8 +282,10 @@ the end. Outside events, teams do not see each other.
   then told by e-mail. The rules of the group, the dates and the schedule are those of any event.
 - **Finding a team to invite.** A leader of an active team can list the names of the other active
   teams, for that purpose only. Nothing else about them is given out.
-- **The group** is named `evt-<slug of the event's name>` (32 characters at most, prefix included),
-  unique among events that are not over. It holds every TAK account (shared, individual, external)
+- **The group** is named `evt-<slug of the event's name>-<YYMMDD>`, the day the event starts (events
+  created before version 1.4 keep `evt-<slug of the event's name>`), and a name is never given
+  twice, even once its event is over. An event can have several groups and observers: see "Event
+  groups and observers" in section 5, being built. It holds every TAK account (shared, individual, external)
   of the host and of each team that accepted, from the start to the end, and only while the team is
   active. An access created during the event gets it; a team that accepts while the event runs
   joins at once; a team that leaves, is removed, is suspended or is deleted loses it at once.
@@ -672,6 +674,110 @@ Simulated devices: `a` and `d` in `cn=X`, `b` in `cn=X_READ`, `c` in `cn=X_WRITE
   keeps the scene running, `--phone 2` makes the phone an observer; `SPIKE_BIND_ADDR` publishes the
   stack on the LAN): how the Channels tool shows an OUT-only group and a 48-character name; whether
   an OUT-only account appears anywhere on a player's ATAK; what an observer's own ATAK shows.
+
+**Step B report (2026-11-30).** Database, core and reconciliation are built; nothing new is offered
+to users yet (no route, no page), and existing events and teams behave as before.
+- **Database** (`crates/server/migrations/0016_event_groups.sql`):
+  - `channel_names (name, registered_at)`: the registry of every TAK group name ever given;
+  - `event_groups (id, event_id, name, channel, position, created_at)`: `name` is the display name,
+    `channel` the TAK group, which references `channel_names`; the group with the lowest `position`
+    is the first one, and `(event_id, position)` is unique (deferrable, for a reordering);
+  - `event_placements (id, event_id, team_id | access_id, role, group_id, placed_by, placed_at)`:
+    exactly one of `team_id` and `access_id`; `role` is `player` (with `group_id`, a group of the
+    same event) or `observer` (without); one row at most per team and per access in an event.
+    Deleting a group deletes the placements in it, which puts those teams back in the first group.
+  - The migration gives each existing event its first group (the event's name, its `group_name`
+    unchanged, position 0) and registers the distinct channels of the events and the slugs of the
+    active and suspended teams. `events.group_name` stays, as the channel of the first group: video,
+    maps and files still read it (step E).
+- **Core.** `names.rs`: `event_channel(name, date)` gives `evt-<slug cut to 24>-<YYMMDD>`,
+  `group_channel(event_channel, group_name)` adds `-<slug cut to 12>` (48 characters at most,
+  `MAX_CHANNEL_LEN`; it also extends the undated channel of an older event),
+  `is_valid_event_channel`, `channel_date_fits(date, starts_at)` (the browser's local date, within a
+  day of the UTC start), `read_only_group(group)` and the two suffixes. `events.rs`:
+  `ScheduledEvent` (dates, `groups` in order, `teams`, `team_placements`, `access_placements`)
+  replaces `EventGroup`; `Placement::{Group(id), Observer}` with `role()` and `from_row()`;
+  `ScheduledEvent::team_placement` and `access_placement` say where a team or an access stands (the
+  rule the API must show, not recompute); `access_groups(access, events, now)` replaces
+  `team_groups` and gives the LDAP groups of one access, suffixes included; `groups_due` gives every
+  channel of the events that started or ended between two passes, and `memberships_due` the LDAP
+  groups an access enters or leaves between them. A placement of a team that does not take part, of
+  a shared access, or in a group the event no longer has, has no effect (the first group applies).
+- **Reconciliation.** `tak::Direction`, `tak::DirectedGroups` and `tak::directed_groups(ldap groups)`;
+  `Subscription.groups` now holds `(name, direction)` pairs (`group_names()` for the names alone, as
+  the connected devices page shows them); `parse_subscription` reads the directions and
+  `plan_sessions` compares them with what the account's LDAP groups give, so a player made an
+  observer, or the reverse, is refreshed, never cut. `Reconciler::desired` reads groups and
+  placements in one database snapshot. Drift: a membership change is the schedule at work only when
+  it is one of `memberships_due` for that very account, which covers the suffixed groups and the
+  observer's swap of `<team>` for `<team>_READ` at the start and at the end of an event; video
+  streams and maps follow `groups_due`.
+- **Wiring** (`crates/server/src/channels.rs`: `register`, `is_registered`). Creating an event, by
+  a team or an administrator, takes its channel in the registry (`event_name_taken` when it was
+  given before), stores it in `events.group_name` and creates the first group, named after the
+  event. A team's slug is registered when the team becomes active (approval, or creation without
+  approval), and a request for a registered slug is refused (`team_name_taken`). The advisory lock
+  on event names is gone: the registry's primary key does that work. The two error texts were
+  reworded in English and French.
+- **Verified.**
+  - Unit tests (`scripts/test-unit.sh`): 339 Rust tests and the web checks pass. The core tests
+    cover a player, an observer, a whole team observing, an access placed apart from its team, a
+    shared access, a team not placed, a team that does not take part, a placement in a group that
+    is gone, observing one event while playing in another, an inactive team, before the start and
+    after the end, the channel names and their limits, sessions compared on directions, and a
+    player made an observer and back without a cut. `a_name_freed_by_an_ended_event_can_serve_again`
+    became `a_name_used_by_an_ended_event_does_not_serve_again`.
+  - The migration, on the local stack's database (163 events, 147 distinct channels, 291 active
+    teams): 163 first groups, each with its event's name and channel, 438 names registered, and the
+    first pass afterwards changed nothing in OpenLDAP or TAK Server.
+  - Integration tests, on the local stack with this branch's build of `app`: all 52 pass (`e2e` 26,
+    `events` 6, `files` 2, `maps` 2, `monitoring` 10, `tak_admin` 1, `video` 5). The backup test of
+    `monitoring` first failed for a reason of the test setup (the tests ran from a worktree that had
+    no link to the stack's `deploy/backups`), then once on its last line (the list of archives after
+    its own clean-up), then passed twice; the cause of the second failure was not looked for.
+  - A new integration test, `the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all`,
+    writes a second group and the placements in SQL, there being no route yet, and proves on TAK
+    Server, on connections opened before the event: two teams of the first group see each other and
+    not the team of the second; an external access placed as an observer receives the three teams
+    and none receives it, its own team included; all of it comes with the scheduled start and goes
+    with the end; the observer made a player of the second group, then an observer again, follows
+    within seconds on the same connection; a pass run afterwards finds nothing to refresh; and the
+    journal counts none of it as drift, the observer's `<team>` and `<team>_READ` included. Two
+    other tests now check that an event's name refused the same day stays refused once the event is
+    cancelled, and that the name of a deleted team is refused, with and without team approval.
+  - Afterwards the migration was undone on the local stack (the three tables dropped, version 16
+    removed from `_sqlx_migrations`) and `app` put back on the build it ran (1.3.2); its first pass
+    reported no error and changed nothing. The events the tests created keep their dated channels
+    in `events.group_name`, which that build reads like any other.
+  - Not verified: anything on a real ATAK (step A's open check), and the web UI, which this step
+    does not touch beyond two error texts.
+- **Deviations and choices not written above.**
+  - The date of a new event's channel is the UTC day of its start: the browser's local date comes
+    with the creation form (steps C and D), `channel_date_fits` is ready for it.
+  - A new event's channel is longer than 32 characters at once (35 at most with one group), so
+    `is_valid_event_channel`, which the video paths use, accepts 48. Nothing else in video, maps or
+    files assumed 32; the UI was not looked at (step D).
+  - `cargo fmt` is not applied: `rustfmt.toml` exists, but the workspace was not formatted with it
+    before this step (it rewrites 51 files of the previous commit). The new code is formatted, the
+    rest is left as it was. `cargo clippy --workspace --all-targets` gives one warning, which was
+    there before (`crates/agent/src/api.rs`).
+  - Section 4 ("The group") now states the dated name and the registry. `docs/architecture.md`
+    still describes `evt-<event name>` (step E).
+- **What step C must know.**
+  - Everything about a channel goes through `channels::register` in the transaction that creates
+    the group (insert into `channel_names` first: `event_groups.channel` references it). Display
+    names are not constrained in the database (uniqueness within an event, length: to decide).
+  - The first group is the one with the lowest `position`; the reconciliation falls back on it, so
+    it must not be deletable. Placements are not removed when a team leaves or is removed: they have
+    no effect, but come back if the team returns; delete them there if that is not wanted. An
+    access's placement goes with the access (cascade); refuse one for a shared access (it is ignored).
+  - A placement takes effect at the next pass: every route that writes groups or placements ends
+    with `apply_change`, as the others do. A change of direction is applied to open sessions within
+    two seconds, without a cut.
+  - `event_view` and the e-mails still read `events.group_name`; the invitation must name the
+    channel of the team's group once a group can be chosen.
+  - The connected devices page lists group names only; an observer's session shows the channels
+    it watches like any other.
 
 CloudTAK, checked 2026-11-20 on v13.124.0 (licence, then accounts). Licence: AGPL-3.0-only,
 standard text with no added terms. Its production dependencies (MIT, Apache-2.0, BSD, ISC,

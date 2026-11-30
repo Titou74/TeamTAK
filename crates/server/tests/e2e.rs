@@ -458,8 +458,29 @@ async fn a_rejected_request_frees_its_name() {
     assert!(mail.text.contains("duplicate"), "{}", mail.text);
     assert_eq!(requester.get(&format!("/teams/{id}")).await.ok()["team"]["status"], "rejected");
     requester.post(&format!("/teams/{id}/accesses"), json!({ "kind": "shared" })).await.expect_error(409, "team_not_active");
-    // The same name can be requested again.
-    requester.post("/teams", json!({ "name": name, "mode": "shared" })).await.ok();
+    // The same name can be requested again: it never existed in TAK Server.
+    let again = requester.post("/teams", json!({ "name": name, "mode": "shared" })).await.ok();
+    let again_id = again["id"].as_str().unwrap();
+
+    // Once approved, the team has a TAK group, and its name is taken for good: deleting
+    // the team does not free it, or a new team would get what was left on that group.
+    admin.post(&format!("/admin/teams/{again_id}/decision"), json!({ "approve": true })).await.ok();
+    requester.delete(&format!("/teams/{again_id}")).await.ok();
+    requester.get(&format!("/teams/{again_id}")).await.expect_error(404, "not_found");
+    requester.post("/teams", json!({ "name": name, "mode": "shared" })).await.expect_error(409, "team_name_taken");
+    Session::new_account("other")
+        .await
+        .post("/teams", json!({ "name": name.to_uppercase(), "mode": "individual" }))
+        .await
+        .expect_error(409, "team_name_taken");
+    // The same holds where teams need no approval.
+    let free = SettingsChanged::apply(&admin, json!({ "team_approval": false })).await;
+    requester.post("/teams", json!({ "name": name, "mode": "shared" })).await.expect_error(409, "team_name_taken");
+    let unapproved = unique("Unapproved ");
+    let team = requester.post("/teams", json!({ "name": unapproved, "mode": "shared" })).await.ok();
+    requester.delete(&format!("/teams/{}", team["id"].as_str().unwrap())).await.ok();
+    requester.post("/teams", json!({ "name": unapproved, "mode": "shared" })).await.expect_error(409, "team_name_taken");
+    drop(free);
 }
 
 // ------------------------------------------------------------------------------ TAK accesses

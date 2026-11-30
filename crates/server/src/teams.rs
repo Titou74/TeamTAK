@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::accesses::{self, retire_accesses, RetireScope};
 use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, CurrentAccount};
+use crate::channels;
 use crate::error::{is_unique_violation, ApiError, ApiResult};
 use crate::locale::{self, Template};
 use crate::reconciler::Trigger;
@@ -146,6 +147,14 @@ pub async fn request_team(
     }
 
     let mut tx = state.db.begin().await?;
+    // The name of a team that was active once is never given again, even once that team is
+    // deleted: the new team would get the missions and files left on its TAK group. Without
+    // approval the team is active at once, and takes its name for good.
+    let free =
+        if approval { !channels::is_registered(&mut tx, &slug).await? } else { channels::register(&mut tx, &slug).await? };
+    if !free {
+        return Err(ApiError::TeamNameTaken);
+    }
     // Without approval, the team is decided when it is created, by nobody.
     let team: Team = sqlx::query_as(concat!(
         "INSERT INTO teams (id, name, slug, status, mode, member_cap, request_message, requested_by, decided_at)

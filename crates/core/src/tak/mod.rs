@@ -9,8 +9,12 @@ pub mod enroll;
 pub mod http;
 pub mod memory;
 
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use time::OffsetDateTime;
+
+use crate::names::{READ_GROUP_SUFFIX, WRITE_GROUP_SUFFIX};
 
 #[derive(Debug, thiserror::Error)]
 pub enum TakError {
@@ -38,6 +42,43 @@ pub struct IssuedCertificate {
     pub expires_at: Option<OffsetDateTime>,
 }
 
+/// A way messages flow between a member and a TAK group. A message from A reaches B when A
+/// has a group IN and B has the same group OUT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Direction {
+    /// What the member sends goes into the group: the member is seen.
+    In,
+    /// What the group holds goes out to the member: the member sees.
+    Out,
+}
+
+/// TAK groups with the direction held in each, as TAK Server lists them for a session: a
+/// member in both directions has two elements of the same name.
+pub type DirectedGroups = BTreeSet<(String, Direction)>;
+
+/// The TAK group and the directions that the LDAP group `cn` gives its members: both for a
+/// plain name, OUT only for `X_READ`, IN only for `X_WRITE` (TAK Server's
+/// `LdapAuthenticator.groupNamesToGroups`, checked on 5.8 in step A of the event groups).
+pub fn grants_of_ldap_group(cn: &str) -> (&str, &'static [Direction]) {
+    if let Some(group) = cn.strip_suffix(READ_GROUP_SUFFIX) {
+        (group, &[Direction::Out])
+    } else if let Some(group) = cn.strip_suffix(WRITE_GROUP_SUFFIX) {
+        (group, &[Direction::In])
+    } else {
+        (cn, &[Direction::In, Direction::Out])
+    }
+}
+
+/// What a session of an account that is in these LDAP groups must hold.
+pub fn directed_groups<'a>(ldap_groups: impl IntoIterator<Item = &'a str>) -> DirectedGroups {
+    let mut held = DirectedGroups::new();
+    for cn in ldap_groups {
+        let (group, directions) = grants_of_ldap_group(cn);
+        held.extend(directions.iter().map(|d| (group.to_string(), *d)));
+    }
+    held
+}
+
 /// A client connected to TAK Server.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Subscription {
@@ -47,14 +88,23 @@ pub struct Subscription {
     pub username: String,
     pub callsign: Option<String>,
     pub client_uid: Option<String>,
-    /// Groups the session currently has, which can lag behind the directory.
-    pub groups: Vec<String>,
+    /// Groups the session currently has, each with its direction; they can lag behind the
+    /// directory.
+    pub groups: DirectedGroups,
     /// When TAK Server last received something from the client.
     pub last_report_at: Option<OffsetDateTime>,
     /// Address the client connects from, as TAK Server sees it.
     pub ip_address: Option<String>,
     /// The client software and its version, when it announced them (`ATAK-CIV 5.4.0`).
     pub client: Option<String>,
+}
+
+impl Subscription {
+    /// The names of the session's groups, whatever the direction, sorted.
+    pub fn group_names(&self) -> Vec<&str> {
+        let names: BTreeSet<&str> = self.groups.iter().map(|(name, _)| name.as_str()).collect();
+        names.into_iter().collect()
+    }
 }
 
 /// A video feed of TAK Server's video manager, as the platform reads and writes it: one feed
@@ -106,7 +156,7 @@ pub struct DeviceProfile {
     /// `None` for another kind (a profile for a tool).
     pub kind: Option<ProfileKind>,
     pub active: bool,
-    pub groups: std::collections::BTreeSet<String>,
+    pub groups: BTreeSet<String>,
 }
 
 /// A file of a device profile.
@@ -233,6 +283,24 @@ pub fn normalize_fingerprint(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ldap_group_names_give_directions() {
+        use Direction::{In, Out};
+        assert_eq!(grants_of_ldap_group("alpha"), ("alpha", &[In, Out][..]));
+        assert_eq!(grants_of_ldap_group("evt-drill-261205_READ"), ("evt-drill-261205", &[Out][..]));
+        assert_eq!(grants_of_ldap_group("evt-drill-261205_WRITE"), ("evt-drill-261205", &[In][..]));
+        let own = |name: &str, d| (name.to_string(), d);
+        assert_eq!(
+            directed_groups(["alpha_READ", "evt-one_READ", "evt-two"]),
+            [own("alpha", Out), own("evt-one", Out), own("evt-two", In), own("evt-two", Out)].into()
+        );
+        // In both `X` and `X_READ` at once, as while a player is being made an observer.
+        assert_eq!(directed_groups(["alpha", "alpha_READ"]), [own("alpha", In), own("alpha", Out)].into());
+        assert!(directed_groups([]).is_empty());
+        let session = Subscription { groups: directed_groups(["bravo", "alpha_READ"]), ..Default::default() };
+        assert_eq!(session.group_names(), ["alpha", "bravo"]);
+    }
 
     #[test]
     fn fingerprints_are_comparable() {
