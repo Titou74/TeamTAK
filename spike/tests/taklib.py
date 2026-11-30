@@ -29,7 +29,7 @@ WORK = SPIKE / "work"
 CERTS = WORK / "tak" / "certs"
 CLIENTS = WORK / "clients"
 
-HOST = "127.0.0.1"         # ports published by docker compose
+HOST = "127.0.0.1"         # where docker compose publishes the ports (see HOST_PORTS below)
 SERVER_NAME = "takserver"  # name carried by the server certificate (verified)
 
 
@@ -43,6 +43,16 @@ def load_env() -> dict[str, str]:
 
 
 ENV = load_env()
+
+# TAK Server's ports as the tests name them, and where docker compose publishes each on the
+# host. They differ when another stack holds the usual ones (see docker-compose.yml).
+HOST = os.environ.get("SPIKE_BIND_ADDR") or ENV.get("SPIKE_BIND_ADDR") or HOST
+HOST = "127.0.0.1" if HOST == "0.0.0.0" else HOST
+HOST_PORTS = {
+    8089: int(os.environ.get("TAK_COT_HOST_PORT") or ENV.get("TAK_COT_HOST_PORT") or 8089),
+    8443: int(os.environ.get("TAK_API_HOST_PORT") or ENV.get("TAK_API_HOST_PORT") or 8443),
+    8446: int(os.environ.get("TAK_ENROLL_HOST_PORT") or ENV.get("TAK_ENROLL_HOST_PORT") or 8446),
+}
 BASE_DN = ENV["LDAP_BASE_DN"]
 USER_PW = ENV["TAK_USER_PW"]
 CERT_PW = ENV["TAK_CERT_PASSWORD"]
@@ -98,7 +108,7 @@ class _Conn(http.client.HTTPSConnection):
     """Connects to 127.0.0.1 but verifies the certificate for the name "takserver"."""
 
     def connect(self) -> None:
-        sock = socket.create_connection((HOST, self.port), self.timeout)
+        sock = socket.create_connection((HOST, HOST_PORTS.get(self.port, self.port)), self.timeout)
         self.sock = self._context.wrap_socket(sock, server_hostname=SERVER_NAME)
 
 
@@ -210,11 +220,12 @@ class TakClient:
         self.sent = 0
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._outbox: list[str] = []
         self.sock: ssl.SSLSocket | None = None
 
     # -- connection
     def connect(self, timeout: float = 10) -> "TakClient":
-        raw = socket.create_connection((HOST, 8089), timeout)
+        raw = socket.create_connection((HOST, HOST_PORTS[8089]), timeout)
         ctx = ssl_context(self.cert, self.key, self.key_password)
         self.sock = ctx.wrap_socket(raw, server_hostname=SERVER_NAME)
         threading.Thread(target=self._loop, daemon=True).start()
@@ -230,12 +241,26 @@ class TakClient:
                 f'<takv device="spike" platform="spike-sim" os="0" version="0"/>'
                 f'<uid Droid="{self.callsign}"/></detail></event>')
 
+    def send(self, xml: str) -> None:
+        """Queues one more CoT event (a chat message, for example); the loop writes it."""
+        with self._lock:
+            self._outbox.append(xml)
+
     def _loop(self) -> None:
         """One thread per client: OpenSSL does not allow a read and a write at the same
         time on the same connection."""
         buf = b""
         next_send = 0.0
         while not self._stop.is_set():
+            with self._lock:
+                extra, self._outbox = self._outbox, []
+            for xml in extra:
+                try:
+                    self.sock.settimeout(5.0)
+                    self.sock.sendall(xml.encode())
+                except (OSError, ssl.SSLError) as e:
+                    self._closed(f"write: {type(e).__name__} {e}")
+                    return
             if time.time() >= next_send:
                 try:
                     self.sock.settimeout(5.0)

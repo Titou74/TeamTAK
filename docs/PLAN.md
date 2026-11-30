@@ -493,6 +493,186 @@ Still to check on real devices: ATAK listing a data package sent from TeamTAK am
 and importing a wrapped PDF or KML; a file added to a mission from TeamTAK reaching ATAK's Data
 Sync.
 
+**Event groups and observers — planned (2026-11-30), the user's request; decisions settled with
+the user the same day.** Finer control over who sees whom in an event: several named groups
+(factions, "Blue force" and "Red force" for instance) and observers who see everyone without being
+seen. Built on TAK Server's group directions:
+- **The TAK mechanism**, read in the 5.8-RELEASE-103 bytecode
+  (`com.bbn.marti.groups.LdapAuthenticator.groupNamesToGroups`, which `X509Authenticator` calls
+  too, so it applies to certificate logins): an LDAP group `cn=X` gives the TAK group `X` IN and
+  OUT; `cn=X_READ` gives `X` OUT only (the account receives what the group sends: it sees, and is
+  not seen); `cn=X_WRITE` gives `X` IN only (it is seen, and sees nothing). These are TAK Server's
+  default `readGroupSuffix` and `writeGroupSuffix`: no change to `CoreConfig.xml`, and channel
+  names are lowercase, so no name can end in either suffix by accident. A message from A reaches B
+  when A has a group IN and B has the same group OUT (`CommonGroupDirectedReachability.isReachable`,
+  same bytecode). An access is never given both `X` and `X_READ`: it is a player or an observer of
+  a channel, not both. TAK Server's `readOnlyGroup` (one LDAP group that takes IN away from every
+  group of its members) was not used: it needs a change to `CoreConfig.xml` and is all or nothing.
+- **Groups of an event.** An event has one group by default; its organisers (the leaders of the
+  host team, or the administrators for an event they organise) add more at any time while the event
+  is open, before or during it. A group has a display name, which can change, and a **channel** (its
+  TAK group name), set for good when the group is created.
+- **A channel name never changes and is never reused**, because Data Sync missions, points and
+  files may already hang on it (a second group is often added after work has started on the first):
+  - the first group's channel is the event's: `evt-<slug of the event's name>-<YYMMDD>`; an added
+    group's is `evt-<slug of the event's name>-<YYMMDD>-<slug of the group's name>`. The date is
+    the start entered when the event is created, in the organiser's time zone (an event that starts
+    now: today), and stays when the dates move. Renaming a group changes its display name only. The
+    form proposes the channel name and lets the organiser change the name parts before confirming;
+    the `evt-` prefix and the date are always there. The browser sends that local date and the
+    server accepts it within a day of the start it stores in UTC. The date makes a clash rare and
+    the name readable; what forbids reuse is the registry below;
+  - at most 48 characters for an event's channels (the event's part cut to 24, the group's to 12);
+    team slugs stay at 32. Everything that assumes 32 must be checked (video paths, device profile
+    names `teamtak-maps-<group>`, the UI), and how ATAK shows a longer name;
+  - a registry table `channel_names` holds every channel name ever given, as `retired_usernames`
+    does for TAK usernames: a name already in it is refused (`event_name_taken`), so a second event
+    of the same name created the same day cannot get the same channel. The migration fills it with
+    the channels of the existing events, which keep their names, without a date (distinct names:
+    ended events may already share one). This replaces "unique among events that are not over" and
+    the core test `a_name_freed_by_an_ended_event_can_serve_again`: reusing an ended event's
+    channel would hand its missions and files to the new event's participants;
+  - **team names too** (the user's decision, same day): a deleted team's slug is free again today,
+    and a new team taking it would get the old team's missions and files. A team's slug enters the
+    registry when the team first becomes active, which is when its TAK group starts to exist, and
+    stays there when the team is deleted; a team request whose slug is in the registry is refused
+    (`team_name_taken`). A rejected request still frees its name: it never existed in TAK Server.
+    The migration registers the slugs of the teams that are or were active (active, suspended);
+    teams deleted before it are unknown to the database and are not covered;
+  - a group can be deleted only before the event starts, while nothing exists in TAK Server for it;
+    from the start it stays until the end of the event.
+- **Placements.** The organisers place each participating team, the host included, in a group or
+  among the observers; a team not placed is in the first group. The group can be chosen when the
+  team is invited or put in the event. They can also place a single access (individual or external)
+  apart from its team: in another group, or as an observer. A shared access always follows its team
+  (placing it would place the whole team). A supervisor is usually an external access ("Supervisor")
+  the host's leader adds to the team, then places as an observer. The organisers can place the
+  accesses of any participating team; that team's leaders see it on their page, and it goes to the
+  audit log. Placements can change at any time while the event is open; the reconciliation applies
+  them like any change of groups.
+- **An observer**, while the event runs, is in `<channel>_READ` for the channel of every group of
+  the event and in `<team slug>_READ` for its own team's: it sees everyone, and nobody sees it, its
+  own team included. To be seen, the person connects with another access, placed as a player.
+  Before and after the event the access is an ordinary access of its team. Its device's position and
+  chat messages reach nobody (TAK Server drops them, having no IN group to route them to): the UI
+  says so. An access that observes one running event and plays in another at the same time is
+  hidden from its team and from the first event, and seen in the second. Two limits the UI states:
+  the last position of an access just made an observer stays on the other devices until it goes
+  stale, and devices on the same local network can still see each other without the server (ATAK's
+  mesh networking).
+- **What the web UI shows**: the organisers and the administrators see the whole composition,
+  observers included; a participating team sees its own group and channel and the placement of its
+  own accesses, and nothing about the teams of the other groups.
+- **Video, maps, files**: an event's maps go to the channel of every group (one device profile per
+  channel); a stream a team declares for the event goes to the channel of the team's group, and the
+  organisers may send it to every group; a file sent for the event goes to the channel of the
+  sender's group. Observers should receive all of it through their OUT groups (to be checked). A
+  stream's addresses never change: its path is set when it is declared, and only the groups TAK
+  Server lists it to follow the team when the team is moved to another group (a drone keeps
+  publishing to the same address, and the group the team left stops seeing it).
+- **A gap to close**: `parse_subscription` keeps only the names of a session's groups, so
+  `plan_sessions` would not see a change of direction (a player made an observer keeps the same
+  group name, and would stay visible until the device reconnects). Sessions must be compared on
+  (name, direction).
+- **Left out for now** (same mechanism, cheap to add later): a "beacon" role, seen by everyone and
+  seeing nothing (`_WRITE`); visibility between groups that goes one way only (Blue sees Red, Red
+  does not see Blue).
+
+Steps, one session each, in this order, on the branch `claude/event-groups-management-14fa49`:
+- **A. Check on TAK Server** (the `spike/` stack, with CoT clients as in phase 0): routing with
+  `_READ` and `_WRITE`; an open session moved from IN and OUT to OUT only by a group refresh,
+  without a cut, and what the other devices are told about its last position; the direction of each group in `subscriptions/all`; a video feed, a device profile
+  and a file reaching an OUT-only member; a 48-character group name. Plus one check by the user on a
+  real ATAK: how its Channels tool shows an OUT-only group and a long name. The findings go below;
+  they decide whether the next steps start as written.
+- **B. Database, core, reconciliation**: migration (groups, placements, channel registry, the first
+  group of each existing event), the groups of each access with their suffixes (pure functions,
+  tested over every case), channel names, directions in session comparison, the schedule's drift
+  with the suffixes.
+- **C. API**: groups, placements, the group chosen at invitation, policy, audit log, e-mails (an
+  invitation names the channel of the team's group).
+- **D. Web UI**: the groups panel of an event for its organisers (team and administration area),
+  the participant's view, English and French.
+- **E. Video, maps and files per group**; `architecture.md` and `testing.md`; version 1.4.0.
+
+**Step A findings (2026-11-30).** Checked on TAK Server 5.8-RELEASE-103 with
+`spike/tests/t9_group_directions.py` (63 checks, all passing; in `spike/tests/run-all.sh`), on the
+`spike/` stack running beside the local TeamTAK stack: its host ports are now variables
+(`TAK_COT_HOST_PORT`, `TAK_API_HOST_PORT`, `TAK_ENROLL_HOST_PORT` in `spike/work/.env`, 28089, 28443
+and 28446 for this run), with the same `<auth>` attributes as `deploy/takserver/CoreConfig.tpl.xml`.
+Simulated devices: `a` and `d` in `cn=X`, `b` in `cn=X_READ`, `c` in `cn=X_WRITE`, `y` in a
+48-character group `Y`, `t` and `obs` in a team. **Step B can start as written**; two limits of
+"seen by nobody" were found, which steps C and D must state (below).
+- **Routing is as read in the bytecode.** `b` receives `a`, `c` and `d` and nobody receives `b`;
+  `c` is received by `a`, `d` and `b` and receives nothing; the other groups stay apart. It holds at
+  login (certificate) and on an open session.
+- **A direction changes on an open session, without a cut**, by the LDAP write followed by
+  `GET /Marti/api/groups/update/{username}` (the call the platform already makes; `POST` answers
+  405): `a` moved from `cn=X` to `cn=X_READ` stops being received within 2 seconds, keeps receiving
+  the others, and is seen again within 2 seconds once back in `cn=X`. An account in `cn=X` and
+  `cn=X_READ` at once has both directions, so writing the new group before removing the old one
+  leaves no moment without a group, and phase 0's "last group" exception does not arise (an observer
+  always keeps LDAP groups). The other devices are told nothing when a member becomes OUT only: its
+  last position stays on them until it goes stale. A device that connects afterwards is handed no
+  remembered position of an OUT-only member (`latestSA`).
+- **An observer works as planned**: `obs`, session open, moved from `cn=<team>` to
+  `cn=<team>_READ`, `cn=X_READ` and `cn=Y_READ`, receives the members of X, of Y and of its team, and
+  none of them receives it, within 2 seconds and without a cut; moved back, it is an ordinary member
+  of its team again on the same session.
+- **Chat**: what an OUT-only member writes, to everyone or to one callsign, is dropped and nothing
+  comes back to it; it receives the chat of the groups it watches, and a message addressed to it by
+  callsign. A message addressed to an IN-only member or to another group comes back to its sender as
+  type `b-t-f-s`.
+- **The JSON step B compares sessions on.** In `GET /Marti/api/subscriptions/all` (administrator
+  certificate), `groups` holds one element per group and direction, with the name without suffix:
+  `{"name": "evt-t9-blue", "direction": "IN", "active": true, "bitpos": 6, "created": "2026-11-30",
+  "type": "SYSTEM"}`. A member in both directions has two elements of the same name (`IN`, `OUT`), a
+  `_READ` member one (`OUT`), a `_WRITE` member one (`IN`); the session moved between directions
+  keeps its `subscriptionUid` and shows the new elements at once. So `parse_subscription` must keep
+  `(name, direction)` pairs, and the groups expected of an access are `{(X, IN), (X, OUT)}` for
+  `cn=X` and `{(X, OUT)}` for `cn=X_READ`. `GET /Marti/api/groups/all?useCache=true` with a device's
+  certificate (what ATAK's Channels tool reads) gives the same elements plus
+  `"distinguishedName": "cn=evt-t9-blue"`; without `useCache` it lists the `OUT` elements only (an
+  empty list for an IN-only member). The `active` flag (a channel switched off on the device) was
+  not exercised.
+- **A 48-character name passes everywhere on the server**: LDAP `cn` (48, and 53 with `_READ`), TAK
+  group, `subscriptions/all`, `groups/all`, a device profile named `teamtak-maps-<channel>` (61
+  characters) and its delivery, a file stored with `Groups=<channel>`. Nothing is cut.
+- **Video, device profiles, files and missions ignore directions**: a feed registered with
+  `POST /Marti/api/video?group=X`, a device profile of X (type Connection on 8443, type Enrollment
+  on 8446), a file stored with `Groups=X` (listed and downloadable) and a Data Sync mission of X are
+  given to every account that has X, whatever the direction: to the OUT-only members, so observers
+  receive all of it as planned, and to an IN-only member too (a future "beacon" would get the group's
+  files, video and missions, only not its positions). Accounts outside X get none of it.
+- **Limit 1: an observer is hidden on the map, not from TAK Server's API.** Port 8443 is published
+  for TAK clients, and with its own certificate any member of X can list the sessions that have X
+  OUT, observers included: `GET /Marti/api/subscriptions/all` and `/Marti/api/contacts/all` give the
+  observer's callsign, TAK username, client UID, IP address and all its groups (so the channel names
+  of the other groups and its team's name). The same list leaves out an IN-only member. The
+  observer's position is not readable (`GET /Marti/api/cot/xml/<uid>` answers 500 for an OUT-only
+  member, 200 for a player). No TAK Server setting was found to close this; closing it would mean no
+  longer publishing 8443, which ATAK needs for channels, profiles and files. The UI must say that an
+  observer is invisible on the other devices' maps and chat, not to someone who queries the server.
+  Whether ATAK itself shows such an account anywhere (contact or "send to" lists) is part of the
+  check on a real device below.
+- **Limit 2: what an observer sends over HTTP is not hidden, and reaches every group it watches.** A
+  file a device uploads without naming groups (as ATAK does for a data package) is stored for all the
+  groups of its account, directions ignored: the observer's file went to X, Y and its team, every
+  member of the three lists it, and the listing names the observer's TAK username as the submitter.
+  A file uploaded by a plain `_READ` member of X goes to X the same way. An observer that subscribes
+  to a mission appears in the list of subscribers a player can read. A mission created from an
+  observer's device was not tried; the same rule is expected. The UI must tell an observer to send
+  nothing from the device (files, data packages, missions): it would show the observer and cross
+  the groups. Files sent from TeamTAK are not concerned: the platform names the groups itself.
+- **What changes in steps B to E**: nothing in B (the pairs above are what it needs). C and D: the
+  observer's description states the two limits beside the two already written (last position until
+  stale, mesh networking). E: the team and event files pages will meet files stored for several
+  channels at once when an observer uploaded them; to handle when listing files per group.
+- **Still to check by the user on a real ATAK** (`python3 tests/t9_group_directions.py --phone 1`
+  keeps the scene running, `--phone 2` makes the phone an observer; `SPIKE_BIND_ADDR` publishes the
+  stack on the LAN): how the Channels tool shows an OUT-only group and a 48-character name; whether
+  an OUT-only account appears anywhere on a player's ATAK; what an observer's own ATAK shows.
+
 CloudTAK, checked 2026-11-20 on v13.124.0 (licence, then accounts). Licence: AGPL-3.0-only,
 standard text with no added terms. Its production dependencies (MIT, Apache-2.0, BSD, ISC,
 LGPL-3.0, MPL-2.0, AGPL) and its side services (media-infra and Garage under AGPL-3.0, PostGIS under
