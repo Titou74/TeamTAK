@@ -111,8 +111,6 @@ api_errors! {
     GroupNameTaken => ("group_name_taken", CONFLICT),
     /// The event already has the maximum number of groups.
     TooManyEventGroups => ("too_many_event_groups", CONFLICT),
-    /// The event has started: its groups can no longer be deleted.
-    EventStarted => ("event_started", CONFLICT),
     /// The first group of an event cannot be deleted.
     FirstEventGroup => ("first_event_group", CONFLICT),
     /// A shared access is its team: it cannot be placed apart from it.
@@ -243,7 +241,6 @@ impl From<teamtak_core::events::EventError> for ApiError {
             EventError::NotInvited => ApiError::EventInvitationNotPending,
             // A team that does not take part is not in the event for the caller.
             EventError::NotParticipating => ApiError::NotFound,
-            EventError::Started => ApiError::EventStarted,
             EventError::FirstGroup => ApiError::FirstEventGroup,
         }
     }

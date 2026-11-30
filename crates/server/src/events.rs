@@ -34,9 +34,9 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use teamtak_core::events::{
-    changed_event_dates, clock_now, end_now, group_deletion, group_display_name, new_event_dates, next_participation,
-    same_group_name, EventPhase, GroupChannel, Participation, ParticipationChange, Placement, ScheduledEvent, TakAccess,
-    MAX_EVENT_GROUPS,
+    changed_event_dates, clock_now, end_now, group_channel_released, group_deletion, group_display_name, new_event_dates,
+    next_participation, same_group_name, EventPhase, GroupChannel, Participation, ParticipationChange, Placement, ScheduledEvent,
+    TakAccess, MAX_EVENT_GROUPS,
 };
 use teamtak_core::names::{
     channel_date_fits, event_channel, event_channel_of_part, group_channel, group_channel_of_part, parse_channel_date, AccessKind,
@@ -1756,25 +1756,60 @@ async fn rename_group(
     Ok(json!({ "id": group_id, "name": name, "channel": group.channel, "synced": synced }))
 }
 
-/// Deletes a group before its event starts. The teams and the accesses placed in it are
-/// back where they would be without it: the teams in the first group, the accesses with
-/// their team. Its channel never existed in TAK Server, so its name is free again.
+/// Deletes a group, at any time while its event is open, never the first. The teams placed
+/// in it are back in the first group, the accesses placed in it with their team, and the
+/// leaders of the team of each such access are told, as for any access put back with its
+/// team. Before the start its channel never existed in TAK Server and its name is free
+/// again; from the start the name stays taken for good, with whatever hangs on it there.
 async fn remove_group(state: &SharedState, event_id: Uuid, group_id: Uuid, by: &Account) -> ApiResult<Value> {
     let mut tx = state.db.begin().await?;
     let event = lock_event(&mut tx, event_id).await?;
+    let phase = event.phase(clock_now());
     let groups = groups_of(&mut tx, event_id).await?;
     let index = groups.iter().position(|g| g.id == group_id).ok_or(ApiError::NotFound)?;
-    group_deletion(event.phase(clock_now()), index == 0)?;
+    group_deletion(phase, index == 0)?;
     let group = &groups[index];
+    let put_back: Vec<PutBack> = sqlx::query_as(concat!(
+        "SELECT ",
+        access_line_columns!(),
+        ", t.name AS team_name
+           FROM event_placements p
+           JOIN tak_accesses a ON a.id = p.access_id
+           LEFT JOIN accounts o ON o.id = a.account_id
+           JOIN teams t ON t.id = a.team_id
+          WHERE p.group_id = $1
+          ORDER BY a.created_at, a.id"
+    ))
+    .bind(group_id)
+    .fetch_all(&mut *tx)
+    .await?;
     // The placements in it go with it (`ON DELETE CASCADE`).
     sqlx::query("DELETE FROM event_groups WHERE id = $1").bind(group_id).execute(&mut *tx).await?;
-    channels::release(&mut tx, &group.channel).await?;
+    if group_channel_released(phase) {
+        channels::release(&mut tx, &group.channel).await?;
+    }
     tx.commit().await?;
     tracing::info!(event = %event.group_name, group = %group.channel, by = %by.email, "group of an event deleted");
     let details = Details::new().text(Detail::Group, &group.name).text(Detail::Channel, &group.channel);
     audit::record(&state.db, audit::Actor::Account(by), AuditAction::EventGroupDeleted, event_target(&event), details).await;
     let synced = apply_change(state).await;
+    for PutBack { access, team_name } in put_back {
+        let to = Recipients::Teams(vec![access.team_id]);
+        let notice = Notice::new(Template::EventAccessPlaced, event.clone(), to)
+            .about(&team_name)
+            .access(access.said(), AccessPlace::WithTeam)
+            .skip(by.id);
+        notify(state, notice);
+    }
     Ok(json!({ "synced": synced }))
+}
+
+/// An access placed in a group that is being deleted, with the name of its team.
+#[derive(sqlx::FromRow)]
+struct PutBack {
+    #[sqlx(flatten)]
+    access: AccessLine,
+    team_name: String,
 }
 
 /// Places a team that takes part in an event, or that is invited to it, in a group or
@@ -2725,15 +2760,16 @@ mod tests {
                 "a team that declined stands nowhere"
             );
         }
-        // Only those who run the event delete a group, before the start, and never the first.
+        // Only those who run the event delete a group, while it is open, and never the first.
         let deletable =
             |v: &Value| -> Vec<bool> { v["groups"].as_array().unwrap().iter().map(|g| g["deletable"] == true).collect() };
         assert_eq!(deletable(&view_of(&event(1, 2), &composition, Some(Relation::Host), LEADER)), [false, true]);
         assert_eq!(
             deletable(&view_of(&event(-1, 2), &composition, Some(Relation::Host), LEADER)),
-            [false, false],
+            [false, true],
             "it has started"
         );
+        assert_eq!(deletable(&view_of(&event(-2, -1), &composition, Some(Relation::Host), LEADER)), [false, false], "it is over");
         assert_eq!(
             deletable(&view_of(&event(1, 2), &composition, None, ADMIN)),
             [false, false],

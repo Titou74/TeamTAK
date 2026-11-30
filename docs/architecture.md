@@ -156,14 +156,20 @@ name again would get them. So:
 - the table `channel_names` holds every name ever given, to a team once it is active or to a
   group of an event: a new team or event whose channel is in it is refused (`team_name_taken`,
   `event_name_taken`, `channel_name_taken`). Only a group deleted before its event starts gives
-  its name back, since nothing ever existed in TAK Server under it.
+  its name back, since nothing ever existed in TAK Server under it; one deleted while the event
+  runs keeps it taken for good.
 
 ## Event groups and observers
 
 An event starts with one group, named after it. Its organisers (the leaders of the host team, or
 the administrators for an event they organise) can add groups, ten at most, at any time while the
 event is open, before or during it: factions that must not see each other, "Blue force" and "Red
-force" for instance. A group can be deleted only before the event starts, and never the first.
+force" for instance. A group can be deleted at any time while the event is open, during it too,
+but never the first: the teams placed in it go to the first group and its accesses back with
+their team, on their open connections, and the leaders of the team of each such access are told
+by e-mail. Once the event has started, its channel leaves the devices and the directory, and what
+was shared on it (Data Sync missions, files) stays in TAK Server, where no device of the event
+sees it any more.
 
 - **Placements.** The organisers place each team, the host included, in a group or among the
   **observers**; a team nobody placed is in the first group. The group can be chosen with the

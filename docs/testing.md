@@ -56,7 +56,9 @@ tool does, its team no longer receives it either, it still receives the event, n
 a reconciliation pass neither undoes nor reports it, and that the channel comes back on the same
 way; that all of it comes with the scheduled start and goes with the end; that an observer made
 a player and an observer again, a group added while the event runs and a team moved into it
-follow within seconds; that no group is deleted once the event runs; and that the journal counts
+follow within seconds; that a group deleted while the event runs puts its team back in the first
+group, still on the same connection, leaves the directory and keeps its channel taken; and that
+the journal counts
 none of it as drift. Without a TAK client, they prove the rules of the routes: the channel an
 organiser confirms and its refusals, the names of groups, who may call what, what the organisers, the
 administrators, a team of another group, a team that observes and an invited team are shown (in
