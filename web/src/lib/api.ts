@@ -21,6 +21,8 @@ import type {
   AdminTeam,
   AdminTeams,
   ChannelMaps,
+  EventComposition,
+  EventGroup,
   InvitableTeam,
   LoginChallenge,
   LoginProof,
@@ -28,6 +30,7 @@ import type {
   MapSource,
   MapUploadResult,
   Me,
+  Placement,
   TeamFiles,
   PublicConfig,
   Reconciliation,
@@ -110,6 +113,42 @@ async function download(path: string, fallback: string): Promise<{ name: string;
   return { name, blob: await response.blob() };
 }
 
+/** A new event. Dates are ISO 8601 in UTC; a missing start means "now". */
+export interface NewEvent {
+  name: string;
+  starts_at?: string;
+  ends_at: string;
+  /** The name part of the channel, between `evt-` and the date, as the organiser confirmed it. */
+  channel_name?: string;
+  /** The day the event starts where the organiser is, `YYYY-MM-DD`: it dates the channel. */
+  channel_date?: string;
+}
+
+/**
+ * The groups and placements of one event. The same routes exist under the host team
+ * (`/teams/{id}/events/{event_id}`) and under the administration area (`/admin/events/{id}`).
+ */
+function eventGroupsApi(event: string) {
+  return {
+    composition: () => json<EventComposition>("GET", `${event}/placements`),
+    /** `channel_name`: the name part that follows the event's channel, as the organiser confirmed it. */
+    addGroup: (body: { name: string; channel_name?: string }) =>
+      json<Synced & Omit<EventGroup, "deletable">>("POST", `${event}/groups`, body),
+    /** The display name only: a channel never changes. */
+    renameGroup: (groupId: string, name: string) => json<Synced>("PATCH", `${event}/groups/${groupId}`, { name }),
+    deleteGroup: (groupId: string) => json<Synced>("DELETE", `${event}/groups/${groupId}`),
+    placeTeam: (teamId: string, placement: Placement) => json<Synced>("PUT", `${event}/placements/teams/${teamId}`, placement),
+    /** `null` puts the access back with its team. */
+    placeAccess: (accessId: string, placement: Placement | null) =>
+      placement
+        ? json<Synced>("PUT", `${event}/placements/accesses/${accessId}`, placement)
+        : json<Synced>("DELETE", `${event}/placements/accesses/${accessId}`),
+  };
+}
+
+/** The calls that change the groups and placements of one event. */
+export type EventGroupsApi = ReturnType<typeof eventGroupsApi>;
+
 export const api = {
   config: () => json<PublicConfig>("GET", "/config"),
   me: () => json<Me>("GET", "/me"),
@@ -152,19 +191,22 @@ export const api = {
   teamEvents: (teamId: string) => json<TeamEvents>("GET", `/teams/${teamId}/events`),
   invitableTeams: (teamId: string) => json<{ teams: InvitableTeam[] }>("GET", `/teams/${teamId}/invitable-teams`),
   /** Dates are ISO 8601 in UTC; a missing start means "now". */
-  createEvent: (teamId: string, body: { name: string; starts_at?: string; ends_at: string }) =>
+  createEvent: (teamId: string, body: NewEvent) =>
     json<Synced & { id: string; group_name: string }>("POST", `/teams/${teamId}/events`, body),
   updateEvent: (teamId: string, eventId: string, dates: { starts_at?: string; ends_at?: string }) =>
     json<Synced>("PATCH", `/teams/${teamId}/events/${eventId}`, dates),
   endEvent: (teamId: string, eventId: string) => json<Synced>("POST", `/teams/${teamId}/events/${eventId}/end`),
   cancelEvent: (teamId: string, eventId: string) => json<Synced>("POST", `/teams/${teamId}/events/${eventId}/cancel`),
-  inviteTeamToEvent: (teamId: string, eventId: string, invitedTeamId: string) =>
-    json<{ team_id: string; name: string }>("POST", `/teams/${teamId}/events/${eventId}/teams`, { team_id: invitedTeamId }),
+  /** `placement`: where the team will stand; the first group without it. */
+  inviteTeamToEvent: (teamId: string, eventId: string, invitedTeamId: string, placement?: Placement) =>
+    json<{ team_id: string; name: string }>("POST", `/teams/${teamId}/events/${eventId}/teams`, { team_id: invitedTeamId, placement }),
   removeTeamFromEvent: (teamId: string, eventId: string, otherTeamId: string) =>
     json<Synced>("DELETE", `/teams/${teamId}/events/${eventId}/teams/${otherTeamId}`),
   answerEvent: (teamId: string, eventId: string, accept: boolean) =>
     json<Synced & { accepted: boolean }>("POST", `/teams/${teamId}/events/${eventId}/answer`, { accept }),
   leaveEvent: (teamId: string, eventId: string) => json<Synced>("POST", `/teams/${teamId}/events/${eventId}/leave`),
+  /** The groups and placements of an event the team hosts (its leaders). */
+  eventGroups: (teamId: string, eventId: string) => eventGroupsApi(`/teams/${teamId}/events/${eventId}`),
 
   // Video streams of a team's channel and of the events it takes part in.
   teamVideo: (teamId: string) => json<TeamVideo>("GET", `/teams/${teamId}/video`),
@@ -216,15 +258,17 @@ export const api = {
   adminEvents: () => json<{ events: TeamEvent[] }>("GET", "/admin/events"),
   adminCancelEvent: (eventId: string) => json<Synced>("POST", `/admin/events/${eventId}/cancel`),
   // Events the administrators organise: no host team, the teams are put in directly.
-  adminCreateEvent: (body: { name: string; starts_at?: string; ends_at: string; team_ids: string[] }) =>
+  adminCreateEvent: (body: NewEvent & { team_ids: string[] }) =>
     json<Synced & { id: string; group_name: string }>("POST", "/admin/events", body),
   adminUpdateEvent: (eventId: string, dates: { starts_at?: string; ends_at?: string }) =>
     json<Synced>("PATCH", `/admin/events/${eventId}`, dates),
   adminEndEvent: (eventId: string) => json<Synced>("POST", `/admin/events/${eventId}/end`),
-  adminAssignTeam: (eventId: string, teamId: string) =>
-    json<Synced & { team_id: string; name: string }>("POST", `/admin/events/${eventId}/teams`, { team_id: teamId }),
+  adminAssignTeam: (eventId: string, teamId: string, placement?: Placement) =>
+    json<Synced & { team_id: string; name: string }>("POST", `/admin/events/${eventId}/teams`, { team_id: teamId, placement }),
   adminRemoveTeamFromEvent: (eventId: string, teamId: string) =>
     json<Synced>("DELETE", `/admin/events/${eventId}/teams/${teamId}`),
+  /** The groups and placements of any event; an administrator changes those of the events they organise. */
+  adminEventGroups: (eventId: string) => eventGroupsApi(`/admin/events/${eventId}`),
   adminEventMaps: (eventId: string) => json<ChannelMaps>("GET", `/admin/events/${eventId}/maps`),
   adminSetEventMaps: (eventId: string, sourceIds: string[]) =>
     json<Synced>("PUT", `/admin/events/${eventId}/maps`, { source_ids: sourceIds }),

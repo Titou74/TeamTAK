@@ -150,11 +150,40 @@ export type EventPhase = "scheduled" | "running" | "ended" | "cancelled";
 /** Where a team stands in an event; "host" is the team that created it. An event organised by the administrators has no host. */
 export type EventTeamStatus = "host" | "accepted" | "invited" | "declined" | "left" | "removed";
 
+/**
+ * Where a team or an access stands in an event: a player of one of its groups, or an observer,
+ * who sees every group and is seen by nobody.
+ */
+export type Placement = { role: "player"; group_id: string } | { role: "observer"; group_id: null };
+
+/** A group of an event: a display name, which can change, and a channel (its TAK group), which cannot. */
+export interface EventGroup {
+  id: string;
+  name: string;
+  channel: string;
+  position: number;
+  /** The viewer may delete it: before the start only, and never the first group. */
+  deletable: boolean;
+}
+
+/** An individual or external access, as much of it as recognises it. */
+export interface PlacedAccess {
+  id: string;
+  kind: AccessKind;
+  /** The label of an external access, the member's display name for an individual one; may be empty. */
+  name: string;
+  username: string;
+  /** Null while the access follows its team. */
+  placement: Placement | null;
+}
+
 export interface EventTeam {
   /** Given only to those who run the event (leaders of the host) and to administrators. */
   team_id: string | null;
   name: string;
   status: EventTeamStatus;
+  /** Null for a team that declined, left or was removed. */
+  placement: Placement | null;
 }
 
 export interface TeamEvent {
@@ -173,8 +202,38 @@ export interface TeamEvent {
   host_team_name: string | null;
   /** How the team the list was asked for relates to the event; null in the administration area. */
   relation: "host" | "invited" | "accepted" | null;
+  /**
+   * Those who run the event and the administrators get every team; a participating team gets
+   * the teams that play in its own group.
+   */
   teams: EventTeam[];
+  /**
+   * In order, the first group first. Every group for those who run the event and for the
+   * administrators; for a participating team, its own group and those its accesses play in.
+   */
+  groups: EventGroup[];
+  /** Where the team the list was asked for stands; null in the administration area. */
+  placement: Placement | null;
+  /** The accesses of that team placed apart from it, those the viewer may use. */
+  access_placements: PlacedAccess[];
   permissions: { manage: boolean; end: boolean; cancel: boolean; answer: boolean; leave: boolean };
+}
+
+/** A team in the composition of an event, with its individual and external accesses. */
+export interface CompositionTeam {
+  team_id: string;
+  name: string;
+  status: "host" | "accepted" | "invited";
+  placement: Placement | null;
+  /** None for an invited team: it has not said yes. */
+  accesses: PlacedAccess[];
+}
+
+/** The whole composition of an event, for its organisers and the administrators. */
+export interface EventComposition {
+  groups: EventGroup[];
+  teams: CompositionTeam[];
+  permissions: { manage: boolean; add_group: boolean };
 }
 
 export interface TeamEvents {

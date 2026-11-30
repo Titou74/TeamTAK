@@ -319,7 +319,8 @@
       "title": "New event",
       "description": "{{team}} hosts the event. You then invite the other teams; each team leader accepts or declines. No administrator is involved.",
       "name": "Event name",
-      "nameHelp": "It also names the channel shown in ATAK and iTAK during the event.",
+      "channelHelp": "Proposed from the name; you can change the part in the field. The channel is definitive: it never changes afterwards, even if the dates move, and its name is never given twice.",
+      "channelInvalid": "Lowercase letters, digits and single dashes, between 2 and 24 characters.",
       "startNow": "Start now",
       "submit": "Create the event",
       "created": "Event created. Invite the teams that take part."
@@ -330,6 +331,7 @@
       "others": "Also taking part: {{teams}}.",
       "first": "No other team has accepted yet.",
       "effect": "If you accept, your members and theirs see each other on the TAK server for the duration of the event.",
+      "effectObserver": "If you accept, your team's devices see every team of the event for its duration, and no team sees them.",
       "accept": "Accept",
       "decline": "Decline",
       "accepted": "Your team takes part in “{{event}}”.",
@@ -392,6 +394,91 @@
     },
     "maps": {
       "action": "Maps"
+    },
+    "channelField": {
+      "label": "Channel in ATAK and iTAK"
+    },
+    "placement": {
+      "label": "Placed in"
+    },
+    "standing": {
+      "group": "Group in this event:",
+      "observesOwn": "Observers: your team's devices receive every channel of the event.",
+      "observes": "Observers: the team's devices receive every channel of the event.",
+      "accesses": "Accesses placed apart from the team:",
+      "accessGroup": "group “{{group}}”, channel",
+      "accessObserver": "observer: every channel of the event"
+    },
+    "observer": {
+      "summary": "While the event runs, an observer sees every group and stays invisible on the other devices' maps and chat, its own team included.",
+      "more": "More",
+      "less": "Less",
+      "limits": {
+        "seen": "To be seen, the person connects with another access, placed in a group.",
+        "sends": "Its position and its chat messages reach nobody.",
+        "lastPosition": "Its last position stays on the other devices until it goes stale.",
+        "mesh": "Devices on the same local network can still see each other without the server (ATAK's mesh networking).",
+        "api": "Someone who queries TAK Server's API directly can list its session: it is hidden on the map and in the chat, nowhere else.",
+        "files": "Send nothing from the device (files, data packages, missions): it would show the observer and reach every group it watches."
+      }
+    },
+    "groups": {
+      "title": "Groups and observers",
+      "count_one": "{{count}} group",
+      "count_other": "{{count}} groups",
+      "intro": "The teams of a group see each other and do not see the other groups. Groups and placements can change before and during the event.",
+      "readOnly": "The host team runs this event: its leaders set the groups and the placements. You can read them here.",
+      "first": "first group",
+      "name": "Group name",
+      "teams": "Teams and their accesses",
+      "placeHelp": "A team that is not placed is in the first group. An access follows its team unless you place it apart; a shared access always follows its team.",
+      "accesses_one": "{{count}} access",
+      "accesses_other": "{{count}} accesses",
+      "apart_one": "· {{count}} placed apart",
+      "apart_other": "· {{count}} placed apart",
+      "placeTeam": "Where {{team}} stands",
+      "placeAccess": "Where {{access}} stands",
+      "kind": {
+        "individual": "member",
+        "external": "external"
+      },
+      "option": {
+        "observers": "Observers",
+        "observer": "Observer",
+        "withTeam": "With its team"
+      },
+      "placed": {
+        "teamGroup": "{{team}} is in the group “{{group}}”.",
+        "teamObserver": "{{team}} observes the event.",
+        "accessGroup": "{{access}} is in the group “{{group}}”. The leaders of its team are told by e-mail.",
+        "accessObserver": "{{access}} is an observer. The leaders of its team are told by e-mail.",
+        "accessTeam": "{{access}} follows its team again. The leaders of its team are told by e-mail."
+      },
+      "add": {
+        "open": "Add a group",
+        "title": "New group in “{{event}}”",
+        "description": "The teams you place in it see each other and do not see the other groups. Observers see it like the others.",
+        "nameHelp": "Shown here and in the e-mails. You can change it later.",
+        "channelHelp": "Proposed from the name; you can change the part in the field. The channel is definitive: it never changes afterwards, even if the group is renamed, and its name is never given twice. A group can only be deleted before the event starts.",
+        "channelInvalid": "Lowercase letters, digits and single dashes, 12 characters at most.",
+        "submit": "Add the group",
+        "done": "Group “{{group}}” added."
+      },
+      "rename": {
+        "action": "Rename {{group}}",
+        "title": "Rename the group “{{group}}”",
+        "description": "Only the name shown here and in the e-mails changes. The channel stays as it is: devices, missions and files may already use it.",
+        "channel": "Channel in ATAK and iTAK (cannot be changed)",
+        "submit": "Rename",
+        "done": "Group renamed."
+      },
+      "delete": {
+        "action": "Delete {{group}}",
+        "title": "Delete the group “{{group}}”?",
+        "text": "The teams and the accesses placed in it go back to the first group. Once the event has started, a group can no longer be deleted.",
+        "confirm": "Delete the group",
+        "done": "Group deleted."
+      }
     }
   },
   "video": {
@@ -759,18 +846,18 @@
       "never": "never",
       "makeAdmin": "Make administrator",
       "revokeAdmin": "Remove administrator role",
-    "delete": {
-      "button": "Delete the account {{email}}",
-      "title": "Delete the account {{email}}?",
-      "what": "Its sessions, its place in its teams, its invitations, its own TAK accesses and the video streams it declared are deleted: the certificates of those accesses are revoked, and the devices using them or the streams are disconnected. Its team requests still waiting for approval are withdrawn.",
-      "kept": "The map sources and files it added stay with its teams, tied to nobody. The audit log keeps the entries that name this address until they are purged.",
-      "mail": "The address gets an e-mail saying what was deleted. This cannot be undone.",
-      "blocked_one": "This account is the only leader of {{teams}}. Name another leader in that team, or delete the team, before deleting the account.",
-      "blocked_other": "This account is the only leader of {{count}} teams: {{teams}}. Name another leader in each, or delete them, before deleting the account.",
-      "confirm": "Delete the account",
-      "done": "The account {{email}} is deleted.",
-      "mailNotSent": "The account {{email}} is deleted, but the e-mail telling it could not be sent."
-    }
+      "delete": {
+        "button": "Delete the account {{email}}",
+        "title": "Delete the account {{email}}?",
+        "what": "Its sessions, its place in its teams, its invitations, its own TAK accesses and the video streams it declared are deleted: the certificates of those accesses are revoked, and the devices using them or the streams are disconnected. Its team requests still waiting for approval are withdrawn.",
+        "kept": "The map sources and files it added stay with its teams, tied to nobody. The audit log keeps the entries that name this address until they are purged.",
+        "mail": "The address gets an e-mail saying what was deleted. This cannot be undone.",
+        "blocked_one": "This account is the only leader of {{teams}}. Name another leader in that team, or delete the team, before deleting the account.",
+        "blocked_other": "This account is the only leader of {{count}} teams: {{teams}}. Name another leader in each, or delete them, before deleting the account.",
+        "confirm": "Delete the account",
+        "done": "The account {{email}} is deleted.",
+        "mailNotSent": "The account {{email}} is deleted, but the e-mail telling it could not be sent."
+      }
     },
     "sync": {
       "title": "TAK server sync",
@@ -1549,7 +1636,7 @@
     "directory_unavailable": "The directory of the TAK server cannot be reached right now. Try again in a moment.",
     "invalid_event_name": "This name cannot be used for an event. Use at least two letters or digits.",
     "invalid_event_dates": "These dates are not valid: an event ends after it starts, in the future, lasts between one minute and one year, and its start cannot change once it has begun.",
-    "event_name_taken": "This name was already given to an event that starts the same day. Choose another one.",
+    "event_name_taken": "This name gives a channel that was already given to an event that starts the same day. Choose another name, or change the channel.",
     "too_many_events": "Your team already hosts too many events. End or cancel one first.",
     "event_closed": "This event is over or cancelled: it can no longer be changed.",
     "event_not_running": "This event has not started yet. You can cancel it instead.",

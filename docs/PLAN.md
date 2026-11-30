@@ -928,6 +928,124 @@ organise): every route exists under both, with the same body and the same answer
   - `GET E/placements` is the only place that lists the accesses of other teams; an access's
     `name` can be empty (a member who gave no display name): show the username.
 
+**Step D report (2026-11-30).** The web UI of groups and observers is built, in English and French,
+on the team page and in the administration area; the API was not changed. Video, maps and files
+still show the channel of the first group (step E).
+- **Channel names in the browser** (`web/src/lib/names.ts`): `slugify`, a copy of the one in
+  `crates/core/src/names.rs`, with `typedChannelPart` (what the field holds while a name part is
+  typed in: the slug, plus the dash a separator typed last will become), `isChannelPart` (what the
+  server takes as it is) and `channelDay` (`YYMMDD` of a local day). `web/tests/names.test.ts`
+  holds the vectors of the Rust unit tests (slugs, event and group channels, the name parts
+  accepted and refused, the direction suffixes) and those of the typing. They are the first unit
+  tests of the web side: Node runs them with its own type stripping (`pnpm test:unit`, Node 22.6 or
+  later, no new dependency), `pnpm test` ends with them, so `scripts/test-unit.sh` runs them.
+- **Creating an event** (`CreateEventDialog`, team page and administration area): under the name,
+  the channel as it will be, `evt-` and `-YYMMDD` fixed around a field that holds the name part.
+  The part follows the name (cut to 24) until the organiser writes their own; emptied, the field
+  proposes again. The day is the local day of the start shown, today for an event that starts
+  now, and it follows the start. The text says the channel is definitive. The form sends
+  `channel_name` and `channel_date`.
+- **The panel "Groups and observers"** (`web/src/components/event-groups.tsx`,
+  `EventGroupsPanel`), one component for both pages, in every open event its viewer runs and, in
+  the administration area, in every open event (read-only, with a sentence that says why, where
+  `permissions.manage` of `GET E/placements` is false):
+  - the groups in order with their channel, the first one marked; "Add a group" (name, channel
+    proposed as `<event's channel>-` and a field for the part cut to 12, the warning that it is
+    definitive and that a group is only deleted before the start); rename (the name alone, the
+    channel shown as unchangeable); delete where `deletable`, after a confirmation;
+  - each team with its status and a list "a group / Observers"; under it, its individual and
+    external accesses (label or member name, TAK username, the username alone when the name is
+    empty) with a list "With its team / a group / Observer". A change is sent at once and
+    confirmed by a message; the list of a team's accesses folds beyond six accesses;
+  - the form that invites or adds a team has a second list, "Placed in" (the first group by
+    default), which sends `placement`.
+- **A participant** (`EventStanding`, in the event's line and in the invitation): the group of
+  the team (looked up in `groups` by `placement.group_id`, never `group_name`) and its channel;
+  "Observers: your team's devices receive every channel of the event" for a team that observes;
+  the accesses of the team placed apart, each with its group and channel or "observer: every
+  channel of the event". An invitation to a team placed among the observers says that it will see
+  every team and that none will see it, instead of "your members and theirs see each other".
+- **The limits of an observer** (`ObserverLimits`): one sentence (sees every group, invisible on
+  the other devices' maps and chat, its own team included, while the event runs) and, behind
+  "More", the six points: connect with another access to be seen; position and chat reach nobody;
+  the last position stays until it goes stale; devices on the same local network still see each
+  other (ATAK's mesh networking); who queries TAK Server's API directly can list its session; send
+  nothing from the device. It is shown in the panel, under the invitation form once "Observers" is
+  chosen, in the event of a team that observes or one of whose accesses observes, and in the
+  invitation of a team invited as observers.
+- **Error codes.** In the forms, a refusal is written under the field it is about:
+  `event_name_taken` and `invalid_event_name` under the event's name, `channel_name_taken`,
+  `invalid_channel_name` and `invalid_channel_date` under the channel, `group_name_taken` and
+  `invalid_group_name` under the group's name. The others come as the usual message at the top of
+  the page (`event_started`, `first_event_group`, `event_closed`), and
+  `too_many_event_groups` is written beside the "Add a group" button, disabled once
+  `permissions.add_group` is false. `shared_access_follows_team` cannot arise from the page: no
+  shared access is listed (the API lists none), and the panel says that a shared access always
+  follows its team. `event_name_taken` was reworded in both languages, now that the form shows
+  the channel: "this name gives a channel that was already given… choose another name, or change
+  the channel".
+- **Verified.**
+  - `scripts/test-unit.sh` passes: 354 Rust tests, the translation check (1331 texts, every key
+    used and present in both languages), ESLint, the type check and the 8 web unit tests.
+  - Walked through in the app's browser on the local stack running this branch's build of `app`
+    (the pages served by Vite from this worktree, proxied to that build, then the last pass on the
+    built image itself), with the demo accounts, at 1280 and 375 pixels wide:
+    - a leader of Alpine Rescue, in English: an event created with the channel part changed
+      (`evt-mont-blanc-26-261205`, the date following the start entered); a group added with its
+      part changed (`…-red`), renamed twice; another team invited as observers, then moved to a
+      group; one access placed in a group, another made an observer, put back with its team and
+      made an observer again; the same in an event that was running (the journal shows the access
+      written to `<team>_READ` and to `<channel>_READ` of both groups at once, and back to its
+      team's group when the event was cancelled);
+    - the refusals: a group's name taken (under the field), an event whose name gives a channel
+      already given (under the name), a channel part already given (under the channel), a group
+      deleted from a confirmation left open while the event started (`event_started`, and the
+      delete button gone afterwards), a shared access placed by calling the route from the page
+      (409 `shared_access_follows_team`; the page offers no such choice);
+    - the same leader in French, desktop and phone width: the panel, the limits unfolded, the
+      creation form with a 24-character part, the form of a group (its channel wraps at a dash);
+    - a leader of the invited team: the invitation as observers, the event once accepted (as
+      observers, in English; in a group, in English at phone width and in French);
+    - a member of the host team: his own access placed apart, nothing of the external access
+      that observes, no panel;
+    - an administrator: the event of a team read-only, an event of their own created with its
+      channel and two teams, a group added, a team placed in it, an access made an observer, a
+      third team added as observers; the same pages in French at phone width.
+  - Afterwards: the three events of the walk were cancelled, the accounts' languages put back,
+    migration 0016 undone on the local stack (the three tables dropped, version 16 removed from
+    `_sqlx_migrations`), `app` put back on the build it ran (1.3.2), whose first pass reported no
+    error and changed nothing, and the branch's image removed. No screenshot is committed.
+  - Not walked through in the browser: the refusals the forms prevent (`invalid_channel_name`,
+    `invalid_channel_date`, `invalid_group_name`, `first_event_group`) and the tenth group
+    (`too_many_event_groups`), whose texts only the translation check covers; the refusals in
+    French; a member whose own access observes (seen for a leader); a team that takes part in an
+    event of the administrators and observes it; the dark theme. Nothing on a real ATAK (step A's
+    open check).
+- **Deviations and choices not written above.**
+  - The panel is folded by default and opens by itself once the event has more than its first
+    group or a team that observes: an event with a single group looks as it did.
+  - A participant is not told the name of its group while it is the event's name (the first
+    group, never renamed): the channel alone is shown, as before.
+  - The panel is offered for open events only; an event that is over shows nothing of its groups.
+    On a team's page, an administrator who is not a member of the host team has no panel: the
+    administration area gives it.
+  - The badges of the teams of an event are unchanged (no group on them): the panel says who is
+    where.
+  - The channel field never shows an error for the dash that waits for a letter while typing, and
+    the part is sent without it.
+  - Seen and left as it was: at phone width with a scrollbar that takes room (354 pixels), the
+    account button of the header overflows by some 20 pixels; it did before this step.
+- **What step E must know.**
+  - `docs/testing.md` does not mention `web/tests` yet (only the comment of
+    `scripts/test-unit.sh` does), and `docs/architecture.md` nothing of this UI.
+  - The video, maps and files sections of the team page still name an event's channel by
+    `group_name`, and the dialog "Maps" of an event speaks of one channel: with several groups
+    they must follow the group of the team, and `EventStanding` is where a participant reads its
+    channel today. `ObserverLimits` is there for the files page ("send nothing from the device").
+  - `api.eventGroups(teamId, eventId)` and `api.adminEventGroups(eventId)` give the calls of
+    groups and placements for both scopes; `EventActions.groups` carries them to an event's line.
+  - Section 4 still says of groups and observers "being built".
+
 CloudTAK, checked 2026-11-20 on v13.124.0 (licence, then accounts). Licence: AGPL-3.0-only,
 standard text with no added terms. Its production dependencies (MIT, Apache-2.0, BSD, ISC,
 LGPL-3.0, MPL-2.0, AGPL) and its side services (media-infra and Garage under AGPL-3.0, PostGIS under

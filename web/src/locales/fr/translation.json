@@ -328,7 +328,8 @@
       "title": "Nouvel événement",
       "description": "{{team}} organise l'événement. Vous invitez ensuite les autres équipes ; chaque chef d'équipe accepte ou refuse. Aucun administrateur n'intervient.",
       "name": "Nom de l'événement",
-      "nameHelp": "Il donne aussi son nom au canal affiché dans ATAK et iTAK pendant l'événement.",
+      "channelHelp": "Proposé à partir du nom ; vous pouvez changer la partie dans le champ. Le canal est définitif : il ne change plus ensuite, même si les dates bougent, et son nom n'est jamais donné deux fois.",
+      "channelInvalid": "Lettres minuscules, chiffres et tirets simples, entre 2 et 24 caractères.",
       "startNow": "Commencer maintenant",
       "submit": "Créer l'événement",
       "created": "Événement créé. Invitez les équipes qui y participent."
@@ -339,6 +340,7 @@
       "others": "Participent aussi : {{teams}}.",
       "first": "Aucune autre équipe n'a encore accepté.",
       "effect": "Si vous acceptez, vos membres et les leurs se voient sur le serveur TAK pendant la durée de l'événement.",
+      "effectObserver": "Si vous acceptez, les appareils de votre équipe voient toutes les équipes de l'événement pendant sa durée, et aucune équipe ne les voit.",
       "accept": "Accepter",
       "decline": "Refuser",
       "accepted": "Votre équipe participe à l'événement « {{event}} ».",
@@ -401,6 +403,94 @@
     },
     "maps": {
       "action": "Cartes"
+    },
+    "channelField": {
+      "label": "Canal dans ATAK et iTAK"
+    },
+    "placement": {
+      "label": "Placée dans"
+    },
+    "standing": {
+      "group": "Groupe dans cet événement :",
+      "observesOwn": "Observateurs : les appareils de votre équipe reçoivent tous les canaux de l'événement.",
+      "observes": "Observateurs : les appareils de l'équipe reçoivent tous les canaux de l'événement.",
+      "accesses": "Accès placés à part de l'équipe :",
+      "accessGroup": "groupe « {{group}} », canal",
+      "accessObserver": "observateur : tous les canaux de l'événement"
+    },
+    "observer": {
+      "summary": "Pendant l'événement, un observateur voit tous les groupes et reste invisible sur la carte et dans le chat des autres appareils, y compris ceux de sa propre équipe.",
+      "more": "En savoir plus",
+      "less": "Réduire",
+      "limits": {
+        "seen": "Pour être vue, la personne se connecte avec un autre accès, placé dans un groupe.",
+        "sends": "Sa position et ses messages de chat n'arrivent à personne.",
+        "lastPosition": "Sa dernière position reste sur les autres appareils jusqu'à ce qu'elle expire.",
+        "mesh": "Des appareils sur le même réseau local peuvent encore se voir sans passer par le serveur (réseau maillé d'ATAK).",
+        "api": "Quelqu'un qui interroge directement l'API de TAK Server peut lister sa session : il est caché sur la carte et dans le chat, pas ailleurs.",
+        "files": "N'envoyez rien depuis l'appareil (fichiers, paquets de données, missions) : cela révélerait l'observateur et arriverait à tous les groupes qu'il observe."
+      }
+    },
+    "groups": {
+      "title": "Groupes et observateurs",
+      "count_one": "{{count}} groupe",
+      "count_many": "{{count}} groupes",
+      "count_other": "{{count}} groupes",
+      "intro": "Les équipes d'un même groupe se voient et ne voient pas les autres groupes. Les groupes et les placements peuvent changer avant et pendant l'événement.",
+      "readOnly": "L'équipe organisatrice gère cet événement : ses chefs d'équipe fixent les groupes et les placements. Vous pouvez les consulter ici.",
+      "first": "premier groupe",
+      "name": "Nom du groupe",
+      "teams": "Équipes et leurs accès",
+      "placeHelp": "Une équipe qui n'est pas placée est dans le premier groupe. Un accès suit son équipe sauf si vous le placez à part ; un accès partagé suit toujours son équipe.",
+      "accesses_one": "{{count}} accès",
+      "accesses_many": "{{count}} accès",
+      "accesses_other": "{{count}} accès",
+      "apart_one": "· {{count}} placé à part",
+      "apart_many": "· {{count}} placés à part",
+      "apart_other": "· {{count}} placés à part",
+      "placeTeam": "Place de {{team}}",
+      "placeAccess": "Place de {{access}}",
+      "kind": {
+        "individual": "membre",
+        "external": "externe"
+      },
+      "option": {
+        "observers": "Observateurs",
+        "observer": "Observateur",
+        "withTeam": "Avec son équipe"
+      },
+      "placed": {
+        "teamGroup": "{{team}} est dans le groupe « {{group}} ».",
+        "teamObserver": "{{team}} observe l'événement.",
+        "accessGroup": "{{access}} est dans le groupe « {{group}} ». Les chefs de son équipe sont prévenus par e-mail.",
+        "accessObserver": "{{access}} est observateur. Les chefs de son équipe sont prévenus par e-mail.",
+        "accessTeam": "{{access}} suit de nouveau son équipe. Les chefs de son équipe sont prévenus par e-mail."
+      },
+      "add": {
+        "open": "Ajouter un groupe",
+        "title": "Nouveau groupe dans « {{event}} »",
+        "description": "Les équipes que vous y placez se voient entre elles et ne voient pas les autres groupes. Les observateurs le voient comme les autres.",
+        "nameHelp": "Affiché ici et dans les e-mails. Vous pourrez le changer plus tard.",
+        "channelHelp": "Proposé à partir du nom ; vous pouvez changer la partie dans le champ. Le canal est définitif : il ne change plus ensuite, même si le groupe est renommé, et son nom n'est jamais donné deux fois. Un groupe ne peut être supprimé qu'avant le début de l'événement.",
+        "channelInvalid": "Lettres minuscules, chiffres et tirets simples, 12 caractères au plus.",
+        "submit": "Ajouter le groupe",
+        "done": "Groupe « {{group}} » ajouté."
+      },
+      "rename": {
+        "action": "Renommer {{group}}",
+        "title": "Renommer le groupe « {{group}} »",
+        "description": "Seul le nom affiché ici et dans les e-mails change. Le canal reste tel quel : des appareils, des missions et des fichiers l'utilisent peut-être déjà.",
+        "channel": "Canal dans ATAK et iTAK (non modifiable)",
+        "submit": "Renommer",
+        "done": "Groupe renommé."
+      },
+      "delete": {
+        "action": "Supprimer {{group}}",
+        "title": "Supprimer le groupe « {{group}} » ?",
+        "text": "Les équipes et les accès qui y sont placés reviennent dans le premier groupe. Une fois l'événement commencé, un groupe ne peut plus être supprimé.",
+        "confirm": "Supprimer le groupe",
+        "done": "Groupe supprimé."
+      }
     }
   },
   "video": {
@@ -779,19 +869,19 @@
       "never": "jamais",
       "makeAdmin": "Nommer administrateur",
       "revokeAdmin": "Retirer le rôle d'administrateur",
-    "delete": {
-      "button": "Supprimer le compte {{email}}",
-      "title": "Supprimer le compte {{email}} ?",
-      "what": "Ses sessions, sa place dans ses équipes, ses invitations, ses accès TAK personnels et les flux vidéo qu'il a déclarés sont supprimés : les certificats de ces accès sont révoqués, et les appareils qui les utilisent ou regardent ces flux sont déconnectés. Ses demandes d'équipe en attente d'approbation sont retirées.",
-      "kept": "Les sources de cartes et les fichiers qu'il a ajoutés restent à ses équipes, sans être liés à personne. Le journal d'audit garde les entrées qui citent cette adresse jusqu'à leur purge.",
-      "mail": "L'adresse reçoit un e-mail qui dit ce qui a été supprimé. Cette action est définitive.",
-      "blocked_one": "Ce compte est le seul chef de {{teams}}. Nommez un autre chef dans cette équipe, ou supprimez l'équipe, avant de supprimer le compte.",
-      "blocked_many": "Ce compte est le seul chef de {{count}} équipes : {{teams}}. Nommez un autre chef dans chacune, ou supprimez-les, avant de supprimer le compte.",
-      "blocked_other": "Ce compte est le seul chef de {{count}} équipes : {{teams}}. Nommez un autre chef dans chacune, ou supprimez-les, avant de supprimer le compte.",
-      "confirm": "Supprimer le compte",
-      "done": "Le compte {{email}} est supprimé.",
-      "mailNotSent": "Le compte {{email}} est supprimé, mais l'e-mail qui le lui dit n'a pas pu partir."
-    }
+      "delete": {
+        "button": "Supprimer le compte {{email}}",
+        "title": "Supprimer le compte {{email}} ?",
+        "what": "Ses sessions, sa place dans ses équipes, ses invitations, ses accès TAK personnels et les flux vidéo qu'il a déclarés sont supprimés : les certificats de ces accès sont révoqués, et les appareils qui les utilisent ou regardent ces flux sont déconnectés. Ses demandes d'équipe en attente d'approbation sont retirées.",
+        "kept": "Les sources de cartes et les fichiers qu'il a ajoutés restent à ses équipes, sans être liés à personne. Le journal d'audit garde les entrées qui citent cette adresse jusqu'à leur purge.",
+        "mail": "L'adresse reçoit un e-mail qui dit ce qui a été supprimé. Cette action est définitive.",
+        "blocked_one": "Ce compte est le seul chef de {{teams}}. Nommez un autre chef dans cette équipe, ou supprimez l'équipe, avant de supprimer le compte.",
+        "blocked_many": "Ce compte est le seul chef de {{count}} équipes : {{teams}}. Nommez un autre chef dans chacune, ou supprimez-les, avant de supprimer le compte.",
+        "blocked_other": "Ce compte est le seul chef de {{count}} équipes : {{teams}}. Nommez un autre chef dans chacune, ou supprimez-les, avant de supprimer le compte.",
+        "confirm": "Supprimer le compte",
+        "done": "Le compte {{email}} est supprimé.",
+        "mailNotSent": "Le compte {{email}} est supprimé, mais l'e-mail qui le lui dit n'a pas pu partir."
+      }
     },
     "sync": {
       "title": "Synchronisation avec le serveur TAK",
@@ -1599,7 +1689,7 @@
     "directory_unavailable": "L'annuaire du serveur TAK est injoignable pour le moment. Réessayez dans un instant.",
     "invalid_event_name": "Ce nom ne peut pas être utilisé pour un événement. Utilisez au moins deux lettres ou chiffres.",
     "invalid_event_dates": "Ces dates ne sont pas valides : un événement se termine après son début, dans le futur, dure entre une minute et un an, et son début ne peut plus changer une fois qu'il a commencé.",
-    "event_name_taken": "Ce nom a déjà été donné à un événement qui commence le même jour. Choisissez-en un autre.",
+    "event_name_taken": "Ce nom donne un canal déjà donné à un événement qui commence le même jour. Choisissez un autre nom, ou changez le canal.",
     "too_many_events": "Votre équipe organise déjà trop d'événements. Terminez-en ou annulez-en un d'abord.",
     "event_closed": "Cet événement est terminé ou annulé : il ne peut plus être modifié.",
     "event_not_running": "Cet événement n'a pas encore commencé. Vous pouvez l'annuler.",
