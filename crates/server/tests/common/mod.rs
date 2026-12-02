@@ -991,12 +991,35 @@ pub async fn device_channels(identity: &Identity) -> Result<Vec<Value>, String> 
     value["data"].as_array().cloned().ok_or_else(|| format!("no data: {value}"))
 }
 
-/// The video feeds TAK Server lists to a device, the way ATAK reads the server's videos: on
-/// its API, with the device's certificate (`GET /Marti/api/video`). Each entry is a video
+/// The video feeds TAK Server lists to a device on its API, with the device's certificate
+/// (`GET /Marti/api/video`, version 2, as TAK Aware reads them). Each entry is a video
 /// collection: `uuid`, `alias`, and its `feeds` with their `url`.
 pub async fn device_video_feeds(identity: &Identity) -> Result<Vec<Value>, String> {
     let value = device_api_get(identity, "/Marti/api/video").await?;
     value["videoConnections"].as_array().cloned().ok_or_else(|| format!("no videoConnections: {value}"))
+}
+
+/// The address of a video feed the way ATAK reads it (`GET /Marti/vcm`, XML, ATAK-CIV's
+/// `GetVideoListOperation`): TAK Server cuts the feed's address into protocol, address, port and
+/// path, and ATAK puts them back together. `None` when the feed is not listed to the device.
+pub async fn atak_video_address(identity: &Identity, uid: &str) -> Result<Option<String>, String> {
+    let (status, body) = device_api_bytes(identity, "/Marti/vcm").await?;
+    let body = String::from_utf8_lossy(&body);
+    if status != 200 {
+        return Err(format!("/Marti/vcm: HTTP {status}: {body}"));
+    }
+    let element = |feed: &str, name: &str| -> String {
+        let open = format!("<{name}>");
+        feed.split_once(&open)
+            .and_then(|(_, rest)| rest.split_once(&format!("</{name}>")))
+            .map(|(v, _)| v.to_string())
+            .unwrap_or_default()
+    };
+    Ok(body.split("<feed>").skip(1).find(|feed| element(feed, "uid") == uid).map(|feed| {
+        let (protocol, address, port, path) =
+            (element(feed, "protocol"), element(feed, "address"), element(feed, "port"), element(feed, "path"));
+        format!("{protocol}://{address}:{port}{path}")
+    }))
 }
 
 /// A GET on TAK Server's API with a device's certificate, as JSON. An error says what

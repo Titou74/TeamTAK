@@ -13,6 +13,12 @@
 //! stream, the event runs and the team takes part. Only then does the video server accept its
 //! keys, and only then does TAK Server list it among its video feeds.
 //!
+//! ATAK learns a stream from TAK Server's video feeds without its key: TAK Server hands ATAK
+//! (`/Marti/vcm`) the host, the port and the path of a feed's address, and drops the user and
+//! the password. The address TAK Server lists therefore carries the view key in its path,
+//! [`relay_path`]: the video server relays that path from the stream's own (mediamtx.yml), and
+//! lets in whoever names it, with or without credentials.
+//!
 //! Whom TAK Server lists it to is a matter of groups ([`event_feed_groups`]): the team's group
 //! for a team's stream; for an event's stream, the channel of the group its team plays in
 //! (every channel of the event for a team that observes), or every channel when the
@@ -122,6 +128,25 @@ pub fn split_path(path: &str) -> Option<(&str, &str)> {
     (group_ok && is_valid_stream_name(name)).then_some((group, name))
 }
 
+/// The path TAK Server hands to devices for a stream: its own path, then its view key
+/// (`alpha/drone-1/<view key>`). The video server relays it from the stream's path.
+pub fn relay_path(path: &str, view_key: &str) -> String {
+    format!("{path}/{view_key}")
+}
+
+/// The stream's path and the key of a relay path ([`relay_path`]), with or without a leading
+/// slash. `None` for any other path, a stream's own included.
+pub fn split_relay_path(path: &str) -> Option<(&str, &str)> {
+    let (stream, key) = path.strip_prefix('/').unwrap_or(path).rsplit_once('/')?;
+    let key_like = key.len() == KEY_LEN && key.bytes().all(|b| KEY_ALPHABET.contains(&b));
+    (key_like && split_path(stream).is_some()).then_some((stream, key))
+}
+
+/// The path to name in logs and in the journal: a relay path without its key.
+pub fn shown_path(path: &str) -> &str {
+    split_relay_path(path).map_or(path, |(stream, _)| stream)
+}
+
 /// What a client asks the video server, as MediaMTX names it in its authentication requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VideoAction {
@@ -151,6 +176,12 @@ pub fn may(action: VideoAction, user: &str, password: &str, keys: &StreamKeys) -
         VideoAction::Read => publisher || (user == VIEW_USER && hashes_equal(password, &keys.view)),
         VideoAction::Other => false,
     }
+}
+
+/// Whether a device that names a relay path with this key may do `action` on a valid stream
+/// that has these keys: watch, with the view key. Whatever user and password it sends.
+pub fn may_relay(action: VideoAction, key: &str, keys: &StreamKeys) -> bool {
+    action == VideoAction::Read && hashes_equal(key, &keys.view)
 }
 
 /// Where devices reach the video server: the platform's public host and the published ports.
@@ -191,6 +222,12 @@ impl VideoEndpoints {
         self.urls(path, VIEW_USER, key, "read")
     }
 
+    /// The address TAK Server lists for a stream: RTSP, its relay path, no credentials
+    /// ([`relay_path`]). ATAK asks for TCP itself (`rtspReliable` of the feed).
+    pub fn feed_url(&self, path: &str, view_key: &str) -> String {
+        format!("rtsp://{}:{}/{}", self.url_host(), self.rtsp_port, relay_path(path, view_key))
+    }
+
     /// Keys and paths only hold `[a-z0-9-/]`: nothing to escape. SRT carries the credentials
     /// in its stream identifier, `<action>:<path>:<user>:<password>`, as MediaMTX reads it.
     fn urls(&self, path: &str, user: &str, key: &str, srt_action: &str) -> StreamUrls {
@@ -208,13 +245,14 @@ pub fn feed_uid(stream_id: Uuid) -> String {
     format!("{FEED_UID_PREFIX}{stream_id}")
 }
 
-/// The path in a feed's address (`rtsp://view:…@host:8554/alpha/drone-1` gives
-/// `alpha/drone-1`), for the journal; `None` when it has none.
+/// The stream's path in a feed's address, for the journal: never the key
+/// (`rtsp://host:8554/alpha/drone-1/<view key>` and `rtsp://view:…@host:8554/alpha/drone-1`
+/// both give `alpha/drone-1`); `None` when it has none.
 pub fn path_of_url(url: &str) -> Option<String> {
     let rest = url.split_once("://")?.1;
     let path = rest.split_once('/')?.1;
     let path = path.split(['?', '#']).next().unwrap_or_default();
-    (!path.is_empty()).then(|| path.to_string())
+    (!path.is_empty()).then(|| shown_path(path).to_string())
 }
 
 /// The TAK groups the stream a team declared for an event is listed to: the channels the
@@ -325,6 +363,34 @@ mod tests {
     }
 
     #[test]
+    fn a_relay_path_lets_in_whoever_names_the_view_key() {
+        let keys = StreamKeys::derive(KEY, Uuid::new_v4(), 1);
+        let relay = relay_path("alpha/drone-1", &keys.view);
+        assert_eq!(split_relay_path(&relay), Some(("alpha/drone-1", keys.view.as_str())));
+        assert_eq!(split_relay_path(&format!("/{relay}")), Some(("alpha/drone-1", keys.view.as_str())), "as RTSP names it");
+        assert_eq!(shown_path(&relay), "alpha/drone-1");
+        assert_eq!(shown_path("alpha/drone-1"), "alpha/drone-1");
+        for not_relay in [
+            "alpha/drone-1".to_string(),
+            "alpha".to_string(),
+            format!("alpha/{}", keys.view),
+            format!("alpha/drone-1/{}", &keys.view[..23]),
+            format!("alpha/drone-1/{}x", keys.view),
+            format!("alpha/drone-1/{}", "l".repeat(24)),
+            format!("alpha/Drone/{}", keys.view),
+            format!("alpha/drone-1/x/{}", keys.view),
+        ] {
+            assert_eq!(split_relay_path(&not_relay), None, "{not_relay:?}");
+        }
+
+        assert!(may_relay(VideoAction::Read, &keys.view, &keys));
+        assert!(!may_relay(VideoAction::Publish, &keys.view, &keys), "a relay path is for watching");
+        assert!(!may_relay(VideoAction::Read, &keys.publish, &keys), "the video server relays with the view key");
+        assert!(!may_relay(VideoAction::Read, &StreamKeys::derive(KEY, Uuid::new_v4(), 1).view, &keys), "another stream's");
+        assert!(!may_relay(VideoAction::parse("playback"), &keys.view, &keys));
+    }
+
+    #[test]
     fn names_and_paths() {
         assert_eq!(stream_name("Drone 1").as_deref(), Some("drone-1"));
         assert_eq!(stream_name("Caméra d'Élise").as_deref(), Some("camera-d-elise"));
@@ -361,6 +427,14 @@ mod tests {
 
         assert_eq!(path_of_url(&view.rtsp).as_deref(), Some("alpha/drone-1"));
         assert_eq!(path_of_url(&publish.rtmp).as_deref(), Some("alpha/drone-1"));
+
+        // What TAK Server lists: no user, no password, the view key in the path.
+        let key = "abcdefghijkmnpqrstuvwxyz";
+        let feed = at.feed_url("alpha/drone-1", key);
+        assert_eq!(feed, format!("rtsp://tak.example.org:8554/alpha/drone-1/{key}"));
+        assert_eq!(v6.feed_url("alpha/x", key), format!("rtsp://[::1]:8554/alpha/x/{key}"));
+        assert_eq!(path_of_url(&feed).as_deref(), Some("alpha/drone-1"), "the journal never shows the key");
+        assert_eq!(path_of_url(&format!("{feed}?tcp")).as_deref(), Some("alpha/drone-1"));
         assert_eq!(path_of_url("rtsp://host:8554"), None);
         assert_eq!(path_of_url("not a url"), None);
     }

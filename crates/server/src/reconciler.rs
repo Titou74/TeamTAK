@@ -326,7 +326,7 @@ impl Reconciler {
             // The video server is not a backend of the reconciliation: it being down is a
             // service down (monitoring), not a synchronisation failing.
             match video::valid_streams(&self.db, now).await {
-                Ok(valid) => report.changes.extend(video::stop_invalid(server, &valid).await),
+                Ok(valid) => report.changes.extend(video::stop_invalid(server, &valid, self.secrets.mac_key()).await),
                 Err(e) => tracing::warn!(error = %e, "video: valid streams not read"),
             }
         }

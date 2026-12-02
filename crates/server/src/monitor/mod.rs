@@ -273,7 +273,8 @@ impl Monitor {
     /// their team. Never a key.
     async fn video_view(&self) -> Option<VideoView> {
         let server = self.video.as_ref()?;
-        let answer = tokio::time::timeout(Duration::from_secs(6), server.live_paths())
+        // Relay paths are folded into their stream's: their names hold a key.
+        let answer = tokio::time::timeout(Duration::from_secs(6), server.streams_in_use())
             .await
             .unwrap_or_else(|_| Err("the video server did not answer in time".into()));
         let declared: Vec<(String, String, String)> = sqlx::query_as(
@@ -298,7 +299,7 @@ impl Monitor {
                             publishing: p.ready,
                             since: p.ready_time.clone(),
                             protocol: p.source.as_ref().map(|s| s.protocol()),
-                            readers: p.readers.len(),
+                            readers: p.viewers(),
                         }
                     })
                     .collect();

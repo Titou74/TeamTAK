@@ -47,6 +47,16 @@ pathDefaults:
   # Nothing is recorded.
   record: false
 
-# Any path: the platform decides which ones exist (the declared streams).
 paths:
+  # The relay path of a stream, <channel>/<name>/<view key>: the address TAK Server lists in
+  # its video feeds. TAK Server hands ATAK the host, the port and the path of a feed, never its
+  # user and password, so the view key goes in the path. The platform lets in whoever names
+  # the right key, without credentials; the video server then reads the stream's own path
+  # with that key, once for every device watching through it, and stops 10 seconds after the
+  # last one left.
+  "~^([a-z0-9-]+)/([a-z0-9-]+)/([a-z0-9]{24})$":
+    source: rtsp://view:$G3@127.0.0.1:8554/$G1/$G2
+    sourceOnDemand: yes
+    rtspTransport: tcp
+  # Any other path: the platform decides which ones exist (the declared streams).
   all_others:

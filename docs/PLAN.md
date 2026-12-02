@@ -415,6 +415,13 @@ federation.
 Still to check on real devices: ATAK and iTAK listing and playing the feed (`rtsp://view:<key>@…`,
 RTSP over TCP), a DJI controller and Larix publishing over RTMP and SRT.
 
+Checked on 2026-12-02 with ATAK 5.6 on a real phone: ATAK listed the feed but failed to play it.
+ATAK imports the server's videos from TAK Server's legacy `/Marti/vcm`, where TAK Server keeps
+only the host, port and path of an address; TAK Aware, which reads `/Marti/api/video`, played it.
+The feed now carries the view key in its path (`rtsp://host:8554/alpha/drone-1/<view key>`), which
+MediaMTX relays from the stream's path ([relay address](architecture.md#video-streams)). Still to
+check on a phone: ATAK and TAK Aware playing the relay address from a real server; iTAK.
+
 **Maps per team — done (2026-11-21), chosen second by the user ("tu peux l'ajouter").** Decisions:
 - **A catalogue kept by the administrators.** ATAK map sources (`customMapSource` XML files) are
   uploaded one by one or as a zip; an ATAK data package of map sources works as it is. A file of the

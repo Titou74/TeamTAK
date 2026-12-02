@@ -29,8 +29,8 @@ use teamtak_core::policy::{can, Action, VideoStreamRef};
 use teamtak_core::reconcile::Change;
 use teamtak_core::tak::VideoFeed;
 use teamtak_core::video::{
-    clean_label, event_feed_groups, feed_uid, may, split_path, stream_name, stream_path, DesiredFeed, StreamKeys, VideoAction,
-    VideoEndpoints, FEED_UID_PREFIX,
+    clean_label, event_feed_groups, feed_uid, may, may_relay, relay_path, shown_path, split_path, split_relay_path, stream_name,
+    stream_path, DesiredFeed, StreamKeys, VideoAction, VideoEndpoints, FEED_UID_PREFIX,
 };
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -104,15 +104,26 @@ pub struct LivePath {
     pub readers: Vec<Peer>,
     #[serde(default)]
     pub tracks: Vec<String>,
+    /// Devices that watch it through its relay paths ([`fold_relays`]).
+    #[serde(skip)]
+    pub relayed: usize,
+    /// The video server's own connections that feed those relay paths, among its readers.
+    #[serde(skip)]
+    pub relays: usize,
 }
 
 impl LivePath {
+    /// How many devices watch it: on its path, or through a relay path (ATAK).
+    pub fn viewers(&self) -> usize {
+        self.readers.len().saturating_sub(self.relays) + self.relayed
+    }
+
     /// What the team page shows of a stream being published.
     fn view(&self) -> Value {
         json!({
             "ready": self.ready,
             "since": self.ready_time,
-            "readers": self.readers.len(),
+            "readers": self.viewers(),
             "tracks": self.tracks,
             "protocol": self.source.as_ref().map(Peer::protocol),
         })
@@ -123,6 +134,26 @@ impl LivePath {
 struct PathList {
     #[serde(default)]
     items: Vec<LivePath>,
+}
+
+/// The paths in use as they are shown: each relay path ([`relay_path`]) is folded into its
+/// stream's, whose viewers then count those watching through it. The name of a relay path
+/// holds the view key: it is shown to nobody, administrators included. A relay path whose
+/// stream is not in use is left out.
+pub fn fold_relays(paths: Vec<LivePath>) -> Vec<LivePath> {
+    let (relays, mut streams): (Vec<LivePath>, Vec<LivePath>) =
+        paths.into_iter().partition(|p| split_relay_path(&p.name).is_some());
+    for relay in relays {
+        let Some((stream, _)) = split_relay_path(&relay.name) else { continue };
+        if let Some(own) = streams.iter_mut().find(|p| p.name == stream) {
+            own.relayed += relay.readers.len();
+            // Once ready, a relay reads the stream's path as a device does.
+            if relay.ready {
+                own.relays += 1;
+            }
+        }
+    }
+    streams
 }
 
 /// The video server's control API (`/v3/…` of MediaMTX), on the Docker network.
@@ -139,8 +170,9 @@ impl VideoServer {
         Ok(Self { http, api_url: config.api_url.clone(), endpoints: config.endpoints.clone() })
     }
 
-    /// Every path someone publishes to or watches.
-    pub async fn live_paths(&self) -> Result<Vec<LivePath>, String> {
+    /// Every path someone publishes to or watches, relay paths included: their names hold a
+    /// key. For showing, [`VideoServer::streams_in_use`].
+    async fn live_paths(&self) -> Result<Vec<LivePath>, String> {
         let url = format!("{}/v3/paths/list?itemsPerPage=1000", self.api_url);
         let response = self.http.get(&url).send().await.map_err(|e| format!("the video server does not answer: {e}"))?;
         if !response.status().is_success() {
@@ -150,8 +182,15 @@ impl VideoServer {
         Ok(list.items)
     }
 
-    /// Disconnects whoever publishes to or watches a path. Returns how many were.
+    /// The streams in use, as the team page and the monitoring show them ([`fold_relays`]).
+    pub async fn streams_in_use(&self) -> Result<Vec<LivePath>, String> {
+        self.live_paths().await.map(fold_relays)
+    }
+
+    /// Disconnects whoever publishes to or watches a path. Returns how many were. The
+    /// source of a relay path is the video server itself, which no route disconnects.
     pub async fn stop(&self, path: &LivePath) -> usize {
+        let shown = shown_path(&path.name);
         let mut stopped = 0;
         for peer in path.source.iter().chain(&path.readers) {
             let Some(route) = peer.kick_route() else { continue };
@@ -160,22 +199,22 @@ impl VideoServer {
                 Ok(r) if r.status().is_success() => stopped += 1,
                 // Gone in the meantime.
                 Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND => {}
-                Ok(r) => tracing::warn!(path = %path.name, peer = %peer.id, status = %r.status(), "video: disconnection refused"),
-                Err(e) => tracing::warn!(path = %path.name, peer = %peer.id, error = %e, "video: disconnection failed"),
+                Ok(r) => tracing::warn!(path = shown, peer = %peer.id, status = %r.status(), "video: disconnection refused"),
+                Err(e) => tracing::warn!(path = shown, peer = %peer.id, error = %e, "video: disconnection failed"),
             }
         }
         stopped
     }
 
-    /// Disconnects whoever uses one path, if anyone does.
-    async fn stop_path(&self, name: &str) {
+    /// Disconnects whoever uses a stream, on its path or through a relay path of it.
+    async fn stop_stream(&self, stream: &str) {
         match self.live_paths().await {
             Ok(paths) => {
-                for path in paths.iter().filter(|p| p.name == name) {
+                for path in paths.iter().filter(|p| shown_path(&p.name) == stream) {
                     self.stop(path).await;
                 }
             }
-            Err(e) => tracing::warn!(path = name, error = %e, "video: devices of the stream not disconnected"),
+            Err(e) => tracing::warn!(path = stream, error = %e, "video: devices of the stream not disconnected"),
         }
     }
 }
@@ -297,7 +336,7 @@ pub fn desired_feeds(
                 return None;
             }
             let path = s.path();
-            let url = endpoints.view_urls(&path, &s.keys(mac_key).view).rtsp;
+            let url = endpoints.feed_url(&path, &s.keys(mac_key).view);
             let registered_for = s.listed_groups.as_ref().map(|g| g.iter().cloned().collect());
             Some(DesiredFeed { feed: VideoFeed { uid: feed_uid(s.id), alias: s.alias(), url }, groups, path, registered_for })
         })
@@ -318,11 +357,18 @@ pub async fn remember_registered(db: &PgPool, registered: &[(String, BTreeSet<St
     }
 }
 
-/// Disconnects the devices that publish to or watch a path of no valid stream: a stream
-/// deleted, an event over, a team suspended. The video server only checks keys when a
-/// device connects; this is what cuts those already connected. Returns what was done, for
-/// the reconciliation's journal.
-pub async fn stop_invalid(video: &VideoServer, valid: &[StreamRow]) -> Vec<Change> {
+/// The paths in use that belong to no valid stream: a stream deleted, an event over, a team
+/// suspended; a relay path that names an old view key.
+fn invalid_paths<'a>(paths: &'a [LivePath], valid: &[StreamRow], mac_key: &[u8]) -> Vec<&'a LivePath> {
+    let valid: BTreeSet<String> = valid.iter().flat_map(|s| [s.path(), relay_path(&s.path(), &s.keys(mac_key).view)]).collect();
+    paths.iter().filter(|p| !valid.contains(&p.name)).collect()
+}
+
+/// Disconnects the devices that publish to or watch a path of no valid stream
+/// ([`invalid_paths`]). The video server only checks keys when a device connects; this is what
+/// cuts those already connected. Returns what was done, for the reconciliation's journal,
+/// which names the stream's path, never a key.
+pub async fn stop_invalid(video: &VideoServer, valid: &[StreamRow], mac_key: &[u8]) -> Vec<Change> {
     let paths = match video.live_paths().await {
         Ok(paths) => paths,
         Err(e) => {
@@ -330,12 +376,12 @@ pub async fn stop_invalid(video: &VideoServer, valid: &[StreamRow]) -> Vec<Chang
             return Vec::new();
         }
     };
-    let valid: Vec<String> = valid.iter().map(StreamRow::path).collect();
     let mut changes = Vec::new();
-    for path in paths.iter().filter(|p| !valid.contains(&p.name)) {
+    for path in invalid_paths(&paths, valid, mac_key) {
         if video.stop(path).await > 0 {
-            let group = split_path(&path.name).map(|(g, _)| g.to_string()).unwrap_or_default();
-            changes.push(Change::VideoStopped { path: path.name.clone(), group });
+            let shown = shown_path(&path.name);
+            let group = split_path(shown).map(|(g, _)| g.to_string()).unwrap_or_default();
+            changes.push(Change::VideoStopped { path: shown.to_string(), group });
         }
     }
     changes
@@ -402,7 +448,7 @@ pub async fn team_video(
     .bind(&event_ids)
     .fetch_all(&state.db)
     .await?;
-    let (live, reachable) = match video.live_paths().await {
+    let (live, reachable) = match video.streams_in_use().await {
         Ok(paths) => (paths.into_iter().map(|p| (p.name.clone(), p)).collect(), true),
         Err(e) => {
             tracing::warn!(error = %e, "video: live streams not read");
@@ -589,7 +635,7 @@ pub async fn stream_detail(
     )
     .await;
     let endpoints = &video.endpoints;
-    let live = match video.live_paths().await {
+    let live = match video.streams_in_use().await {
         Ok(paths) => paths.iter().find(|p| p.name == path).map(LivePath::view),
         Err(_) => None,
     };
@@ -644,7 +690,7 @@ pub async fn regenerate_stream(
         .execute(&state.db)
         .await?;
     let path = stream.path();
-    video.stop_path(&path).await;
+    video.stop_stream(&path).await;
     tracing::info!(path, by = %account.email, "video stream keys regenerated");
     let details = Details::new().text(Detail::Channel, &stream.group_name);
     audit::record(
@@ -671,7 +717,7 @@ pub async fn delete_stream(
     ctx.require(Action::ManageVideoStream(stream.as_ref_for(&account)))?;
     sqlx::query("DELETE FROM video_streams WHERE id = $1").bind(stream.id).execute(&state.db).await?;
     let path = stream.path();
-    video.stop_path(&path).await;
+    video.stop_stream(&path).await;
     tracing::info!(path, by = %account.email, "video stream removed");
     let details = Details::new().text(Detail::Channel, &stream.group_name);
     audit::record(
@@ -784,16 +830,19 @@ pub struct AuthRequest {
 
 /// `POST /internal/video/auth`, on the internal port: 200 lets the device in, anything else
 /// keeps it out. Without credentials the answer is 401, on which the video server asks the
-/// device for them (RTSP does so before sending any).
+/// device for them (RTSP does so before sending any); a relay path needs none, it names the
+/// view key itself ([`relay_path`]). The key in a relay path is never logged.
 pub async fn authorize(State(state): State<SharedState>, Json(request): Json<AuthRequest>) -> StatusCode {
     if state.video.is_none() {
         return StatusCode::FORBIDDEN;
     }
-    if request.user.is_empty() && request.password.is_empty() {
+    let relay_key = split_relay_path(&request.path).map(|(_, key)| key);
+    if relay_key.is_none() && request.user.is_empty() && request.password.is_empty() {
         return StatusCode::UNAUTHORIZED;
     }
     let action = VideoAction::parse(&request.action);
-    let allowed = match split_path(&request.path) {
+    let shown = shown_path(&request.path);
+    let allowed = match split_path(shown) {
         None => false,
         Some((group, name)) => {
             let candidates: Result<Vec<StreamRow>, _> =
@@ -807,9 +856,13 @@ pub async fn authorize(State(state): State<SharedState>, Json(request): Json<Aut
                     let now = clock_now();
                     // Several events can have had the same group, one at a time: at most one
                     // of their streams is valid now.
-                    rows.iter()
-                        .find(|s| s.is_valid(now))
-                        .is_some_and(|s| may(action, &request.user, &request.password, &s.keys(state.secrets.mac_key())))
+                    rows.iter().find(|s| s.is_valid(now)).is_some_and(|s| {
+                        let keys = s.keys(state.secrets.mac_key());
+                        match relay_key {
+                            Some(key) => may_relay(action, key, &keys),
+                            None => may(action, &request.user, &request.password, &keys),
+                        }
+                    })
                 }
                 Err(e) => {
                     tracing::error!(error = %e, "video: authentication not checked");
@@ -818,11 +871,12 @@ pub async fn authorize(State(state): State<SharedState>, Json(request): Json<Aut
             }
         }
     };
+    let relayed = relay_key.is_some();
     if allowed {
-        tracing::debug!(path = %request.path, action = %request.action, protocol = %request.protocol, "video: allowed");
+        tracing::debug!(path = shown, relayed, action = %request.action, protocol = %request.protocol, "video: allowed");
         StatusCode::OK
     } else {
-        tracing::info!(path = %request.path, action = %request.action, protocol = %request.protocol, ip = %request.ip, "video: refused");
+        tracing::info!(path = shown, relayed, action = %request.action, protocol = %request.protocol, ip = %request.ip, "video: refused");
         StatusCode::FORBIDDEN
     }
 }
@@ -889,7 +943,9 @@ mod tests {
         assert_eq!(feed.feed.alias, "Drone 1 · Alpha");
         assert_eq!(feed.feed.uid, feed_uid(s.id));
         let view = s.keys(b"key").view;
-        assert_eq!(feed.feed.url, format!("rtsp://view:{view}@tak.example.org:8554/alpha/drone-1"));
+        // TAK Server hands ATAK the host, the port and the path of the address, never a user
+        // or a password: the view key goes in the path.
+        assert_eq!(feed.feed.url, format!("rtsp://tak.example.org:8554/alpha/drone-1/{view}"));
         assert!(!feed.feed.url.contains(&s.keys(b"key").publish), "the publish key never goes to TAK Server");
         s.listed_groups = Some(vec!["alpha".into()]);
         let feeds = desired_feeds(std::slice::from_ref(&s), &BTreeMap::new(), &endpoints, b"key");
@@ -941,6 +997,54 @@ mod tests {
 
         // An event the pass does not know: listed to nobody rather than to the wrong group.
         assert!(desired_feeds(std::slice::from_ref(&s), &BTreeMap::new(), &endpoints, b"key").is_empty());
+    }
+
+    fn live(name: &str, ready: bool, source: &str, readers: usize) -> LivePath {
+        LivePath {
+            name: name.into(),
+            ready,
+            ready_time: None,
+            source: Some(Peer { kind: source.into(), id: String::new() }),
+            readers: (0..readers).map(|i| Peer { kind: "rtspSession".into(), id: format!("{name}-{i}") }).collect(),
+            tracks: vec![],
+            relayed: 0,
+            relays: 0,
+        }
+    }
+
+    #[test]
+    fn a_relay_path_is_shown_as_its_stream() {
+        let key = "abcdefghijkmnpqrstuvwxyz";
+        let old = "zyxwvutsrqpnmkjihgfedcba";
+        // As MediaMTX 1.21.4 lists them: the stream read by one device directly and by the
+        // relay; the relay read by two ATAK; a relay of a stream nobody publishes to.
+        let paths = vec![
+            live("alpha/drone-1", true, "rtspSession", 2),
+            live(&format!("alpha/drone-1/{key}"), true, "rtspSource", 2),
+            live(&format!("alpha/drone-1/{old}"), false, "rtspSource", 0),
+            live(&format!("alpha/phone/{key}"), false, "rtspSource", 1),
+        ];
+        let shown = fold_relays(paths);
+        assert_eq!(shown.len(), 1, "no relay path shown: {:?}", shown.iter().map(|p| &p.name).collect::<Vec<_>>());
+        assert_eq!(shown[0].name, "alpha/drone-1");
+        assert_eq!(shown[0].viewers(), 3, "one directly, two through the relay");
+        assert_eq!(shown[0].view()["readers"], 3);
+        assert!(!serde_json::to_string(&shown[0].view()).unwrap().contains(key));
+    }
+
+    #[test]
+    fn a_relay_path_with_an_old_key_is_cut() {
+        let s = stream("active", None, false);
+        let view = s.keys(b"key").view;
+        let paths = vec![
+            live("alpha/drone-1", true, "rtspSession", 1),
+            live(&format!("alpha/drone-1/{view}"), true, "rtspSource", 1),
+            live("alpha/drone-1/zyxwvutsrqpnmkjihgfedcba", true, "rtspSource", 1),
+            live("bravo/drone-1", true, "rtspSession", 0),
+        ];
+        let cut: Vec<&str> = invalid_paths(&paths, std::slice::from_ref(&s), b"key").iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(cut, ["alpha/drone-1/zyxwvutsrqpnmkjihgfedcba", "bravo/drone-1"]);
+        assert_eq!(invalid_paths(&paths, &[], b"key").len(), 4, "no valid stream: everything is cut");
     }
 
     #[test]

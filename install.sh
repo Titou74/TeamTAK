@@ -1021,9 +1021,20 @@ if [ "$CORE_CONFIG_CHANGED" = true ]; then
   fi
 fi
 
+# The video server reads mediamtx.yml, mounted as a single file: one put in its place by an
+# update stays unseen by a running container, which Compose leaves as it is (same image, same
+# settings). It is restarted when the file it sees differs from deploy/mediamtx/mediamtx.yml.
+mediamtx_running=""
+mediamtx_id="$(svc_container mediamtx)"
+if [ -n "$mediamtx_id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$mediamtx_id" 2>/dev/null)" = true ] \
+  && ! docker cp "$mediamtx_id:/mediamtx.yml" - 2>/dev/null | tar -xOf - | cmp -s - "$DEPLOY_DIR/mediamtx/mediamtx.yml"; then
+  mediamtx_running="$mediamtx_id"
+fi
+
 if [ "$NO_START" = 1 ]; then
   log "Prepared. Start with: cd deploy && docker compose up -d"
   [ -z "$tak_running" ] || info "TAK Server still runs the previous CoreConfig.xml: also run docker compose restart takserver"
+  [ -z "$mediamtx_running" ] || info "The video server still runs the previous mediamtx.yml: also run docker compose restart mediamtx"
   exit 0
 fi
 
@@ -1045,6 +1056,10 @@ compose up -d --remove-orphans 2>&1 | grep -v -E '^\s*$' | sed 's/^/   /' || tru
 if [ -n "$tak_running" ] && [ "$(svc_container takserver)" = "$tak_running" ]; then
   info "CoreConfig.xml changed: restarting TAK Server to load it (clients disconnected for about a minute)"
   docker restart --time 30 "$tak_running" > /dev/null
+fi
+if [ -n "$mediamtx_running" ] && [ "$(svc_container mediamtx)" = "$mediamtx_running" ]; then
+  info "mediamtx.yml changed: restarting the video server to load it (video devices reconnect)"
+  docker restart --time 10 "$mediamtx_running" > /dev/null
 fi
 
 # At every start, existing installations included: the directory's image applies its own files
