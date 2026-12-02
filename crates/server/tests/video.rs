@@ -51,6 +51,10 @@ fn rtmp(path: &str, user: &str, key: &str) -> String {
 fn srt(action: &str, path: &str, user: &str, key: &str) -> String {
     format!("srt://mediamtx:8890?streamid={action}:{path}:{user}:{key}")
 }
+/// The relay path of a stream, without credentials, as ATAK asks for it (`?tcp`).
+fn relay(path: &str, key: &str) -> String {
+    format!("rtsp://mediamtx:8554/{path}/{key}?tcp")
+}
 
 async fn detail(session: &Session, stream_id: &str) -> Value {
     session.get(&format!("/video-streams/{stream_id}")).await.ok()
@@ -156,6 +160,16 @@ async fn a_stream_takes_its_own_keys_and_nothing_else() {
     let (ok, out) = watch(&srt("read", &stream.path, "view", v));
     assert!(ok, "watching over SRT: {out}");
     assert!(!watch(&rtsp(&stream.path, "view", "wrong")).0, "a wrong view key watched");
+    assert!(!watch(&format!("rtsp://mediamtx:8554/{}", stream.path)).0, "watched without credentials");
+    // The relay path, as TAK Server hands it to ATAK: the view key in the path, no credentials.
+    let (ok, out) = watch(&relay(&stream.path, v));
+    assert!(ok, "watching through the relay path: {out}");
+    assert!(!watch(&relay(&stream.path, p)).0, "the publish key in a relay path");
+    assert!(!watch(&relay(&stream.path, &"a".repeat(24))).0, "a wrong key in a relay path");
+    assert!(
+        !publish_for(2, "rtsp", &format!("rtsp://publish:{p}@mediamtx:8554/{}/{v}", stream.path)).0,
+        "published to a relay path"
+    );
     let live = listed(&team.leader, &team.id, &stream.id).await;
     assert_eq!(live["live"]["protocol"], "rtsp");
 
@@ -177,6 +191,12 @@ async fn a_stream_takes_its_own_keys_and_nothing_else() {
     assert!(!publish_for(2, "rtsp", &rtsp(&stream.path, "publish", p)).0, "the old publish key still works");
     let (ok, out) = publish_for(2, "rtsp", &rtsp(&stream.path, "publish", &new_key));
     assert!(ok, "the new publish key: {out}");
+    let publisher = Publisher::start("rtsp", &rtsp(&stream.path, "publish", &new_key), 60);
+    wait_live(&team.leader, &team.id, &stream.id).await;
+    assert!(!watch(&relay(&stream.path, v)).0, "the old view key still works through the relay");
+    let (ok, out) = watch(&relay(&stream.path, fresh["view"]["key"].as_str().unwrap()));
+    assert!(ok, "the new view key through the relay: {out}");
+    drop(publisher);
 
     // Deleted: its keys are refused for good.
     team.leader.delete(&format!("/video-streams/{}", stream.id)).await.ok();
@@ -241,16 +261,30 @@ async fn atak_lists_a_stream_to_its_channel_only() {
 
     let stream = declare(&team.leader, &team.id, "Drone 1", None).await;
     let feed = feed_seen_by(&device, &stream.id).await.expect("the team's device lists the stream");
-    let shown = detail(&team.leader, &stream.id).await;
-    assert_eq!(feed["feeds"][0]["url"], shown["view"]["urls"]["rtsp"], "the view address, never the publish key");
+    let (host, rtsp_port) = (setting("PUBLIC_HOST"), port("VIDEO_RTSP_PORT", 8554));
+    let address = format!("rtsp://{host}:{rtsp_port}/{}/{}", stream.path, stream.view_key);
+    assert_eq!(feed["feeds"][0]["url"], address.as_str(), "the relay path with the view key, never the publish key");
     assert_eq!(feed["alias"], format!("Drone 1 · {}", team.name));
     assert!(feed_seen_by(&other_device, &stream.id).await.is_none(), "another team's device lists the stream");
+    // ATAK reads the legacy list, where TAK Server keeps only the host, the port and the path
+    // of an address: the key must be in the path, and the address must play as it stands.
+    let uid = format!("teamtak-video-{}", stream.id);
+    let atak = atak_video_address(&device, &uid).await.unwrap();
+    assert_eq!(atak.as_deref(), Some(address.as_str()), "the address ATAK gets");
+    let publisher = Publisher::start("rtsp", &rtsp(&stream.path, "publish", &stream.publish_key), 60);
+    wait_live(&team.leader, &team.id, &stream.id).await;
+    let inside = atak.unwrap().replace(&format!("{host}:{rtsp_port}"), "mediamtx:8554");
+    let (ok, out) = watch(&format!("{inside}?tcp"));
+    assert!(ok, "the address ATAK gets does not play: {out}");
+    assert_eq!(listed(&team.leader, &team.id, &stream.id).await["live"]["readers"], 0, "the relay counted as a viewer");
+    drop(publisher);
 
     // New keys: the device gets the new address.
     team.leader.post(&format!("/video-streams/{}/regenerate", stream.id), json!({})).await.ok();
     let fresh = detail(&team.leader, &stream.id).await;
     let feed = feed_seen_by(&device, &stream.id).await.unwrap();
-    assert_eq!(feed["feeds"][0]["url"], fresh["view"]["urls"]["rtsp"]);
+    let new_view = fresh["view"]["key"].as_str().unwrap();
+    assert_eq!(feed["feeds"][0]["url"], format!("rtsp://{host}:{rtsp_port}/{}/{new_view}", stream.path));
 
     // A suspended team's streams leave ATAK and the video server; back with the team.
     admin.patch(&format!("/admin/teams/{}", team.id), json!({ "suspended": true })).await.ok();

@@ -288,17 +288,32 @@ platform decides which exist and who may use them.
   authentication): the platform answers on its internal port, 8081, which Caddy does not pass on,
   over a Docker network the two share alone (`video`). A device is let in when the path is that of
   a declared stream, the stream is valid now, and the key is the right one for what it asks:
-  publishing takes the publish key, watching either key.
+  publishing takes the publish key, watching either key. A relay path (below) names the view key
+  itself and needs no credentials; it only watches.
 - **Valid while its channel exists**: the team is active and, for an event's stream, the event
   runs and the team takes part. It is the rule of the team's TAK groups, applied at the same
   instants. Outside it, the keys are refused.
 - **In ATAK by itself.** The reconciliation registers each valid stream in TAK Server's video
-  manager, for its groups only (`POST /Marti/api/video?group=…`, one `group` per group), with the
-  view address and RTSP over TCP. TAK Server hands a feed to the devices that have one of its
+  manager, for its groups only (`POST /Marti/api/video?group=…`, one `group` per group), with its
+  relay address and RTSP over TCP. TAK Server hands a feed to the devices that have one of its
   groups, so a stream shows up in ATAK among the server's videos for those members and nobody
   else; an event's streams appear at its start and leave at its end. New keys update the address
   there. Feeds whose identifier does not start with `teamtak-video-` were registered by someone
   else and are left alone.
+- **The relay address, for ATAK.** ATAK imports the server's videos from TAK Server's legacy list
+  (`GET /Marti/vcm`, XML), where TAK Server cuts each address into protocol, host, port and path
+  and drops its user and password (`Feed(FeedV2)`, 5.8); TAK Aware reads the address whole
+  (`GET /Marti/api/video`). An address with `view:<key>@` therefore played in TAK Aware and failed
+  in ATAK. The feed's address puts the view key in the path instead, with no credentials:
+  `rtsp://host:8554/alpha/drone-1/<view key>`. MediaMTX relays that path from the stream's own
+  (a path of its configuration, `mediamtx.yml`, that reads `rtsp://view:<key>@127.0.0.1:8554/…`
+  when a device asks for it), and the platform lets in whoever names the right key. Neither the
+  journal, nor the logs, nor the team page, nor the monitoring shows a relay path: they name the
+  stream's path, and count the devices watching through the relay among its viewers. New keys
+  give a new relay path; the devices on the old one are cut. MediaMTX writes the paths it serves
+  in its own container logs, key included, as it does any path. `install.sh` restarts the video
+  server when `mediamtx.yml` changed: mounted as a single file, a new one stays unseen by a
+  running container.
 - **Which groups.** A stream of a team's channel is listed to the team's group. A stream declared
   for an event is listed to the channel of the group its team plays in; to every channel of the
   event when its team observes; and to every channel when the organisers of the event show it to
