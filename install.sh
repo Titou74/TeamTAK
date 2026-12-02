@@ -1024,10 +1024,23 @@ fi
 # The video server reads mediamtx.yml, mounted as a single file: one put in its place by an
 # update stays unseen by a running container, which Compose leaves as it is (same image, same
 # settings). It is restarted when the file it sees differs from deploy/mediamtx/mediamtx.yml.
+#
+# What it sees is read through its own file system, /proc/<pid>/root. docker cp does not say:
+# it follows the mount to the file of the machine, the new one, and finds no difference (1.5.2
+# did that, and left the video server on its previous settings). Outside Linux (Docker
+# Desktop) the container is not a process of this machine, and its mount follows the path:
+# there docker cp reads what the container reads.
+mediamtx_sees() {
+  if [ "$(uname -s)" = Linux ]; then
+    cat "/proc/$(docker inspect -f '{{.State.Pid}}' "$1")/root/mediamtx.yml"
+  else
+    docker cp "$1:/mediamtx.yml" - | tar -xOf -
+  fi
+}
 mediamtx_running=""
 mediamtx_id="$(svc_container mediamtx)"
 if [ -n "$mediamtx_id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$mediamtx_id" 2>/dev/null)" = true ] \
-  && ! docker cp "$mediamtx_id:/mediamtx.yml" - 2>/dev/null | tar -xOf - | cmp -s - "$DEPLOY_DIR/mediamtx/mediamtx.yml"; then
+  && ! mediamtx_sees "$mediamtx_id" 2>/dev/null | cmp -s - "$DEPLOY_DIR/mediamtx/mediamtx.yml"; then
   mediamtx_running="$mediamtx_id"
 fi
 
