@@ -126,6 +126,18 @@
   "team": {
     "channel": "TAK channel: {{slug}}",
     "notFound": "This team does not exist, or you are not a member of it.",
+    "tabs": {
+      "label": "Sections of {{team}}",
+      "access": "Access",
+      "events": "Events",
+      "video": "Video",
+      "maps": "Maps",
+      "files": "Files",
+      "members": "Members",
+      "settings": "Settings",
+      "invitations_one": "{{count}} invitation waiting for an answer",
+      "invitations_other": "{{count}} invitations waiting for an answer"
+    },
     "notice": {
       "reason": "Reason given: {{note}}",
       "pending": {
@@ -435,14 +447,17 @@
       "option": {
         "observers": "Observers",
         "observer": "Observer",
-        "withTeam": "With its team"
+        "withTeamIn": "With its team · {{place}}",
+        "apartIn": "Apart · {{place}}"
       },
       "placed": {
         "teamGroup": "{{team}} is in the group “{{group}}”.",
         "teamObserver": "{{team}} observes the event.",
         "accessGroup": "{{access}} is in the group “{{group}}”. The leaders of its team are told by e-mail.",
         "accessObserver": "{{access}} is an observer. The leaders of its team are told by e-mail.",
-        "accessTeam": "{{access}} follows its team again. The leaders of its team are told by e-mail."
+        "accessTeam": "{{access}} follows its team again. The leaders of its team are told by e-mail.",
+        "apartStay_one": "Its access placed apart has not moved.",
+        "apartStay_other": "Its {{count}} accesses placed apart have not moved."
       },
       "streams": {
         "title": "Video streams",
@@ -524,7 +539,7 @@
         "description": "The teams of a group see each other and do not see the other groups. Observers see every group and are seen by none.",
         "descriptionOwn": "Your team's group and who plays in it with you. The other groups of the event, if there are any, are not shown to you.",
         "notTakingPart": "Not taking part:",
-        "help": "A team nobody placed is in the first group. To move a team or an access, open its menu (…) on the right. Groups and places can change before and during the event."
+        "help": "A team nobody placed is in the first group. “Move” takes a team to another group, with the accesses that follow it; an access placed apart stays where it is. To place a single access, open the accesses under its team. Groups and places can change before and during the event."
       },
       "add": {
         "team": "Team",
@@ -544,6 +559,14 @@
     "board": {
       "channel": "Channel",
       "yours": "your team",
+      "move": "Move",
+      "remove": "Take {{team}} out of the event",
+      "accessCount_one": "{{count}} access",
+      "accessCount_other": "{{count}} accesses",
+      "apartShort_one": "{{count}} apart",
+      "apartShort_other": "{{count}} apart",
+      "accessesToggle": "Place the accesses of {{team}} one by one",
+      "accessesHelp": "An access follows its team from group to group, unless you place it apart: it then stays where you put it, even when the team moves. The leaders of the team are told by e-mail.",
       "apart_one": "{{count}} access placed apart",
       "apart_other": "{{count}} accesses placed apart",
       "accessOf": "{{kind}} access of {{team}}, placed apart",
@@ -551,19 +574,13 @@
       "observersSubtitle": "See every group, seen by none",
       "emptyObservers": "Nobody observes. A team or an access placed here sees every group without being seen.",
       "menu": {
-        "team": "Change where {{team}} stands",
-        "access": "Change where {{access}} stands",
+        "team": "Move {{team}}",
+        "access": "Move {{access}}",
         "move": "Move to",
         "toGroup": "Group “{{group}}”",
         "teamObserves": "Observers: sees every group, unseen",
         "accessObserves": "Observers: sees every group, unseen",
-        "accesses": "Place its accesses one by one…",
-        "withTeam": "Back with {{team}}",
-        "remove": "Remove from the event"
-      },
-      "accesses": {
-        "title": "Accesses of {{team}}",
-        "description": "An individual or external access follows its team, unless you place it apart: in another group, or among the observers. A shared access always follows its team. The leaders of the team are told by e-mail."
+        "withTeam": "Back with {{team}}"
       }
     }
   },

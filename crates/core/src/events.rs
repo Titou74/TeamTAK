@@ -745,6 +745,28 @@ mod tests {
     }
 
     #[test]
+    fn an_access_placed_apart_stays_where_it_is_when_its_team_moves() {
+        // The organiser of Alpha watches the event; the rest of the team plays.
+        let placed = |team: Placement| {
+            let mut event =
+                event(&["evt-drill", "evt-drill-red"], 0, 100, &["alpha"]).access_observes("alpha-x-organiser");
+            event.team_placements.insert(id("alpha"), team);
+            event
+        };
+        for team in [Placement::Group(id("evt-drill")), Placement::Group(id("evt-drill-red")), Placement::Observer] {
+            let event = placed(team);
+            assert_eq!(event.access_placement(&access("alpha-x-organiser")), Some(Placement::Observer), "{team:?}");
+            assert_eq!(event.access_placement(&access("alpha-ann")), Some(team), "the others follow the team");
+        }
+        // The same for one placed in a group: the team joins it there, then goes elsewhere.
+        let mut event = event(&["evt-drill", "evt-drill-red"], 0, 100, &["alpha"]).access_in("alpha-ann", "evt-drill-red");
+        for team in [Placement::Group(id("evt-drill-red")), Placement::Observer, Placement::Group(id("evt-drill"))] {
+            event.team_placements.insert(id("alpha"), team);
+            assert_eq!(event.access_placement(&access("alpha-ann")), Some(Placement::Group(id("evt-drill-red"))), "{team:?}");
+        }
+    }
+
+    #[test]
     fn a_shared_access_always_follows_its_team() {
         let events = [event(&["evt-drill", "evt-drill-red"], 0, 100, &["alpha", "bravo"])
             .access_observes("alpha-shared")

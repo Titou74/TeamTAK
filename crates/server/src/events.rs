@@ -479,15 +479,18 @@ struct Viewer {
 /// An event as JSON for one viewer.
 ///
 /// Everyone who sees the event sees its name, dates and state. Those who run it, the
-/// leaders of the host team, and the administrators see everything: the whole invitation
-/// list (waiting, declined, left, removed) with the team identifiers, every group, and
-/// where each team and each access placed apart stands, observers included.
+/// leaders of the host team, and the administrators in their own area see everything: the
+/// whole invitation list (waiting, declined, left, removed) with the team identifiers,
+/// every group, and where each team and each access placed apart stands, observers included.
 ///
 /// A participating team sees where it stands itself: its own group, by name and channel,
 /// the teams that play in that same group, and the placement of its own accesses (a member,
 /// of the accesses they may use). It learns nothing of the other groups, nor of who
 /// observes: with a single group, that is every team that takes part, as before groups
-/// existed.
+/// existed. The page of a team shows what that team is given, whoever reads it: an
+/// administrator who looks at an event from a team that takes part in it, or is invited to
+/// it, sees no more than its leaders do. Who plays against whom is not on a page a player
+/// of the event may have open; the whole of it is in the administration area.
 ///
 /// An event the administrators organise is run from the administration area only: seen from
 /// a team, it is one the team takes part in, which its leaders can leave.
@@ -500,7 +503,7 @@ fn event_view(event: &EventRow, links: &[&TeamLink], composition: &Composition, 
     let runs = (hosts && can(actor, Action::ManageEvent))
         || (in_admin_area && event.organized_by_admin() && can(actor, Action::OrganizeEvent));
     let manage = runs && open;
-    let everything = actor.is_admin || (hosts && can(actor, Action::ViewEventComposition));
+    let everything = in_admin_area || (hosts && can(actor, Action::ViewEventComposition));
     let id_of = |id: Uuid| everything.then_some(id);
 
     // Where everyone stands, an invited team included: it is told where it would be.
@@ -543,7 +546,8 @@ fn event_view(event: &EventRow, links: &[&TeamLink], composition: &Composition, 
         .filter(|(access, _)| Some(access.team_id) == viewer.team_id)
         .filter(|(access, _)| {
             let own_access = AccessRef { kind: access.kind(), owned_by_actor: access.account_id == Some(viewer.account_id) };
-            everything || can(actor, Action::UseAccess(own_access))
+            // An administrator is shown the team's accesses as its leaders are.
+            everything || actor.is_admin || can(actor, Action::UseAccess(own_access))
         })
         .filter_map(|(access, _)| Some((access, standing.access_placement(&access.rules())?)))
         .collect();
@@ -2451,7 +2455,8 @@ fn notify(state: &SharedState, notice: Notice) {
                 .bind(notice.skip)
                 .fetch_all(&state.db)
                 .await;
-                let page = |team_id: Uuid| format!("{}/teams/{team_id}", state.config.public_url);
+                // The team's page, on the tab its events are listed under.
+                let page = |team_id: Uuid| format!("{}/teams/{team_id}?tab=events", state.config.public_url);
                 leaders.map(|rows| {
                     rows.into_iter()
                         .map(|(team_id, email, language)| Recipient { team: Some(team_id), email, language, url: page(team_id) })
@@ -2749,7 +2754,7 @@ mod tests {
         let mut composition = two_groups();
         composition.team_placements.insert(BRAVO, Placement::Group(RED));
         composition.team_placements.insert(CHARLIE, Placement::Observer);
-        for (relation, actor) in [(Some(Relation::Host), LEADER), (None, ADMIN), (Some(Relation::Accepted), ADMIN)] {
+        for (relation, actor) in [(Some(Relation::Host), LEADER), (None, ADMIN), (Some(Relation::Host), ADMIN)] {
             let v = view_of(&event(1, 2), &composition, relation, actor);
             assert_eq!(groups(&v), ["Blue:evt-exercise", "Red:evt-exercise-red"], "{relation:?}");
             assert_eq!(names(&v), ["Alpha:host", "Bravo:accepted", "Charlie:invited", "Delta:declined"]);
@@ -2782,7 +2787,10 @@ mod tests {
     fn a_participating_team_sees_its_own_group_and_nothing_of_the_others() {
         let mut composition = two_groups();
         composition.team_placements.insert(BRAVO, Placement::Group(RED));
-        for actor in [LEADER, MEMBER] {
+        // An administrator on the page of a team that takes part reads that team's page: one
+        // who plays in the event, as a leader or a member of the team, too.
+        let admin_who_plays = Actor { is_admin: true, team_role: Some(TeamRole::Leader) };
+        for actor in [LEADER, MEMBER, ADMIN, admin_who_plays] {
             // Bravo, alone in the second group: not the host, which plays in the first.
             let red = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), actor);
             assert_eq!(groups(&red), ["Red:evt-exercise-red"], "its own group, by name and channel");
@@ -2854,6 +2862,11 @@ mod tests {
         // A member, the accesses they may use: their own.
         let member = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), MEMBER);
         assert_eq!(usernames(&member), ["bravo-me"]);
+        // An administrator on the team's page, the same accesses as its leaders, and no more
+        // of the event than they see.
+        let admin = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), ADMIN);
+        assert_eq!(usernames(&admin), usernames(&leader));
+        assert_eq!((groups(&admin), names(&admin)), (groups(&leader), names(&leader)));
         // The organisers see the accesses of their own team here, the others in the composition.
         let host = view_of(&event(-1, 2), &composition, Some(Relation::Host), LEADER);
         assert_eq!(usernames(&host), ["alpha-x-referee"]);
