@@ -1338,6 +1338,24 @@ async fn groups_and_placements_follow_their_rules() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(!mail_subjects(&alpha.leader.email).await.iter().any(|s| s.contains("the place of")));
 
+    // ---- A team that moves takes along the accesses that follow it, and leaves the ones placed
+    // apart where the organisers put them: among the observers, or in a group.
+    let places_of_bravo = |composition: &Value| -> (Value, Value, Value) {
+        let team = team_in(composition, &bravo);
+        let of = |access: &str| {
+            let found = team["accesses"].as_array().unwrap().iter().find(|a| a["id"] == access).cloned();
+            found.unwrap_or_else(|| panic!("access {access} of the team: {team}"))["placement"].clone()
+        };
+        (team["placement"].clone(), of(&supervisor), of(&bravo_own))
+    };
+    for place in [json!({ "role": "observer" }), player_of(&first_id), player_of(&red_id)] {
+        let moved = alpha.leader.put(&team_place(&bravo), place.clone()).await.ok();
+        let (team, of_supervisor, of_own) = places_of_bravo(&alpha.leader.get(&on("/placements")).await.ok());
+        assert_eq!(team, moved["placement"], "the team is where it was put");
+        assert_eq!(of_supervisor, json!({ "role": "observer", "group_id": null }), "after the team went to {place}");
+        assert_eq!(of_own, player_of(&first_id), "after the team went to {place}");
+    }
+
     // ---- A team that leaves, or is removed, loses its placement and those of its accesses:
     // invited again, it is in the first group and its accesses follow it.
     bravo.leader.post(&format!("/teams/{}/events/{event_id}/leave", bravo.id), json!({})).await.ok();
@@ -1393,7 +1411,9 @@ async fn groups_and_placements_follow_their_rules() {
     assert!(about("event_group_renamed").iter().any(|e| e["details"] == json!({ "group": "Opposing force", "channel": red })));
     assert_eq!(about("event_group_deleted").len(), 6 + 1 + 1);
     let placed_teams = about("event_team_placed");
-    assert_eq!(placed_teams.len(), 3, "{placed_teams:?}");
+    // The host twice, Bravo once more further down, and Bravo three times around its accesses
+    // placed apart.
+    assert_eq!(placed_teams.len(), 3 + 3, "{placed_teams:?}");
     assert!(placed_teams
         .iter()
         .any(|e| e["details"]

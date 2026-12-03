@@ -173,9 +173,11 @@ pub struct VideoStreamRef {
 ///
 /// An event has groups, and its organisers (the leaders of the host team, or the
 /// administrators for an event they organise) decide who is in which, down to a single access
-/// of another team made an observer. Organisers and administrators see the whole composition;
-/// a participating team sees its own group and where its own accesses stand, and nothing of
-/// the other groups: who plays against whom, and who observes, is the organisers' to tell.
+/// of another team made an observer. Organisers see the whole composition, and so do the
+/// administrators, in the administration area; a participating team sees its own group and
+/// where its own accesses stand, and nothing of the other groups: who plays against whom,
+/// and who observes, is the organisers' to tell. The page of a team that takes part shows
+/// that and no more, to an administrator too.
 ///
 /// Video streams belong to the team, like its accesses: every leader and member declares
 /// streams (a phone, a drone) and sees the keys of the team's streams; a member manages the

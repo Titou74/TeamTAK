@@ -128,6 +128,19 @@
   "team": {
     "channel": "Canal TAK : {{slug}}",
     "notFound": "Cette équipe n'existe pas, ou vous n'en êtes pas membre.",
+    "tabs": {
+      "label": "Rubriques de l'équipe {{team}}",
+      "access": "Accès",
+      "events": "Événements",
+      "video": "Vidéo",
+      "maps": "Cartes",
+      "files": "Fichiers",
+      "members": "Membres",
+      "settings": "Réglages",
+      "invitations_one": "{{count}} invitation en attente de réponse",
+      "invitations_many": "{{count}} invitations en attente de réponse",
+      "invitations_other": "{{count}} invitations en attente de réponse"
+    },
     "notice": {
       "reason": "Motif indiqué : {{note}}",
       "pending": {
@@ -445,14 +458,18 @@
       "option": {
         "observers": "Observateurs",
         "observer": "Observateur",
-        "withTeam": "Avec son équipe"
+        "withTeamIn": "Avec son équipe · {{place}}",
+        "apartIn": "À part · {{place}}"
       },
       "placed": {
         "teamGroup": "{{team}} est dans le groupe « {{group}} ».",
         "teamObserver": "{{team}} observe l'événement.",
         "accessGroup": "{{access}} est dans le groupe « {{group}} ». Les chefs de son équipe sont prévenus par e-mail.",
         "accessObserver": "{{access}} est observateur. Les chefs de son équipe sont prévenus par e-mail.",
-        "accessTeam": "{{access}} suit de nouveau son équipe. Les chefs de son équipe sont prévenus par e-mail."
+        "accessTeam": "{{access}} suit de nouveau son équipe. Les chefs de son équipe sont prévenus par e-mail.",
+        "apartStay_one": "Son accès placé à part n'a pas bougé.",
+        "apartStay_many": "Ses {{count}} accès placés à part n'ont pas bougé.",
+        "apartStay_other": "Ses {{count}} accès placés à part n'ont pas bougé."
       },
       "streams": {
         "title": "Flux vidéo",
@@ -538,7 +555,7 @@
         "description": "Les équipes d'un même groupe se voient entre elles et ne voient pas les autres groupes. Les observateurs voient tous les groupes et ne sont vus par aucun.",
         "descriptionOwn": "Le groupe de votre équipe et ceux qui y jouent avec vous. Les autres groupes de l'événement, s'il y en a, ne vous sont pas montrés.",
         "notTakingPart": "Ne participent pas :",
-        "help": "Une équipe que personne n'a placée est dans le premier groupe. Pour déplacer une équipe ou un accès, ouvrez son menu (…) à droite. Les groupes et les places peuvent changer avant et pendant l'événement."
+        "help": "Une équipe que personne n'a placée est dans le premier groupe. « Déplacer » change une équipe de groupe, avec les accès qui la suivent ; un accès placé à part reste où il est. Pour placer un seul accès, dépliez les accès sous son équipe. Les groupes et les places peuvent changer avant et pendant l'événement."
       },
       "add": {
         "team": "Équipe",
@@ -558,6 +575,16 @@
     "board": {
       "channel": "Canal",
       "yours": "votre équipe",
+      "move": "Déplacer",
+      "remove": "Retirer {{team}} de l'événement",
+      "accessCount_one": "{{count}} accès",
+      "accessCount_many": "{{count}} accès",
+      "accessCount_other": "{{count}} accès",
+      "apartShort_one": "{{count}} à part",
+      "apartShort_many": "{{count}} à part",
+      "apartShort_other": "{{count}} à part",
+      "accessesToggle": "{{team}} : placer ses accès un par un",
+      "accessesHelp": "Un accès suit son équipe d'un groupe à l'autre, sauf si vous le placez à part : il reste alors là où vous l'avez mis, même quand l'équipe est déplacée. Les chefs de l'équipe sont prévenus par e-mail.",
       "apart_one": "{{count}} accès placé à part",
       "apart_many": "{{count}} accès placés à part",
       "apart_other": "{{count}} accès placés à part",
@@ -566,19 +593,13 @@
       "observersSubtitle": "Voient tous les groupes, vus par aucun",
       "emptyObservers": "Personne n'observe. Une équipe ou un accès placé ici voit tous les groupes sans être vu.",
       "menu": {
-        "team": "Changer la place de {{team}}",
-        "access": "Changer la place de {{access}}",
+        "team": "Déplacer {{team}}",
+        "access": "Déplacer {{access}}",
         "move": "Déplacer vers",
         "toGroup": "Groupe « {{group}} »",
         "teamObserves": "Observateurs : voit tous les groupes, sans être vue",
         "accessObserves": "Observateurs : voit tous les groupes, sans être vu",
-        "accesses": "Placer ses accès un par un…",
-        "withTeam": "Remettre avec {{team}}",
-        "remove": "Retirer de l'événement"
-      },
-      "accesses": {
-        "title": "Accès de {{team}}",
-        "description": "Un accès individuel ou externe suit son équipe, sauf si vous le placez à part : dans un autre groupe, ou parmi les observateurs. Un accès partagé suit toujours son équipe. Les chefs de l'équipe sont prévenus par e-mail."
+        "withTeam": "Remettre avec {{team}}"
       }
     }
   },

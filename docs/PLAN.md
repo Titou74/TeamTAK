@@ -314,7 +314,9 @@ do not see each other.
   reaches every group it watches under its name.
 - **Who sees what of the composition.** The organisers and the administrators see every group,
   team and placement; a participating team sees its own group and channel, the teams of that
-  group, and where its own accesses stand.
+  group, and where its own accesses stand. Since 2026-12-03 the administrators see the whole of
+  it in the administration area only: on the page of a team that takes part they see what the
+  team sees (the user's request: nobody who plays must read the other factions there).
 - **Video, maps and files follow the groups.** The maps of an event go to every group. A video
   stream a team declares for the event is listed to the group the team plays in (every group for
   a team that observes), follows the team to another group without its addresses changing, and

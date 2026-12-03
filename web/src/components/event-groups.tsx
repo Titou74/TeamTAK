@@ -1,6 +1,19 @@
 // The groups of an event and who stands where: the board of the event's page, the forms that
 // change it, and the limits of an observer, said wherever one is chosen.
-import { ArrowRightIcon, EllipsisIcon, EyeIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon, Undo2Icon, UserMinusIcon, UsersIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  ArrowRightLeftIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  EyeIcon,
+  KeyRoundIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  Undo2Icon,
+  UserMinusIcon,
+  UsersIcon,
+} from "lucide-react";
 import { Children, useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -407,7 +420,10 @@ interface ApartAccess {
   team: BoardTeam;
 }
 
-/** The menu of a team or an access on the board: where it can go, and what else can be done. */
+/**
+ * The button of a team or an access on the board that moves it: it says what it does, and
+ * opens the places it can go to.
+ */
 function MoveMenu({
   label,
   here,
@@ -417,6 +433,7 @@ function MoveMenu({
   onMove,
   children,
 }: {
+  /** What the button moves, for those who do not see the line it is on. */
   label: string;
   /** The column it is in. */
   here: string;
@@ -425,17 +442,16 @@ function MoveMenu({
   observerText: string;
   busy: boolean;
   onMove: (choice: string) => void;
-  /** More items, after a separator. */
+  /** More places, after a separator. */
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const elsewhere = groups.filter((group) => group.id !== here);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon-sm" disabled={busy} aria-label={label} title={label} />}
-      >
-        <EllipsisIcon />
+      <DropdownMenuTrigger render={<Button variant="outline" size="sm" disabled={busy} aria-label={label} title={label} />}>
+        <ArrowRightLeftIcon />
+        {t("events.board.move")}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-56">
         {(elsewhere.length > 0 || here !== OBSERVER) && (
@@ -455,7 +471,7 @@ function MoveMenu({
             )}
           </DropdownMenuGroup>
         )}
-        {/* `false` items (an action the line does not offer) are dropped, with their separator. */}
+        {/* `false` items (a place the line does not offer) are dropped, with their separator. */}
         {Children.toArray(children).length > 0 && (
           <>
             <DropdownMenuSeparator />
@@ -467,70 +483,157 @@ function MoveMenu({
   );
 }
 
-/** What a team's line says under its name: its answer, and the accesses placed apart. */
-function teamStatusText(t: ReturnType<typeof useTranslation>["t"], team: BoardTeam): string {
-  const status = t(`events.teamStatus.${team.status}`);
-  const apart = team.accesses.filter((access) => access.placement !== null).length;
-  return apart > 0 ? `${status} · ${t("events.board.apart", { count: apart })}` : status;
+/** How many accesses of a team stand apart from it. */
+function apartCount(team: BoardTeam): number {
+  return team.accesses.filter((access) => access.placement !== null).length;
 }
 
-/** A team in its column. */
-function TeamLine({
+/**
+ * The accesses of a team, each with its place: with the team, which it then follows from
+ * group to group, or apart, in a group or among the observers, where it stays when the team
+ * moves. One list to read and to change, under the team it belongs to.
+ */
+function TeamAccesses({
+  id,
   team,
   here,
   board,
   busy,
   onPlace,
-  onAccesses,
+}: {
+  id: string;
+  team: BoardTeam;
+  /** The column the team is in. */
+  here: string;
+  board: Board;
+  busy: boolean;
+  onPlace: (access: PlacedAccess, choice: string) => void;
+}) {
+  const { t } = useTranslation();
+  const place = here === OBSERVER ? t("events.groups.option.observers") : (board.groups.find((group) => group.id === here)?.name ?? "");
+  return (
+    <div id={id} className="mt-1.5 space-y-2 border-l pl-3">
+      <ul className="space-y-2">
+        {team.accesses.map((access) => (
+          <li key={access.id} className="space-y-1">
+            {/* The username on its own line: in a narrow column it would break in the middle. */}
+            <div>
+              <p className="text-sm">
+                <span className="font-medium wrap-anywhere">{access.name || access.username}</span>
+                <span className="text-xs text-muted-foreground">
+                  {" · "}
+                  {access.kind === "external" ? t("events.groups.kind.external") : t("events.groups.kind.individual")}
+                </span>
+              </p>
+              {access.name && <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{access.username}</p>}
+            </div>
+            <select
+              aria-label={t("events.groups.placeAccess", { access: access.name || access.username })}
+              value={choiceOf(access.placement)}
+              disabled={busy}
+              onChange={(e) => onPlace(access, e.target.value)}
+              className={selectClass}
+            >
+              <option value={WITH_TEAM}>{t("events.groups.option.withTeamIn", { place })}</option>
+              {board.groups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {t("events.groups.option.apartIn", { place: group.name })}
+                </option>
+              ))}
+              <option value={OBSERVER}>{t("events.groups.option.apartIn", { place: t("events.groups.option.observer") })}</option>
+            </select>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">{t("events.board.accessesHelp")}</p>
+    </div>
+  );
+}
+
+/** A team in its column, and, for those who run the event, its accesses under it on request. */
+function TeamLine({
+  team,
+  here,
+  board,
+  busy,
+  open,
+  onToggle,
+  onPlace,
+  onPlaceAccess,
   onRemove,
 }: {
   team: BoardTeam;
   here: string;
   board: Board;
   busy: boolean;
+  /** Its accesses are shown. */
+  open: boolean;
+  onToggle: () => void;
   onPlace: (team: BoardTeam, choice: string) => void;
-  onAccesses: (team: BoardTeam) => void;
+  onPlaceAccess: (access: PlacedAccess, choice: string) => void;
   onRemove?: (team: BoardTeam) => void;
 }) {
   const { t } = useTranslation();
+  const accessesId = useId();
   const waiting = team.status === "invited";
-  const removable = onRemove && team.team_id !== null && team.status !== "host";
+  const editable = board.editable && team.team_id !== null;
+  const removable = editable && onRemove && team.status !== "host";
+  const apart = apartCount(team);
+  const status = t(`events.teamStatus.${team.status}`);
+  // Those who run the event open the accesses; the others are told how many stand apart.
+  const expandable = editable && team.accesses.length > 0;
+  const removeLabel = t("events.board.remove", { team: team.name });
   return (
-    <li className="flex items-center gap-2 py-2">
-      <UsersIcon className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <p className={`flex flex-wrap items-center gap-x-1.5 text-sm font-medium ${waiting ? "text-muted-foreground" : ""}`}>
-          <span className="wrap-anywhere">{team.name}</span>
-          {team.own && (
-            <Badge variant="secondary" className="font-normal">
-              {t("events.board.yours")}
-            </Badge>
-          )}
-        </p>
-        <p className="text-xs text-muted-foreground">{teamStatusText(t, team)}</p>
+    <li className="py-2">
+      <div className="flex items-start gap-2">
+        <UsersIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <p className={`flex flex-wrap items-center gap-x-1.5 text-sm font-medium ${waiting ? "text-muted-foreground" : ""}`}>
+            <span className="wrap-anywhere">{team.name}</span>
+            {team.own && (
+              <Badge variant="secondary" className="font-normal">
+                {t("events.board.yours")}
+              </Badge>
+            )}
+          </p>
+          <p className="text-xs text-muted-foreground">{!expandable && apart > 0 ? `${status} · ${t("events.board.apart", { count: apart })}` : status}</p>
+        </div>
+        {editable && (
+          <div className="flex shrink-0 items-center gap-0.5">
+            <MoveMenu
+              label={t("events.board.menu.team", { team: team.name })}
+              here={here}
+              groups={board.groups}
+              observerText={t("events.board.menu.teamObserves")}
+              busy={busy}
+              onMove={(choice) => onPlace(team, choice)}
+            />
+            {removable && (
+              <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={removeLabel} title={removeLabel} onClick={() => onRemove(team)}>
+                <UserMinusIcon />
+              </Button>
+            )}
+          </div>
+        )}
       </div>
-      {board.editable && team.team_id !== null && (
-        <MoveMenu
-          label={t("events.board.menu.team", { team: team.name })}
-          here={here}
-          groups={board.groups}
-          observerText={t("events.board.menu.teamObserves")}
-          busy={busy}
-          onMove={(choice) => onPlace(team, choice)}
-        >
-          {team.accesses.length > 0 && (
-            <DropdownMenuItem onClick={() => onAccesses(team)}>
-              <KeyRoundIcon />
-              {t("events.board.menu.accesses")}
-            </DropdownMenuItem>
-          )}
-          {removable && (
-            <DropdownMenuItem variant="destructive" onClick={() => onRemove(team)}>
-              <UserMinusIcon />
-              {t("events.board.menu.remove")}
-            </DropdownMenuItem>
-          )}
-        </MoveMenu>
+      {expandable && (
+        <div className="pl-6">
+          <button
+            type="button"
+            className="mt-1 -ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 text-left text-xs font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            aria-expanded={open}
+            aria-controls={accessesId}
+            title={t("events.board.accessesToggle", { team: team.name })}
+            onClick={onToggle}
+          >
+            {open ? <ChevronDownIcon className="size-3.5 shrink-0" /> : <ChevronRightIcon className="size-3.5 shrink-0" />}
+            <span>
+              {t("events.board.accessCount", { count: team.accesses.length })}
+              {apart > 0 && <> · {t("events.board.apartShort", { count: apart })}</>}
+            </span>
+          </button>
+          {open && <TeamAccesses id={accessesId} team={team} here={here} board={board} busy={busy} onPlace={onPlaceAccess} />}
+        </div>
       )}
     </li>
   );
@@ -554,12 +657,11 @@ function AccessLine({
   const { access, team } = item;
   const kind = access.kind === "external" ? t("events.groups.kind.external") : t("events.groups.kind.individual");
   return (
-    <li className="flex items-center gap-2 py-2">
-      <KeyRoundIcon className="size-4 shrink-0 text-muted-foreground" />
+    <li className="flex items-start gap-2 py-2">
+      <KeyRoundIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm wrap-anywhere">
-          <AccessName access={access} />
-        </p>
+        <p className="text-sm font-medium wrap-anywhere">{access.name || access.username}</p>
+        {access.name && <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{access.username}</p>}
         <p className="text-xs text-muted-foreground">{t("events.board.accessOf", { kind, team: team.name })}</p>
       </div>
       {board.editable && team.team_id !== null && (
@@ -600,60 +702,11 @@ function Column({ title, subtitle, badge, actions, empty, children }: { title: R
   );
 }
 
-/** Places the individual and external accesses of one team, each with its team or apart. */
-function AccessesDialog({ team, board, busy, onPlace, onClose }: { team: BoardTeam; board: Board; busy: boolean; onPlace: (access: PlacedAccess, choice: string) => void; onClose: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-xl" closeLabel={t("common.close")}>
-        <DialogHeader>
-          <DialogTitle>{t("events.board.accesses.title", { team: team.name })}</DialogTitle>
-          <DialogDescription>{t("events.board.accesses.description")}</DialogDescription>
-        </DialogHeader>
-        <ul className="divide-y">
-          {team.accesses.map((access) => (
-            <li key={access.id} className="grid items-center gap-x-3 gap-y-1.5 py-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-sm wrap-anywhere">
-                  <AccessName access={access} />
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {access.kind === "external" ? t("events.groups.kind.external") : t("events.groups.kind.individual")}
-                </p>
-              </div>
-              <select
-                aria-label={t("events.groups.placeAccess", { access: access.name || access.username })}
-                value={choiceOf(access.placement)}
-                disabled={busy}
-                onChange={(e) => onPlace(access, e.target.value)}
-                className={selectClass}
-              >
-                <option value={WITH_TEAM}>{t("events.groups.option.withTeam")}</option>
-                {board.groups.map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
-                <option value={OBSERVER}>{t("events.groups.option.observer")}</option>
-              </select>
-            </li>
-          ))}
-        </ul>
-        <ObserverLimits />
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
-            {t("common.close")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /**
  * The groups of an event side by side, each with its channel and who plays in it, and the
- * observers apart: who sees whom, read at a glance. For those who run the event, a menu on
- * each line moves a team or an access; the same board, without the menus, for everyone else.
+ * observers apart: who sees whom, read at a glance. For those who run the event, each line has
+ * a button that moves the team or the access, and a team opens on its accesses, to place one
+ * apart from it; the same board, without the buttons, for everyone else.
  */
 export function EventBoard({
   event,
@@ -678,7 +731,8 @@ export function EventBoard({
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<EventGroup | null>(null);
   const [deleting, setDeleting] = useState<EventGroup | null>(null);
-  const [accessesOf, setAccessesOf] = useState<string | null>(null);
+  // The teams whose accesses are shown: kept here, a team that changes column stays open.
+  const [openTeams, setOpenTeams] = useState<ReadonlySet<string>>(() => new Set());
   const { groups, teams } = board;
   const editable = board.editable && groupsApi !== undefined;
   const nameOf = (choice: string) => groups.find((group) => group.id === choice)?.name ?? "";
@@ -701,11 +755,22 @@ export function EventBoard({
   function placeTeam(team: BoardTeam, choice: string) {
     if (!groupsApi || !team.team_id) return;
     const id = team.team_id;
-    const done =
+    const moved =
       choice === OBSERVER
         ? t("events.groups.placed.teamObserver", { team: team.name })
         : t("events.groups.placed.teamGroup", { team: team.name, group: nameOf(choice) });
+    // What was placed apart does not follow: said, so nobody looks for it in the new group.
+    const apart = apartCount(team);
+    const done = apart > 0 ? `${moved} ${t("events.groups.placed.apartStay", { count: apart })}` : moved;
     void change(() => groupsApi.placeTeam(id, placementOf(choice)), done);
+  }
+
+  function toggleAccesses(teamId: string) {
+    setOpenTeams((current) => {
+      const next = new Set(current);
+      if (!next.delete(teamId)) next.add(teamId);
+      return next;
+    });
   }
 
   function placeAccess(access: PlacedAccess, choice: string) {
@@ -736,8 +801,10 @@ export function EventBoard({
           here={column}
           board={{ ...board, editable }}
           busy={busy}
+          open={team.team_id !== null && openTeams.has(team.team_id)}
+          onToggle={() => team.team_id && toggleAccesses(team.team_id)}
           onPlace={placeTeam}
-          onAccesses={(chosen) => setAccessesOf(chosen.team_id)}
+          onPlaceAccess={placeAccess}
           onRemove={onRemove}
         />
       )),
@@ -747,7 +814,6 @@ export function EventBoard({
   ];
   const observers = lines(OBSERVER);
   const showObservers = editable || observers.length > 0;
-  const accessesTeam = teams.find((team) => team.team_id !== null && team.team_id === accessesOf);
 
   return (
     <div className="space-y-3">
@@ -818,7 +884,6 @@ export function EventBoard({
 
       {adding && groupsApi && <AddGroupDialog event={event} groupsApi={groupsApi} onClose={() => setAdding(false)} refresh={refresh} />}
       {renaming && groupsApi && <RenameGroupDialog group={renaming} groupsApi={groupsApi} onClose={() => setRenaming(null)} refresh={refresh} />}
-      {accessesTeam && <AccessesDialog team={accessesTeam} board={board} busy={busy} onPlace={placeAccess} onClose={() => setAccessesOf(null)} />}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(next) => !next && setDeleting(null)}
