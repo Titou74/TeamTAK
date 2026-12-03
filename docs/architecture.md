@@ -221,12 +221,19 @@ sees it any more.
   included. An observer gets the video, the maps and the files of every group it watches, with
   nothing more to do ([Video streams](#video-streams), [Maps](#maps),
   [Team files](#team-files)).
-- **Who sees the composition.** The organisers and the administrators see every group, every
-  team and every access placed apart (`GET …/events/{id}/placements`), observers included. A
-  participating team is shown its own group and channel, the teams that play in that same group,
-  and where its own accesses stand (a member: their own access); nothing of the other groups or
-  of who observes. A team that observes is listed to no other team. E-mails name the channel of
-  the team they are written to.
+- **Who sees the composition.** The organisers see every group, every team and every access
+  placed apart (`GET …/events/{id}/placements`), observers included, and so do the administrators
+  in the administration area. A participating team is shown its own group and channel, the teams
+  that play in that same group, and where its own accesses stand (a member: their own access);
+  nothing of the other groups or of who observes. The page of a team shows what that team is
+  given, whoever reads it: an administrator who opens an event from a team that takes part in it,
+  or is invited to it, sees what its leaders see, so who plays against whom is never on a page a
+  player of the event may have open. A team that observes is listed to no other team. E-mails
+  name the channel of the team they are written to.
+- **An access placed apart stays where it is.** Moving a team (`PUT …/placements/teams/{id}`)
+  changes the team's own placement and nothing else: the accesses that follow it go with it, the
+  ones placed apart (an organiser's access among the observers, say) keep their place until the
+  organisers move them or put them back with their team.
 - **The event's page.** Each event has its own page: `/teams/<team>/events/<event>` seen from a
   team concerned by it (its host, a team taking part, a team invited), `/admin/events/<event>`
   from the administration area. It reads `GET /api/teams/{id}/events/{event_id}` or
@@ -235,10 +242,14 @@ sees it any more.
   event takes place, where the team stands (its group and the channel its devices show), what the
   viewer may change and, when nothing, why; then the groups side by side, each with its channel,
   its teams and the accesses placed apart in it, the observers in a column of their own; the
-  video streams, the maps, and the ways to stop. Whoever may not change the event reads the same
-  page without the menus and the buttons; `permissions.composition` of the view says whether the
-  viewer is given the whole composition, also once the event is over. A new event opens on its
-  page.
+  video streams, the maps, and the ways to stop. For those who run the event, each team and each
+  access placed apart has a **Move** button that lists where it can go, and a team opens on the
+  list of its individual and external accesses, each with its place: with its team, or apart in
+  a group or among the observers. Whoever may not change the event reads the same page without
+  the buttons; `permissions.composition` of the view says whether the viewer is given the whole
+  composition, also once the event is over. A new event opens on its page, and the page leads
+  back to the **Events** tab of the team (`/teams/<team>?tab=events`), which the e-mails about
+  an event link to as well.
 - **In the database**: `event_groups` (display name, channel, position; the lowest position is the
   first group, whose channel `events.group_name` also holds) and `event_placements` (a team or an
   access, as a player of a group or as an observer). A placement of a team that left the event is

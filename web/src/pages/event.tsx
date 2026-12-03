@@ -640,7 +640,8 @@ export function TeamEventPage() {
   const reload = useReload(eventKey);
   useEventClock(event ? [event] : undefined, () => queryClient.invalidateQueries({ queryKey: eventKey }));
 
-  const backTo = `/teams/${teamId}`;
+  // The tab the event is listed under.
+  const backTo = `/teams/${teamId}?tab=events`;
   const back = <BackLink to={backTo}>{team?.name ?? ""}</BackLink>;
   if (!event || !teamQuery.data || !team) {
     return <NotShown query={!event ? query : teamQuery} back={back} />;

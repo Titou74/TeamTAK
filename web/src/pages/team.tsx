@@ -1,8 +1,23 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftIcon, KeyRoundIcon, MailIcon, PlusIcon, SmartphoneIcon, Trash2Icon, UserMinusIcon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  CalendarClockIcon,
+  FolderIcon,
+  KeyRoundIcon,
+  MailIcon,
+  MapIcon,
+  PlusIcon,
+  SettingsIcon,
+  SmartphoneIcon,
+  Trash2Icon,
+  UserMinusIcon,
+  UsersIcon,
+  VideoIcon,
+  XIcon,
+} from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { AccessDialog } from "@/components/access-dialog";
@@ -21,6 +36,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { currentLanguage } from "@/i18n";
 import { LANGUAGES } from "@/i18n/languages";
 import { api, ApiError } from "@/lib/api";
@@ -489,7 +505,98 @@ function StatusNotice({ detail }: { detail: TeamDetail }) {
   );
 }
 
-/** A team: its TAK accesses, its video streams, its events, its members, its settings. */
+/** One tab of a team's page: what it holds, said in a word, and what waits there for the viewer. */
+interface TeamTab {
+  id: string;
+  icon: ReactNode;
+  label: string;
+  /** Something to answer there, counted next to the label. */
+  waiting?: { count: number; label: string };
+  content: ReactNode;
+}
+
+/**
+ * The page of a team, one thing at a time: its TAK accesses first, then its events, its video
+ * streams, its maps, its files, its members and its settings, each under its own tab. A tab is
+ * there only when the viewer has something to see in it, and the one open is in the address, so
+ * a page that leads back here (an event's) reopens it.
+ */
+function TeamTabs({ detail, me, reload }: { detail: TeamDetail; me: Me; reload: Reload }) {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const { team, permissions } = detail;
+  const active = team.status === "active";
+  const isMember = detail.my_role !== null;
+  const showsEvents = active || team.status === "suspended";
+  // An invitation waits for an answer under a tab that may be closed: it is counted on the tab.
+  const events = useQuery({ queryKey: ["team-events", team.id], queryFn: () => api.teamEvents(team.id), enabled: showsEvents, refetchInterval: 30_000 });
+  const invitations = events.data?.events.filter((event) => event.relation === "invited").length ?? 0;
+
+  const tabs: TeamTab[] = [];
+  if (active && (isMember || permissions.view_devices)) {
+    tabs.push({
+      id: "access",
+      icon: <KeyRoundIcon />,
+      label: t("team.tabs.access"),
+      content: (
+        <>
+          {isMember && <AccessSection detail={detail} me={me} reload={reload} />}
+          {permissions.view_devices && <TeamDevicesSection teamId={team.id} shared={team.mode === "shared"} />}
+        </>
+      ),
+    });
+  }
+  if (showsEvents) {
+    tabs.push({
+      id: "events",
+      icon: <CalendarClockIcon />,
+      label: t("team.tabs.events"),
+      waiting: invitations > 0 ? { count: invitations, label: t("team.tabs.invitations", { count: invitations }) } : undefined,
+      content: <EventsSection team={team} isMember={isMember} />,
+    });
+  }
+  if (active) {
+    tabs.push({ id: "video", icon: <VideoIcon />, label: t("team.tabs.video"), content: <VideoSection team={team} /> });
+    tabs.push({ id: "maps", icon: <MapIcon />, label: t("team.tabs.maps"), content: <MapsSection team={team} /> });
+  }
+  if (active && isMember) {
+    tabs.push({ id: "files", icon: <FolderIcon />, label: t("team.tabs.files"), content: <FilesSection team={team} /> });
+  }
+  tabs.push({ id: "members", icon: <UsersIcon />, label: t("team.tabs.members"), content: <MembersSection detail={detail} me={me} reload={reload} /> });
+  if (permissions.manage_team) {
+    tabs.push({ id: "settings", icon: <SettingsIcon />, label: t("team.tabs.settings"), content: <SettingsSection detail={detail} reload={reload} /> });
+  }
+
+  // A tab the address names and the viewer does not have (the team was suspended since): the first one.
+  const open = tabs.find((tab) => tab.id === params.get("tab")) ?? tabs[0];
+  return (
+    <Tabs value={open.id} onValueChange={(next) => setParams(next === tabs[0].id ? {} : { tab: String(next) }, { replace: true })}>
+      {/* On a phone the tabs are wider than the screen: the row scrolls, the page does not. */}
+      <div className="-mx-4 overflow-x-auto px-4 pb-1">
+        <TabsList aria-label={t("team.tabs.label", { team: team.name })}>
+          {tabs.map((tab) => (
+            <TabsTrigger key={tab.id} value={tab.id} className="px-2.5">
+              {tab.icon}
+              {tab.label}
+              {tab.waiting && (
+                <span className="rounded-full bg-primary px-1.5 text-xs leading-5 font-semibold text-primary-foreground tabular-nums" aria-label={tab.waiting.label}>
+                  {tab.waiting.count}
+                </span>
+              )}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </div>
+      {tabs.map((tab) => (
+        <TabsContent key={tab.id} value={tab.id} className="space-y-6 pt-3">
+          {tab.content}
+        </TabsContent>
+      ))}
+    </Tabs>
+  );
+}
+
+/** A team: who it is and where it stands, then its tabs. */
 export function TeamPage({ me }: { me: Me }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
@@ -538,14 +645,7 @@ export function TeamPage({ me }: { me: Me }) {
       />
       <div className="space-y-6">
         <StatusNotice detail={detail} />
-        {team.status === "active" && detail.my_role && <AccessSection detail={detail} me={me} reload={reload} />}
-        {team.status === "active" && detail.permissions.view_devices && <TeamDevicesSection teamId={team.id} shared={team.mode === "shared"} />}
-        {team.status === "active" && <VideoSection team={team} />}
-        {team.status === "active" && <MapsSection team={team} />}
-        {team.status === "active" && detail.my_role && <FilesSection team={team} />}
-        {(team.status === "active" || team.status === "suspended") && <EventsSection team={team} isMember={detail.my_role !== null} />}
-        <MembersSection detail={detail} me={me} reload={reload} />
-        <SettingsSection detail={detail} reload={reload} />
+        <TeamTabs detail={detail} me={me} reload={reload} />
       </div>
     </>
   );
