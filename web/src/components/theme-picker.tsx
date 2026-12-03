@@ -42,8 +42,8 @@ export function ThemePicker() {
           aria-checked={theme === current}
           onClick={() => void choose(theme)}
           className={cn(
-            "flex items-center gap-1.5 rounded-md px-3 py-1 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
-            theme === current && "bg-background text-foreground shadow-sm dark:bg-input/40",
+            "flex items-center gap-1.5 rounded-md px-3 py-1 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground pointer-coarse:min-h-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            theme === current && "bg-background text-foreground shadow-sm dark:bg-foreground/10",
           )}
         >
           <Icon className="size-4" />

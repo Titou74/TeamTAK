@@ -41,16 +41,17 @@ export function Brand() {
   );
 }
 
+/** The look of a destination of the navigation, a page of the platform or a link out of it. */
+const navItemClass =
+  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground max-sm:whitespace-nowrap lg:whitespace-nowrap pointer-coarse:min-h-11";
+
 function NavItem({ to, children }: { to: string; children: ReactNode }) {
   return (
     <NavLink
       to={to}
       end={to === "/"}
       className={({ isActive }) =>
-        cn(
-          "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground lg:whitespace-nowrap",
-          isActive && "bg-muted text-foreground",
-        )
+cn(navItemClass, isActive && "bg-accent text-foreground hover:bg-accent")
       }
     >
       {children}
@@ -70,7 +71,7 @@ function MonitoringNavItem() {
       {t("nav.monitoring")}
       {summary && summary.open > 0 && (
         <span
-          className={cn("rounded-full px-1.5 text-xs tabular-nums", serious > 0 ? "bg-destructive text-white" : "bg-muted-foreground/20 text-foreground")}
+          className={cn("rounded-full px-1.5 text-xs tabular-nums", serious > 0 ? "bg-destructive text-destructive-foreground" : "bg-foreground/15 text-foreground")}
           aria-label={t("nav.openAlerts", { count: summary.open })}
         >
           {summary.open}
@@ -102,9 +103,18 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col">
       <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-5xl items-center gap-4 px-4">
-          <Brand />
-          <nav className="flex flex-1 items-center gap-1" aria-label={t("nav.main")}>
+        {/* On a phone an administrator's destinations take a second row, which scrolls sideways. */}
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-2 px-4 sm:flex-nowrap sm:gap-x-4">
+          <div className={cn("flex h-14 min-w-0 items-center", me.account.is_admin && "max-sm:flex-1")}>
+            <Brand />
+          </div>
+          <nav
+            className={cn(
+              "flex items-center gap-1 sm:flex-1",
+              me.account.is_admin ? "max-sm:order-last max-sm:basis-full max-sm:overflow-x-auto max-sm:pb-2 max-sm:[scrollbar-width:none]" : "flex-1",
+            )}
+            aria-label={t("nav.main")}
+          >
             <NavItem to="/">
               <UsersIcon className="size-4" />
               {t("nav.teams")}
@@ -122,14 +132,14 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
                 target="_blank"
                 rel="noopener"
                 title={t("nav.takAdminHint")}
-                className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground lg:whitespace-nowrap"
+                className={navItemClass}
               >
                 <ExternalLinkIcon className="size-4" />
                 {t("nav.takAdmin")}
               </a>
             )}
           </nav>
-          <LanguageSwitcher />
+          <LanguageSwitcher compact />
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" size="sm" aria-label={t("nav.menu")} />}>
               <UserIcon />

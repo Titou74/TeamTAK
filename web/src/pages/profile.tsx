@@ -46,7 +46,7 @@ export function ProfilePage({ me }: { me: Me }) {
           <form onSubmit={(e) => void save(e)} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="profile-email">{t("profile.email")}</Label>
-              <Input id="profile-email" value={me.account.email} readOnly disabled />
+              <Input id="profile-email" value={me.account.email} readOnly className="bg-muted text-muted-foreground dark:bg-foreground/10" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="profile-name">{t("profile.displayName")}</Label>
@@ -56,7 +56,7 @@ export function ProfilePage({ me }: { me: Me }) {
             <div className="space-y-2">
               <Label>{t("common.language")}</Label>
               <div>
-                <LanguageSwitcher />
+                <LanguageSwitcher variant="outline" />
               </div>
               <p className="text-xs text-muted-foreground">{t("profile.languageHelp")}</p>
             </div>

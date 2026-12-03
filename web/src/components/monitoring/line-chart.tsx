@@ -382,7 +382,7 @@ export function CombinedChart({
                 aria-pressed={!off}
                 onClick={() => onToggle(s.key)}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                  "flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
                   off && "text-muted-foreground opacity-60",
                 )}
               >

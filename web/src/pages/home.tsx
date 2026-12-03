@@ -116,7 +116,7 @@ function InvitationCard({ invitation }: { invitation: MyInvitation }) {
   }
 
   return (
-    <Card className="border-primary/40">
+    <Card className="ring-primary/50">
       <CardContent className="flex flex-wrap items-center gap-3">
         <MailOpenIcon className="size-5 text-primary" />
         <p className="flex-1 text-sm">{t("home.invitations.text", { inviter: invitation.invited_by, team: invitation.team_name })}</p>
@@ -179,8 +179,8 @@ export function HomePage({ me }: { me: Me }) {
         <ul className="grid gap-3 sm:grid-cols-2">
           {me.teams.map((team) => (
             <li key={team.id}>
-              <Link to={`/teams/${team.id}`} className="group block rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                <Card className="transition-colors group-hover:border-primary/50">
+              <Link to={`/teams/${team.id}`} className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+                <Card className="transition-[box-shadow,background-color] group-hover:bg-accent/40 group-hover:ring-primary/50">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <UsersIcon className="size-4 text-primary" />

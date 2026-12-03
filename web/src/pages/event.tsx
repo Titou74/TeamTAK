@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/app-shell";
 import { EventPhaseBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { AccessName, EventBoard, EventStreams, OBSERVER, ObserverLimits, placementOf, selectClass, type Board, type BoardTeam } from "@/components/event-groups";
+import { AccessName, EventBoard, EventStreams, OBSERVER, ObserverLimits, placementOf, type Board, type BoardTeam } from "@/components/event-groups";
 import {
   adminEventActions,
   ChangeDatesDialog,
@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { currentLanguage } from "@/i18n";
 import { api, ApiError } from "@/lib/api";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
@@ -191,25 +192,25 @@ function AddTeamDialog({ event, actions, candidates, onClose, reload }: { event:
           </DialogHeader>
           <div className="space-y-1.5">
             <Label htmlFor="add-team">{t("events.page.add.team")}</Label>
-            <select id="add-team" value={chosen} onChange={(e) => setChosen(e.target.value)} disabled={candidates.length === 0} className={selectClass} autoFocus>
+            <Select id="add-team" value={chosen} onChange={(e) => setChosen(e.target.value)} disabled={candidates.length === 0} autoFocus>
               <option value="">{candidates.length > 0 ? t("events.invite.placeholder") : assigns ? t("events.assign.noOtherTeam") : t("events.invite.noTeam")}</option>
               {candidates.map((candidate) => (
                 <option key={candidate.id} value={candidate.id}>
                   {candidate.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="add-place">{t("events.placement.label")}</Label>
-            <select id="add-place" value={place || (event.groups[0]?.id ?? "")} onChange={(e) => setPlace(e.target.value)} className={selectClass}>
+            <Select id="add-place" value={place || (event.groups[0]?.id ?? "")} onChange={(e) => setPlace(e.target.value)}>
               {event.groups.map((group) => (
                 <option key={group.id} value={group.id}>
                   {group.name}
                 </option>
               ))}
               <option value={OBSERVER}>{t("events.groups.option.observers")}</option>
-            </select>
+            </Select>
             {place === OBSERVER && <ObserverLimits />}
           </div>
           <DialogFooter>

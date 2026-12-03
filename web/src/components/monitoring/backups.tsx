@@ -65,7 +65,7 @@ export function BackupsTab({ data }: { data: Monitoring }) {
         </Alert>
       )}
       {agentOk && !backups.passphrase_set && (
-        <Alert>
+        <Alert variant="warning">
           <TriangleAlertIcon />
           <AlertTitle>{t("backups.notEncryptedTitle")}</AlertTitle>
           <AlertDescription>{t("backups.notEncryptedText")}</AlertDescription>

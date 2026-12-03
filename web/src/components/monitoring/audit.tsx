@@ -8,13 +8,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { formatBytes, formatDateTime, formatNumber } from "@/lib/format";
 import type { AuditEntry, AuditFilter } from "@/lib/monitoring-types";
 
 import { QueryState } from "./shared";
-
-const selectClass = "h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /** The start of a day typed in a date field, in the browser's time zone, as an instant. */
 function dayStart(value: string, addDays = 0): string | undefined {
@@ -103,14 +102,14 @@ export function AuditTab() {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="audit-team">{t("audit.filter.team")}</Label>
-            <select id="audit-team" className={selectClass} value={draft.team_id} onChange={(e) => setDraft({ ...draft, team_id: e.target.value })}>
+            <Select id="audit-team" value={draft.team_id} onChange={(e) => setDraft({ ...draft, team_id: e.target.value })}>
               <option value="">{t("audit.filter.anyTeam")}</option>
               {data.teams.map((team) => (
                 <option key={team.id} value={team.id}>
                   {team.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="audit-actor">{t("audit.filter.actor")}</Label>
@@ -118,14 +117,14 @@ export function AuditTab() {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="audit-action">{t("audit.filter.action")}</Label>
-            <select id="audit-action" className={selectClass} value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })}>
+            <Select id="audit-action" value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })}>
               <option value="">{t("audit.filter.anyAction")}</option>
               {actions.map((code) => (
                 <option key={code} value={code}>
                   {actionLabel(code)}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="flex gap-2 sm:col-span-2 lg:col-span-5">
             <Button type="submit">{t("audit.filter.apply")}</Button>

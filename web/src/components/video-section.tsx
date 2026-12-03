@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { formatDate, formatRelative } from "@/lib/format";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
@@ -42,7 +43,7 @@ function LiveState({ stream }: { stream: VideoStreamSummary }) {
   }
   return (
     <>
-      <Badge>{t("video.state.live")}</Badge>
+      <Badge variant="success">{t("video.state.live")}</Badge>
       <span>
         {t("video.state.watching", { count: live.readers })}
         {live.since && <> · {t("video.state.since", { relative: formatRelative(live.since) })}</>}
@@ -87,7 +88,7 @@ function ChannelBlock({ channel, onOpen }: { channel: VideoChannel; onOpen: (str
   return (
     <section className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium">
+        <h3 className="text-sm font-semibold">
           {channel.kind === "team" ? t("video.channel.team") : t("video.channel.event", { name: channel.name })}
         </h3>
         <TeamChannelName channel={channel} />
@@ -149,11 +150,11 @@ function AddStreamForm({ teamId, channels, onCreated }: { teamId: string; channe
       {events.length > 0 && (
         <div className="space-y-1.5">
           <Label htmlFor="stream-channel">{t("video.add.channel")}</Label>
-          <select
+          <Select
             id="stream-channel"
             value={channel}
             onChange={(e) => setChannel(e.target.value)}
-            className="h-8 max-w-64 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="w-auto max-w-64"
           >
             <option value="">{t("video.channel.team")}</option>
             {events.map((c) => (
@@ -161,7 +162,7 @@ function AddStreamForm({ teamId, channels, onCreated }: { teamId: string; channe
                 {t("video.channel.event", { name: c.name })}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       )}
       <Button type="submit" variant="outline" disabled={pending || label.trim().length === 0}>
@@ -235,7 +236,7 @@ function UrlField({ label, help, url, secret }: { label: string; help?: string; 
     <div className="grid grid-cols-[5rem_1fr_auto] items-center gap-2 border-b py-2 last:border-b-0">
       <dt className="text-muted-foreground">
         {label}
-        {help && <span className="block text-[0.7rem] leading-tight">{help}</span>}
+        {help && <span className="block text-xs leading-tight">{help}</span>}
       </dt>
       <dd className="truncate font-mono text-[0.8rem]" title={shown ? url : undefined}>
         {shown ? url : url.replace(secret, "•".repeat(8))}

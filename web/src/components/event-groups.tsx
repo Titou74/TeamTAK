@@ -20,15 +20,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { ApiError, type EventGroupsApi, type Synced } from "@/lib/api";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
 import { formatList } from "@/lib/format";
 import { isChannelPart, MAX_GROUP_PART_LEN, slugify, typedChannelPart } from "@/lib/names";
 import type { EventGroup, EventStream, EventTeamStatus, PlacedAccess, Placement, TeamChannel, TeamEvent } from "@/lib/types";
-
-/** The look of a `<select>`, the one of the fields around it. */
-export const selectClass =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
 
 /** Value of the choice "among the observers" in a list of groups. */
 export const OBSERVER = "observer";
@@ -621,12 +618,11 @@ function AccessesDialog({ team, board, busy, onPlace, onClose }: { team: BoardTe
                   {access.kind === "external" ? t("events.groups.kind.external") : t("events.groups.kind.individual")}
                 </p>
               </div>
-              <select
+              <Select
                 aria-label={t("events.groups.placeAccess", { access: access.name || access.username })}
                 value={choiceOf(access.placement)}
                 disabled={busy}
                 onChange={(e) => onPlace(access, e.target.value)}
-                className={selectClass}
               >
                 <option value={WITH_TEAM}>{t("events.groups.option.withTeam")}</option>
                 {board.groups.map((group) => (
@@ -635,7 +631,7 @@ function AccessesDialog({ team, board, busy, onPlace, onClose }: { team: BoardTe
                   </option>
                 ))}
                 <option value={OBSERVER}>{t("events.groups.option.observer")}</option>
-              </select>
+              </Select>
             </li>
           ))}
         </ul>

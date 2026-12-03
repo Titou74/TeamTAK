@@ -10,8 +10,9 @@ import { api } from "@/lib/api";
 import type { Me } from "@/lib/types";
 
 /** Switches the UI language; when signed in, the choice is saved on the account too, so
- *  e-mails follow it. */
-export function LanguageSwitcher() {
+ *  e-mails follow it. `compact` keeps only the icon on a phone, for the page header; a form
+ *  shows it as a field (`outline`). */
+export function LanguageSwitcher({ compact, variant = "ghost" }: { compact?: boolean; variant?: "ghost" | "outline" }) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -30,9 +31,11 @@ export function LanguageSwitcher() {
   const current = LANGUAGES.find((l) => l.code === i18n.language) ?? LANGUAGES[0];
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label={t("common.language")} />}>
+      <DropdownMenuTrigger render={<Button variant={variant} size="sm" aria-label={t("common.language")} />}>
         <LanguagesIcon />
-        <span lang={current.code}>{current.label}</span>
+        <span lang={current.code} className={compact ? "max-sm:sr-only" : undefined}>
+          {current.label}
+        </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-36">
         {LANGUAGES.map((language) => (

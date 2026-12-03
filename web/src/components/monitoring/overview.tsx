@@ -89,7 +89,7 @@ function AlertsCard({ data }: { data: Monitoring }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          {open.length === 0 ? <CircleCheckIcon className="size-4 text-emerald-600" /> : <BellIcon className="size-4 text-destructive" />}
+          {open.length === 0 ? <CircleCheckIcon className="size-4 text-success" /> : <BellIcon className="size-4 text-destructive" />}
           {t("alerts.title", { count: open.length })}
         </CardTitle>
         <CardDescription>
@@ -165,7 +165,7 @@ function HostCard({ snapshot }: { snapshot: Snapshot }) {
         {memory && memoryUsed !== null && <Meter percent={memoryUsed} warnAt={MEMORY_WARN} label={t("monitoring.host.memory")} />}
 
         <div className="space-y-2">
-          <h3 className="font-medium">{t("monitoring.host.disks")}</h3>
+          <h3 className="font-semibold">{t("monitoring.host.disks")}</h3>
           {host.disks.map((disk) => (
             <div key={disk.name} className="space-y-1">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -184,7 +184,7 @@ function HostCard({ snapshot }: { snapshot: Snapshot }) {
         </div>
 
         <div className="space-y-2">
-          <h3 className="font-medium">{t("monitoring.updates.title")}</h3>
+          <h3 className="font-semibold">{t("monitoring.updates.title")}</h3>
           {updates.manager === null ? (
             <p className="text-muted-foreground">{t("monitoring.updates.unknownSystem")}</p>
           ) : (
@@ -346,7 +346,7 @@ function ServicesCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
                   </span>
                   {service.present && (
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <Badge variant={service.update.status === "update_available" ? "destructive" : "outline"}>{t(`monitoring.services.update.${service.update.status}`)}</Badge>
+                      <Badge variant={service.update.status === "update_available" ? "warning" : "outline"}>{t(`monitoring.services.update.${service.update.status}`)}</Badge>
                       {service.image_created && t("monitoring.services.built", { date: formatDate(service.image_created) })}
                       {service.update.checked_at && <> · {t("monitoring.services.checked", { when: formatRelative(service.update.checked_at) })}</>}
                     </div>
@@ -424,7 +424,7 @@ function TakCard({ snapshot }: { snapshot: Snapshot }) {
         )}
         {tak.processes.length > 0 && (
           <div className="space-y-1.5">
-            <h3 className="font-medium">{t("monitoring.tak.processes")}</h3>
+            <h3 className="font-semibold">{t("monitoring.tak.processes")}</h3>
             <ul className="flex flex-wrap gap-x-4 gap-y-1">
               {tak.processes.map((process) => (
                 <li key={process.name} className="inline-flex items-center gap-1.5">
@@ -438,7 +438,7 @@ function TakCard({ snapshot }: { snapshot: Snapshot }) {
         {tak.processes_error && snapshot.agent.status === "ok" && <p className="text-muted-foreground">{t("monitoring.tak.processesUnknown")}</p>}
 
         <div className="space-y-2">
-          <h3 className="font-medium">{t("monitoring.tak.versionTitle")}</h3>
+          <h3 className="font-semibold">{t("monitoring.tak.versionTitle")}</h3>
           <dl>
             <Field label={t("monitoring.tak.installed")}>
               <span translate="no">{tak.installed_version || tak.version || t("monitoring.unknown")}</span>
@@ -518,10 +518,10 @@ function VideoCard({ video }: { video: VideoView }) {
 
 function ExpiryCell({ daysLeft, level }: { daysLeft: number; level: Certificate["level"] }) {
   const { t } = useTranslation();
-  if (level === "expired") return <Badge variant="destructive">{t("monitoring.certs.expired")}</Badge>;
+  if (level === "expired") return <Badge variant="critical">{t("monitoring.certs.expired")}</Badge>;
   const text = t("monitoring.certs.daysLeft", { count: daysLeft });
-  if (level === "critical") return <Badge variant="destructive">{text}</Badge>;
-  if (level === "warning") return <Badge>{text}</Badge>;
+  if (level === "critical") return <Badge variant="critical">{text}</Badge>;
+  if (level === "warning") return <Badge variant="warning">{text}</Badge>;
   return <span className="text-muted-foreground">{text}</span>;
 }
 
@@ -565,7 +565,7 @@ function CertificatesCard({ snapshot }: { snapshot: Snapshot }) {
         </Table>
 
         <div className="space-y-2 text-sm">
-          <h3 className="font-medium">{t("monitoring.certs.clientsTitle", { count: clients.active })}</h3>
+          <h3 className="font-semibold">{t("monitoring.certs.clientsTitle", { count: clients.active })}</h3>
           <p className="text-muted-foreground">
             {clients.expiring_warning === 0
               ? t("monitoring.certs.clientsNone", { days: clients.warning_days })
@@ -652,7 +652,7 @@ function ReleaseSection({ release, reload }: { release: Release; reload: () => P
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium">{t("monitoring.release.title")}</h3>
+        <h3 className="font-semibold">{t("monitoring.release.title")}</h3>
         {release.repository && (
           <Button variant="outline" size="sm" disabled={checking} onClick={() => void checkAgain()}>
             <RotateCwIcon className={checking ? "animate-spin" : undefined} />
