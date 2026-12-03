@@ -426,7 +426,7 @@ export function EventListItem({ event, to, isMember }: { event: TeamEvent; to: s
   const place = event.relation === null ? null : placeText(t, event);
   return (
     <li>
-      <Link to={to} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+      <Link to={to} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring">
         <CalendarClockIcon className="size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">

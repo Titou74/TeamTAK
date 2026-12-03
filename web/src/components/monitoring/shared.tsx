@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 export function SeverityBadge({ severity }: { severity: Severity }) {
   const { t } = useTranslation();
-  const variant = severity === "critical" ? "destructive" : severity === "warning" ? "default" : "secondary";
+  const variant = severity === "critical" ? "critical" : severity === "warning" ? "warning" : "secondary";
   return <Badge variant={variant}>{t(`alerts.severity.${severity}`)}</Badge>;
 }
 
@@ -21,7 +21,7 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
 export function ResolvedBadge() {
   const { t } = useTranslation();
   return (
-    <Badge variant="outline" className="border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/30 dark:text-emerald-400">
+    <Badge variant="success">
       <CircleCheckIcon />
       {t("alerts.resolved")}
     </Badge>
@@ -87,11 +87,11 @@ export function StateDot({ state }: { state: "ok" | "warning" | "bad" | "unknown
     <span
       aria-hidden
       className={cn(
-        "inline-block size-2 shrink-0 rounded-full",
-        state === "ok" && "bg-emerald-500",
-        state === "warning" && "bg-amber-500",
+        "inline-block size-2.5 shrink-0 rounded-full",
+        state === "ok" && "bg-success",
+        state === "warning" && "bg-warning",
         state === "bad" && "bg-destructive",
-        state === "unknown" && "bg-muted-foreground/40",
+        state === "unknown" && "border border-muted-foreground",
       )}
     />
   );
@@ -99,7 +99,7 @@ export function StateDot({ state }: { state: "ok" | "warning" | "bad" | "unknown
 
 /** A horizontal gauge from 0 to 100, coloured from the thresholds that make an alert. */
 export function Meter({ percent, warnAt, label }: { percent: number; warnAt: number; label: string }) {
-  const level = percent >= Math.min(warnAt + 5, 97) ? "bg-destructive" : percent >= warnAt ? "bg-amber-500" : "bg-primary";
+  const level = percent >= Math.min(warnAt + 5, 97) ? "bg-destructive" : percent >= warnAt ? "bg-warning" : "bg-success";
   return (
     <div
       role="meter"
@@ -107,7 +107,7 @@ export function Meter({ percent, warnAt, label }: { percent: number; warnAt: num
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(percent)}
-      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+      className="h-2 w-full overflow-hidden rounded-full bg-foreground/10"
     >
       <div className={cn("h-full rounded-full", level)} style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
     </div>

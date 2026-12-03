@@ -63,7 +63,7 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>{dismissLabel ?? t("common.cancel")}</AlertDialogCancel>
-          <AlertDialogAction variant={destructive ? "destructive" : "default"} disabled={pending || confirmDisabled} onClick={() => void confirm()}>
+          <AlertDialogAction variant={destructive ? "destructive-solid" : "default"} disabled={pending || confirmDisabled} onClick={() => void confirm()}>
             {pending ? t("common.working") : confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>

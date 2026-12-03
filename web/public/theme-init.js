@@ -10,4 +10,7 @@
   }
   var dark = theme === "dark" || (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   if (dark) document.documentElement.classList.add("dark");
+  // The browser's own bars on a phone take the page background (same values as theme.ts).
+  var chrome = document.querySelector('meta[name="theme-color"]');
+  if (chrome) chrome.setAttribute("content", dark ? "#0d0f0e" : "#f9fafa");
 })();

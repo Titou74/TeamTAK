@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { currentLanguage } from "@/i18n";
 import { LANGUAGES } from "@/i18n/languages";
@@ -80,7 +81,8 @@ function AccessRow({
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
       <KeyRoundIcon className="size-4 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
+      {/* On a phone the name keeps a readable width: the button goes under it. */}
+      <div className="min-w-0 flex-1 basis-40">
         <p className="truncate text-sm font-medium">{title}</p>
         <p className="truncate text-xs text-muted-foreground">
           {access ? (
@@ -357,18 +359,18 @@ function MembersSection({ detail, me, reload }: { detail: TeamDetail; me: Me; re
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="invite-language">{t("team.members.inviteLanguage")}</Label>
-              <select
+              <Select
                 id="invite-language"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="w-auto"
               >
                 {LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
                     {l.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <Button type="submit" disabled={inviting || seatsLeft === 0 || !email}>
               <MailIcon />

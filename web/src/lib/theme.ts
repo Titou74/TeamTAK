@@ -24,9 +24,21 @@ function stored(): Theme {
 
 let current: Theme = stored();
 
+// The page background of each theme (`--background` in index.css), for the browser's own
+// bars on a phone. Read by public/theme-init.js too: keep the values the same.
+const CHROME = { light: "#f9fafa", dark: "#0d0f0e" };
+
 function render() {
+  const root = document.documentElement;
   const dark = current === "dark" || (current === "auto" && deviceDark.matches);
-  document.documentElement.classList.toggle("dark", dark);
+  if (dark !== root.classList.contains("dark")) {
+    // Every colour changes in the same frame: without this, each button, badge and tab would
+    // fade on its own transition and the page would show both themes for a moment.
+    root.classList.add("theme-switching");
+    root.classList.toggle("dark", dark);
+    window.setTimeout(() => root.classList.remove("theme-switching"), 100);
+  }
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? CHROME.dark : CHROME.light);
   for (const listener of listeners) listener();
 }
 

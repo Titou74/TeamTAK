@@ -2,28 +2,25 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', sans-serif;
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
+    /* Channel names, addresses, commands: the same on every system. */
+    --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    /* The smallest text of the interface is 13px: it is read outdoors, on a phone. */
+    --text-xs: 0.8125rem;
+    --text-xs--line-height: calc(1.125 / 0.8125);
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-warning: var(--warning);
+    --color-success: var(--success);
+    --color-destructive-foreground: var(--destructive-foreground);
     --color-destructive: var(--destructive);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
@@ -48,30 +45,47 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/*
+ * What each colour means, in both themes:
+ * - primary (green): an action or a selection, never a state;
+ * - success: a state that is fine (active, running, resolved);
+ * - warning: needs attention, nothing is broken yet;
+ * - destructive: broken, refused, or an action that cannot be undone.
+ * The neutrals lean towards the green of the brand (hue 160). The contrast ratios in the
+ * comments are WCAG 2 ratios on the card; keep them when a value changes.
+ */
 :root {
     --background: oklch(0.985 0.002 160);
-    --foreground: oklch(0.145 0 0);
+    --foreground: oklch(0.16 0.008 160);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
+    --card-foreground: oklch(0.16 0.008 160);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
+    --popover-foreground: oklch(0.16 0.008 160);
     --primary: oklch(0.39 0.07 160);
     --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.6 0.06 160);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    --secondary: oklch(0.955 0.004 160);
+    --secondary-foreground: oklch(0.2 0.008 160);
+    /* Quiet surfaces (tracks, code, the active item of the navigation). */
+    --muted: oklch(0.955 0.004 160);
+    /* 6.5:1, and 5.7:1 on muted: help text stays readable in daylight. */
+    --muted-foreground: oklch(0.48 0.01 160);
+    /* What is under the pointer or highlighted in a menu. */
+    --accent: oklch(0.935 0.012 160);
+    --accent-foreground: oklch(0.2 0.008 160);
+    /* 6.4:1 as text, 5.3:1 on its own 10% tint, white on it 6.4:1. */
+    --destructive: oklch(0.505 0.213 27.5);
+    --destructive-foreground: oklch(1 0 0);
+    /* 6.2:1 as text, 5.3:1 on its own 10% tint. */
+    --success: oklch(0.48 0.12 155);
+    /* A fill, a dot or an icon (3.8:1); as text, only on itself with warning-foreground (5.1:1). */
+    --warning: oklch(0.62 0.15 62);
+    --warning-foreground: oklch(0.16 0.02 62);
+    /* Separators between things. */
+    --border: oklch(0.9 0.005 160);
+    /* The edge of a field is all that shows it: 3.6:1. */
+    --input: oklch(0.62 0.01 160);
+    /* Keyboard focus: 5.7:1. */
+    --ring: oklch(0.5 0.09 160);
     /* The curves of a chart that compares several measures, in this fixed order: validated
        for colour-blind readers on the card (dataviz palette). */
     --series-1: #2a78d6;
@@ -83,14 +97,6 @@
     --series-7: #6250d6;
     --series-8: #e34948;
     --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
     color-scheme: light;
 }
 
@@ -108,17 +114,18 @@
     --secondary-foreground: oklch(0.965 0.002 160);
     --muted: oklch(0.27 0.006 160);
     --muted-foreground: oklch(0.72 0.006 160);
-    --accent: oklch(0.29 0.01 160);
+    --accent: oklch(0.32 0.012 160);
     --accent-foreground: oklch(0.965 0.002 160);
-    --destructive: oklch(0.704 0.191 22.216);
+    /* 5.8:1 on its own 15% tint, the dark text on it 7.6:1. */
+    --destructive: oklch(0.74 0.16 22);
+    --destructive-foreground: oklch(0.18 0.04 25);
+    --success: oklch(0.77 0.15 155);
+    --warning: oklch(0.8 0.15 78);
+    --warning-foreground: oklch(0.18 0.03 78);
     --border: oklch(1 0 0 / 11%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.62 0.08 160);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    /* 3.3:1 on the card. */
+    --input: oklch(0.52 0.008 160);
+    --ring: oklch(0.76 0.1 160);
     --series-1: #3987e5;
     --series-2: #d95926;
     --series-3: #199e70;
@@ -127,25 +134,55 @@
     --series-6: #0ca30c;
     --series-7: #9085e9;
     --series-8: #e66767;
-    --sidebar: oklch(0.205 0.005 160);
-    --sidebar-foreground: oklch(0.965 0.002 160);
-    --sidebar-primary: oklch(0.76 0.1 160);
-    --sidebar-primary-foreground: oklch(0.2 0.03 160);
-    --sidebar-accent: oklch(0.27 0.006 160);
-    --sidebar-accent-foreground: oklch(0.965 0.002 160);
-    --sidebar-border: oklch(1 0 0 / 11%);
-    --sidebar-ring: oklch(0.62 0.08 160);
     color-scheme: dark;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
+    }
+  html {
+    @apply font-sans;
+    /* Native checkboxes, radios and the text cursor follow the brand. */
+    accent-color: var(--primary);
+    caret-color: var(--primary);
+    scrollbar-color: color-mix(in oklch, var(--foreground) 30%, transparent) transparent;
+    -webkit-tap-highlight-color: transparent;
     }
   body {
     @apply bg-background text-foreground;
     }
-  html {
-    @apply font-sans;
+  ::selection {
+    background-color: color-mix(in oklch, var(--primary) 28%, transparent);
+    }
+  /* Keyboard focus on anything that does not draw its own: links, summaries, native fields. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    }
+}
+
+/* Switching theme changes every colour at once: none of them fades on its own clock. */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+    transition: none !important;
+}
+
+/* Reduced motion: dialogs and menus still fade in, nothing slides, grows or presses down. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        --tw-enter-scale: 1 !important;
+        --tw-exit-scale: 1 !important;
+        --tw-enter-translate-x: 0 !important;
+        --tw-enter-translate-y: 0 !important;
+        --tw-exit-translate-x: 0 !important;
+        --tw-exit-translate-y: 0 !important;
+        scroll-behavior: auto !important;
+    }
+    [data-slot="button"]:active {
+        translate: none !important;
     }
 }

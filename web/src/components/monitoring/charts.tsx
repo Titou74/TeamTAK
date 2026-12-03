@@ -88,7 +88,7 @@ function ServiceCharts({
       <div className="space-y-1">
         {/* The buttons stay on the title's line whatever the help below says, so they never jump when the measure changes. */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-medium">{t("monitoring.charts.byService")}</h3>
+          <h3 className="font-semibold">{t("monitoring.charts.byService")}</h3>
           <span className="flex gap-1" role="group" aria-label={t("monitoring.charts.measure")}>
             {METRICS.map((m) => (
               <Button key={m.id} variant={metric === m.id ? "secondary" : "ghost"} size="sm" aria-pressed={metric === m.id} onClick={() => onMetric(m.id)}>
@@ -338,7 +338,7 @@ export function HistoryCharts() {
             ) : (
             <div className={cn("space-y-6 transition-opacity", query.isPlaceholderData && "opacity-60")}>
               <section className="space-y-3">
-                <h3 className="font-medium">{t("monitoring.charts.machine")}</h3>
+                <h3 className="font-semibold">{t("monitoring.charts.machine")}</h3>
                 {view === "combined" ? (
                   <>
                     <CombinedChart series={combined} hidden={hidden} onToggle={toggleSeries} frame={frame} />

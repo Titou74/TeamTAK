@@ -21,7 +21,7 @@ import type { MapChannel, MapProblem, MapSource, MapTerms, MapUploadResult, Team
 /** What the provider of a map allows, with the explanation on hover. */
 export function MapTermsBadge({ terms }: { terms: MapTerms }) {
   const { t } = useTranslation();
-  const variant = terms === "restricted" ? "destructive" : terms === "no_offline" || terms === "unknown" ? "secondary" : "outline";
+  const variant = terms === "restricted" ? "warning" : terms === "no_offline" || terms === "unknown" ? "secondary" : "outline";
   return (
     <Badge variant={variant} title={t(`maps.terms.${terms}.help`)}>
       {t(`maps.terms.${terms}.label`)}
@@ -104,7 +104,7 @@ export function CheckAgainButton({ source, onChecked }: { source: MapSource; onC
 
 function OutcomeBadge({ outcome }: { outcome: MapUploadResult["outcome"] }) {
   const { t } = useTranslation();
-  const variant = outcome === "rejected" ? "destructive" : outcome === "unchanged" ? "outline" : "default";
+  const variant = outcome === "rejected" ? "destructive" : outcome === "unchanged" ? "outline" : "success";
   return <Badge variant={variant}>{t(`maps.outcome.${outcome}`)}</Badge>;
 }
 
@@ -259,7 +259,7 @@ function ChannelBlock({ channel, onEdit, reload }: { channel: MapChannel; onEdit
   return (
     <section className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium">
+        <h3 className="text-sm font-semibold">
           {channel.kind === "team" ? t("maps.channel.team") : t("maps.channel.event", { name: channel.name })}
         </h3>
         <TeamChannelName channel={channel} />
@@ -369,7 +369,7 @@ export function MapsSection({ team }: { team: Team }) {
         <CardTitle>{t("maps.title")}</CardTitle>
         <CardDescription>{t("maps.description")}</CardDescription>
         {(reachable || data.permissions.add_sources) && (
-          <CardAction className="flex flex-wrap justify-end gap-2">
+          <CardAction className="flex flex-wrap gap-2 sm:justify-end">
             {data.permissions.add_sources && (
               <>
                 <input

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { saveBlob } from "@/lib/download";
 import { formatBytes, formatDateTime, formatMegabytes } from "@/lib/format";
@@ -131,7 +132,7 @@ function MissionBlock({
     <section className="space-y-1 rounded-lg border p-3">
       <div className="flex flex-wrap items-center gap-2">
         {mission.locked ? <LockIcon className="size-4 text-muted-foreground" /> : <FolderOpenIcon className="size-4 text-muted-foreground" />}
-        <h3 className="text-sm font-medium">{mission.name}</h3>
+        <h3 className="text-sm font-semibold">{mission.name}</h3>
         {mission.channels.map((channel) => (
           <Badge key={channel} variant="outline" className="font-mono">
             {channel}
@@ -269,18 +270,18 @@ export function FilesSection({ team }: { team: Team }) {
               {sendable.length > 1 && (
                 <div className="space-y-1.5">
                   <Label htmlFor="file-channel">{t("files.packages.channel")}</Label>
-                  <select
+                  <Select
                     id="file-channel"
                     value={target}
                     onChange={(e) => setChannel(e.target.value)}
-                    className="h-8 max-w-64 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                    className="w-auto max-w-64"
                   >
                     {sendable.map((c) => (
                       <option key={c.group} value={c.group}>
                         {c.kind === "team" ? t("files.packages.teamChannel") : `${t("files.packages.eventChannel", { name: c.name })} · ${c.group}`}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               )}
               <UploadButton label={t("files.packages.send")} busyLabel={t("files.sending")} onFile={send} />
