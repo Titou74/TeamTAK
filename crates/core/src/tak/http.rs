@@ -318,6 +318,30 @@ fn strings(v: &Value, key: &str) -> Vec<String> {
     }
 }
 
+/// The submission time of a result of `GET /Marti/sync/search`. TAK Server 5.8 writes its
+/// fraction as a count of milliseconds without leading zeros: 79 ms past 16:42:31 come out as
+/// `2026-12-05T16:42:31.79Z`, 5 ms as `.5Z`, none as `.0Z`, and 100 ms as `.100Z`. Read as
+/// RFC 3339, `.79` would be 790 ms: the file would then miss its row of the metadata listing,
+/// and with it its groups.
+fn search_date(v: &Value, key: &str) -> Option<OffsetDateTime> {
+    match v.get(key)? {
+        Value::String(s) => OffsetDateTime::parse(&whole_milliseconds(s), &Rfc3339).ok(),
+        _ => date(v, key),
+    }
+}
+
+/// `2026-12-05T16:42:31.79Z` as `2026-12-05T16:42:31.079Z`: a fraction of one or two digits is
+/// a count of milliseconds, to be filled with zeros on its left. Three digits and more are
+/// already what they say.
+fn whole_milliseconds(raw: &str) -> String {
+    let Some((seconds, rest)) = raw.split_once('.') else { return raw.to_string() };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || digits >= 3 {
+        return raw.to_string();
+    }
+    format!("{seconds}.{:0>3}{}", &rest[..digits], &rest[digits..])
+}
+
 /// Reads one result of `GET /Marti/sync/search`.
 pub fn parse_search_row(v: &Value) -> Option<SearchRow> {
     Some(SearchRow {
@@ -327,7 +351,7 @@ pub fn parse_search_row(v: &Value) -> Option<SearchRow> {
         size: number(v, "Size").unwrap_or_default(),
         submitter: text(v, "SubmissionUser").unwrap_or_default(),
         creator_uid: text(v, "CreatorUid").unwrap_or_default(),
-        submitted_at: date(v, "SubmissionDateTime"),
+        submitted_at: search_date(v, "SubmissionDateTime"),
         keywords: strings(v, "Keywords"),
         mime_type: text(v, "MIMEType").unwrap_or_default(),
     })
@@ -905,6 +929,48 @@ mod tests {
         assert_eq!(files[&0], ("a.xml".to_string(), b"A".to_vec()));
         assert_eq!(files[&1], ("b.xml".to_string(), b"B".to_vec()));
         assert!(read_profile_package(b"not a zip").is_err());
+    }
+
+    #[test]
+    fn the_search_counts_its_milliseconds_without_leading_zeros() {
+        // The same upload in the two listings of TAK Server 5.8-RELEASE-103, as the local stack
+        // wrote them on 2026-12-05: the search's `SubmissionDateTime`, the metadata's `Time`.
+        for (search, metadata) in [
+            // Resources 118, 109, 97 and 72: invisible when `.79` was read as 790 ms.
+            ("2026-12-05T16:42:31.79Z", "2026-12-05 16:42:31.079"),
+            ("2026-12-05T16:40:46.97Z", "2026-12-05 16:40:46.097"),
+            ("2026-12-05T16:39:31.5Z", "2026-12-05 16:39:31.005"),
+            ("2026-12-05T01:03:27.40Z", "2026-12-05 01:03:27.04"),
+            // Resources 119 and 10: three digits are already milliseconds.
+            ("2026-12-05T16:42:31.211Z", "2026-12-05 16:42:31.211"),
+            ("2026-11-22T10:11:38.630Z", "2026-11-22 10:11:38.63"),
+            // One file whose milliseconds were set to 0, 1, 10, 99, 100, 110, 200 and 999.
+            ("2026-12-05T17:18:08.0Z", "2026-12-05 17:18:08.0"),
+            ("2026-12-05T17:18:08.1Z", "2026-12-05 17:18:08.001"),
+            ("2026-12-05T17:18:08.10Z", "2026-12-05 17:18:08.01"),
+            ("2026-12-05T17:18:08.99Z", "2026-12-05 17:18:08.099"),
+            ("2026-12-05T17:18:08.100Z", "2026-12-05 17:18:08.1"),
+            ("2026-12-05T17:18:08.110Z", "2026-12-05 17:18:08.11"),
+            ("2026-12-05T17:18:08.200Z", "2026-12-05 17:18:08.2"),
+            ("2026-12-05T17:18:08.999Z", "2026-12-05 17:18:08.999"),
+        ] {
+            let row = json!({"PrimaryKey":"118","Hash":"95f6","Name":"e2e-3aw5rq-blue.zip","SubmissionDateTime":search});
+            let meta = json!({"Hash":"95f6","Name":"e2e-3aw5rq-blue.zip","Time":metadata,"Groups":"evt-exercise-bcwrtj-261205"});
+            let joined = join_listings(vec![parse_search_row(&row).unwrap()], &[parse_metadata_row(&meta).unwrap()]);
+            assert_eq!(joined[0].groups.len(), 1, "{search} and {metadata} are the same instant");
+        }
+
+        let milliseconds = |raw: &str| search_date(&json!({ "at": raw }), "at").map(|at| at.millisecond());
+        assert_eq!(milliseconds("2026-12-05T16:42:31.79Z"), Some(79));
+        assert_eq!(milliseconds("2026-12-05T16:39:31.5Z"), Some(5));
+        assert_eq!(milliseconds("2026-12-05T17:18:08.0Z"), Some(0));
+        assert_eq!(milliseconds("2026-12-05T17:18:08.100Z"), Some(100));
+        assert_eq!(milliseconds("2026-12-05T17:18:08Z"), Some(0), "no fraction at all");
+        assert_eq!(milliseconds("2026-12-05T17:18:08.079123Z"), Some(79), "a longer fraction is a fraction");
+        assert_eq!(milliseconds("2026-12-05T18:18:08.79+01:00"), Some(79), "the offset stays where it is");
+        assert_eq!(milliseconds("yesterday"), None);
+        // The server's other dates are RFC 3339 and stay read as such.
+        assert_eq!(date(&json!({"at":"2026-11-22T09:17:36.5Z"}), "at").map(|at| at.millisecond()), Some(500));
     }
 
     #[test]

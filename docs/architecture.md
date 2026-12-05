@@ -484,7 +484,11 @@ credentials).
   sees every file and every mission, so it applies that rule itself, at every request, on what
   TAK Server answers: `GET /Marti/sync/search` (keys, sizes, senders) joined with
   `GET /Marti/api/files/metadata` (the groups of each upload) by content, name and time, and
-  `GET /Marti/api/missions?passwordProtected=true&defaultRole=true`.
+  `GET /Marti/api/missions?passwordProtected=true&defaultRole=true`. The two listings write the
+  time of an upload differently (5.8): the search counts the milliseconds without leading zeros
+  (`16:42:31.79Z` is 79 ms, `.5Z` 5 ms, `.100Z` 100 ms), the metadata listing drops the trailing
+  zeros of the fraction (`16:42:31.079`, `.1` for 100 ms). A file whose two times did not meet
+  would have no groups, and be shown to nobody.
 - **Never anything of a protected mission.** A mission with a password, or open on invitation
   only, is listed locked, without its files; its files are left out of the data packages too, and
   so are the archives TAK Server keeps of deleted missions (`ARCHIVED_MISSION`). This is needed:

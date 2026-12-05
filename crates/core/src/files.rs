@@ -329,6 +329,22 @@ mod tests {
         ];
         let later = join_listings(vec![search(9, "c.zip", c), search(10, "d.zip", d)], &trimmed);
         assert!(later.iter().all(|f| f.groups.len() == 1), "{later:?}");
+        // The first 100 ms of a second keep their leading zeros there (resources 118, 97 and
+        // 72 of the local stack on 2026-12-05): 79 ms, 5 ms and 40 ms.
+        let early = vec![
+            MetadataRow { hash: "9aaa".into(), name: "e.zip".into(), time: "2026-12-05 16:42:31.079".into(), groups: groups(&["alpha"]) },
+            MetadataRow { hash: "9aaa".into(), name: "f.zip".into(), time: "2026-12-05 16:39:31.005".into(), groups: groups(&["alpha"]) },
+            MetadataRow { hash: "9aaa".into(), name: "g.zip".into(), time: "2026-12-05 01:03:27.04".into(), groups: groups(&["alpha"]) },
+        ];
+        let rows = vec![
+            search(11, "e.zip", datetime!(2026-12-05 16:42:31.079 UTC)),
+            search(12, "f.zip", datetime!(2026-12-05 16:39:31.005 UTC)),
+            search(13, "g.zip", datetime!(2026-12-05 01:03:27.040 UTC)),
+            search(14, "e.zip", datetime!(2026-12-05 16:42:31.790 UTC)),
+        ];
+        let early = join_listings(rows, &early);
+        assert!(early[..3].iter().all(|f| f.groups.len() == 1), "{early:?}");
+        assert!(early[3].groups.is_empty(), "790 ms is another upload than 79 ms");
         let shown = visible_data_packages(&files, &groups(&["alpha", "evt-x"]), &BTreeSet::new());
         assert_eq!(shown.iter().map(|f| f.primary_key).collect::<Vec<_>>(), [6], "bravo's copy of the same content stays bravo's");
     }
