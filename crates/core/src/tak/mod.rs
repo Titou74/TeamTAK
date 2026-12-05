@@ -201,6 +201,17 @@ pub trait TakServer: Send + Sync {
     /// directions it holds them in. TAK Server keeps that choice with the account, and leaves
     /// such a group out of what it lists for the account's sessions.
     async fn switched_off_groups(&self, username: &str) -> Result<DirectedGroups, TakError>;
+    /// Switches on, for an account, the channels of groups the platform has just given it.
+    ///
+    /// TAK Server is set to leave a group that an account gets later switched off
+    /// (`x509useGroupCacheDefaultUpdatesActive="false"`, see `docs/architecture.md`, "Channels
+    /// on the devices"), so the platform switches on what it gives: the channels the account
+    /// already had keep the state the person chose, the given ones are stored as on, and the
+    /// account's open sessions get them at once, their devices being told to read their
+    /// channels again. Nothing is done for an account TAK Server keeps no channel for: it
+    /// never connected, and its first connection switches every channel on. Returns whether
+    /// TAK Server had something to change.
+    async fn switch_on_channels(&self, username: &str, given: &DirectedGroups) -> Result<bool, TakError>;
     async fn subscriptions(&self) -> Result<Vec<Subscription>, TakError>;
     /// TAK Server 5.8 answers 400 for any identifier it has no connection for: a session it
     /// does not list, sometimes one it has just cut, and a leftover entry it keeps listing

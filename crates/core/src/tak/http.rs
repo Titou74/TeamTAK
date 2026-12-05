@@ -404,6 +404,39 @@ pub fn parse_switched_off(items: &[Value]) -> DirectedGroups {
     off
 }
 
+/// The channels of an account as TAK Server keeps them (`GET /Marti/api/groups/user`), with
+/// the given ones switched on: the list to store back, and the given channels it does not
+/// hold yet, which must be read from TAK Server first. `None` when there is nothing to
+/// change: every given channel is already on, or TAK Server keeps no channel for the account.
+pub fn channels_with_given_on(kept: &[Value], given: &DirectedGroups) -> Option<(Vec<Value>, DirectedGroups)> {
+    if kept.is_empty() {
+        return None;
+    }
+    let mut channels = kept.to_vec();
+    let mut missing = given.clone();
+    let mut changed = false;
+    for channel in channels.iter_mut() {
+        let mut this = DirectedGroups::new();
+        add_group_element(&mut this, channel);
+        if this.is_empty() || !this.iter().all(|c| given.contains(c)) {
+            continue;
+        }
+        missing.retain(|c| !this.contains(c));
+        if channel.get("active").and_then(Value::as_bool) != Some(true) {
+            channel["active"] = Value::Bool(true);
+            changed = true;
+        }
+    }
+    (changed || !missing.is_empty()).then_some((channels, missing))
+}
+
+fn direction_name(direction: Direction) -> &'static str {
+    match direction {
+        Direction::In => "IN",
+        Direction::Out => "OUT",
+    }
+}
+
 /// Reads one element of `subscriptions/all`. Its `groups` hold one element per group and
 /// direction (`{"name": "alpha", "direction": "IN", …}`), the name without any suffix: a
 /// member in both directions has two elements of the same name, an observer one (`OUT`).
@@ -447,6 +480,26 @@ impl TakServer for HttpTakServer {
     async fn switched_off_groups(&self, username: &str) -> Result<DirectedGroups, TakError> {
         let path = format!("/Marti/api/groups/user?username={}", encode_segment(username));
         Ok(parse_switched_off(&self.api_data(&path).await?))
+    }
+
+    async fn switch_on_channels(&self, username: &str, given: &DirectedGroups) -> Result<bool, TakError> {
+        let user = encode_segment(username);
+        let kept = self.api_data(&format!("/Marti/api/groups/user?username={user}")).await?;
+        let Some((mut channels, missing)) = channels_with_given_on(&kept, given) else { return Ok(false) };
+        for (name, direction) in missing {
+            // The group as TAK Server knows it, with its bit position: TAK Aware names the
+            // channels it leaves on by that number. Asking for a group TAK Server has not
+            // met yet makes it register the group.
+            let path = format!("/Marti/api/groups/{}/{}", encode_segment(&name), direction_name(direction));
+            let answer: Value = self.api_call(reqwest::Method::GET, &path).await?.json().await.map_err(unavailable)?;
+            let mut channel = answer.get("data").filter(|d| d.is_object()).cloned().ok_or_else(|| TakError::Protocol(format!("{path}: no group")))?;
+            channel["active"] = Value::Bool(true);
+            channels.push(channel);
+        }
+        // Stores the list for the account, applies it to its open sessions and tells its
+        // devices that their channels changed (SubscriptionApi.setActiveGroupsForce).
+        self.api_send(reqwest::Method::PUT, &format!("/Marti/api/groups/activeForce?username={user}"), &Value::Array(channels)).await?;
+        Ok(true)
     }
 
     async fn subscriptions(&self) -> Result<Vec<Subscription>, TakError> {
@@ -697,6 +750,25 @@ mod tests {
         assert_eq!(c.client_uid.as_deref(), Some("spike-dave"));
         assert_eq!(c.expires_at.unwrap().unix_timestamp(), 1797691772);
         assert!(parse_certificate(&json!({"id": 1})).is_none());
+    }
+
+    #[test]
+    fn the_channels_given_are_switched_on_and_the_others_left_as_they_are() {
+        let kept = |name: &str, direction: &str, active: bool| json!({"name": name, "direction": direction, "created": "2026-12-05", "type": "SYSTEM", "bitpos": 7, "active": active});
+        let given = directed_groups(["evt-drill", "evt-red_READ"]);
+        // Nothing kept: the account never connected, its first connection switches all on.
+        assert_eq!(channels_with_given_on(&[], &given), None);
+        // The team's channel was switched off by the person, the event's arrived switched
+        // off one way, and the read-only one is not kept yet.
+        let list = [kept("alpha", "IN", false), kept("alpha", "OUT", false), kept("evt-drill", "IN", false), kept("evt-drill", "OUT", true)];
+        let (channels, missing) = channels_with_given_on(&list, &given).unwrap();
+        let state: Vec<(&str, &str, bool)> =
+            channels.iter().map(|c| (c["name"].as_str().unwrap(), c["direction"].as_str().unwrap(), c["active"].as_bool().unwrap())).collect();
+        assert_eq!(state, [("alpha", "IN", false), ("alpha", "OUT", false), ("evt-drill", "IN", true), ("evt-drill", "OUT", true)]);
+        assert_eq!(channels[2]["bitpos"], 7, "sent back as TAK Server gave it");
+        assert_eq!(missing, DirectedGroups::from([("evt-red".to_string(), Direction::Out)]));
+        // Everything given is already on: nothing to store.
+        assert_eq!(channels_with_given_on(&channels, &directed_groups(["evt-drill"])), None);
     }
 
     #[test]

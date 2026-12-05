@@ -194,7 +194,10 @@ pub enum SessionAction {
 /// session holds what it must: `switched_off` gives, per account, the groups it switched
 /// off, which are not expected of its sessions ([`accounts_missing_groups`] says which
 /// accounts to ask TAK Server about). An observer that hides from its own team does exactly
-/// that with its team's channel.
+/// that with its team's channel. A person can switch every channel off: the session then
+/// holds no group at all, TAK Server still lists it with its username, and it gets a
+/// channel back on the same connection when the person switches one on. It is left alone
+/// too: cutting it would only make the device reconnect, at every pass, to the same state.
 ///
 /// TAK Server lists a session that has no group without its username, so such a session
 /// cannot be matched to an account. It sees nobody and nobody sees it; when
@@ -236,7 +239,7 @@ pub fn plan_sessions(
         if let Some(off) = switched_off.get(&sub.username) {
             let given = expected.len();
             expected.retain(|group| !off.contains(group));
-            if !held.is_empty() && expected.len() < given && *held == expected {
+            if expected.len() < given && *held == expected {
                 continue;
             }
         }
@@ -256,15 +259,15 @@ pub fn plan_sessions(
     actions
 }
 
-/// The accounts with an open session that holds some of the groups the directory gives and
-/// misses others, and nothing else: either TAK Server has not applied a change yet, or the
+/// The accounts with an open session that misses groups the directory gives (some of them,
+/// or all) and holds nothing else: either TAK Server has not applied a change yet, or the
 /// person switched channels off on the device. Only TAK Server can tell
 /// ([`TakServer::switched_off_groups`]), and it is asked about these accounts alone.
 pub fn accounts_missing_groups(desired: &DesiredState, subscriptions: &[Subscription]) -> BTreeSet<String> {
     let wanted = desired.by_username();
     subscriptions
         .iter()
-        .filter(|sub| !sub.username.is_empty() && !sub.groups.is_empty() && !desired.protected_usernames.contains(&sub.username))
+        .filter(|sub| !sub.username.is_empty() && !desired.protected_usernames.contains(&sub.username))
         .filter(|sub| {
             let expected =
                 wanted.get(sub.username.as_str()).map(|a| directed_groups(a.groups.iter().map(String::as_str))).unwrap_or_default();
@@ -533,9 +536,19 @@ pub async fn run_pass_with(
     let mut report = PassReport::default();
     let passwords: BTreeMap<&str, &DesiredAccount> = desired.by_username();
 
+    // TAK Server leaves a group that an account gets later switched off, and the platform
+    // switches on what it gives (step 2). When TAK Server does not answer, an account that
+    // existed before the pass is given nothing: its devices would find the channel off, and
+    // nothing would say afterwards that it was never the person's choice.
+    let tak_answers = tak.version().await.is_ok();
+
     // 1. Directory: everything except account deletions.
     let mut deletions: Vec<String> = Vec::new();
     let mut touched: BTreeSet<String> = BTreeSet::new();
+    // Accounts created by this pass: TAK Server keeps no channel for them yet.
+    let mut created: BTreeSet<String> = BTreeSet::new();
+    // The groups this pass gave to accounts that existed before it.
+    let mut given: BTreeMap<String, Vec<String>> = BTreeMap::new();
     // Set when an account that was in no group is given one: its open sessions, which TAK
     // Server lists without a username, will never receive it.
     let mut gave_a_first_group = false;
@@ -569,6 +582,12 @@ pub async fn run_pass_with(
                             Change::PasswordSet { username: username.clone() },
                         )
                     }
+                    DirectoryAction::AddMember { group, username } if !tak_answers && !created.contains(username) => {
+                        report.errors.push(format!(
+                            "giving {group} to {username} postponed: TAK Server does not answer, and it must switch that channel on"
+                        ));
+                        continue;
+                    }
                     DirectoryAction::AddMember { group, username } => (
                         directory.add_member(group, username).await,
                         Change::MemberAdded { group: group.clone(), username: username.clone() },
@@ -594,6 +613,13 @@ pub async fn run_pass_with(
                         if matches!(change, Change::MemberAdded { .. }) && !had_a_group.contains(change.subject()) {
                             gave_a_first_group = true;
                         }
+                        match &change {
+                            Change::UserCreated { username } => drop(created.insert(username.clone())),
+                            Change::MemberAdded { group, username } if !created.contains(username) => {
+                                given.entry(username.clone()).or_default().push(group.clone())
+                            }
+                            _ => {}
+                        }
                         report.changes.push(change);
                     }
                     Err(e) => report.errors.push(format!("{action:?}: {e}")),
@@ -602,7 +628,34 @@ pub async fn run_pass_with(
         }
     }
 
-    // 2. Certificates: revoke what must not work any more.
+    // 2. The channels of what was just given are switched on in TAK Server, which also
+    // applies the account's new groups to its open sessions. A group whose channel could not
+    // be switched on is taken back, so that the next pass gives it again: left in the
+    // directory, it would reach the devices switched off.
+    let mut switched_on: BTreeSet<String> = BTreeSet::new();
+    for (username, groups) in given {
+        match tak.switch_on_channels(&username, &directed_groups(groups.iter().map(String::as_str))).await {
+            Ok(true) => drop(switched_on.insert(username)),
+            // Nothing kept for the account, or every channel already on.
+            Ok(false) => {}
+            Err(e) => {
+                report.errors.push(format!(
+                    "switching on the channels of {username} ({}): {e}; they are taken back and will be given again",
+                    groups.join(", ")
+                ));
+                for group in groups {
+                    match directory.remove_member(&group, &username).await {
+                        Ok(()) => report
+                            .changes
+                            .retain(|c| !matches!(c, Change::MemberAdded { group: g, username: u } if *g == group && *u == username)),
+                        Err(e) => report.errors.push(format!("taking {group} back from {username}: {e}")),
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Certificates: revoke what must not work any more.
     let mut still_active: BTreeSet<String> = BTreeSet::new();
     match tak.active_certificates().await {
         Err(e) => report.errors.push(format!("listing certificates: {e}")),
@@ -628,7 +681,7 @@ pub async fn run_pass_with(
         }
     }
 
-    // 3. Account deletions, only once the account has no working certificate left.
+    // 4. Account deletions, only once the account has no working certificate left.
     for username in deletions {
         if !report.tak_reachable {
             report.errors.push(format!("deleting {username} postponed: its certificates could not be checked"));
@@ -646,14 +699,14 @@ pub async fn run_pass_with(
         return report;
     }
 
-    // 4. Push membership changes to connected clients.
-    for username in &touched {
+    // 5. Push membership changes to connected clients. Switching channels on did it already.
+    for username in touched.iter().filter(|u| !switched_on.contains(*u)) {
         if let Err(e) = tak.refresh_groups(username).await {
             report.errors.push(format!("refreshing the groups of {username}: {e}"));
         }
     }
 
-    // 5. Sessions that still hold groups they should not, or miss the ones they should have.
+    // 6. Sessions that still hold groups they should not, or miss the ones they should have.
     // Group-less sessions are cut when one of them may be waiting for a group it will never
     // receive, or may belong to an access that was just withdrawn. A pass that only moved
     // accounts in and out of additional groups (an event starting or ending) leaves them
@@ -719,12 +772,12 @@ pub async fn run_pass_with(
         }
     }
 
-    // 6. Video feeds: one per valid stream, listed to the members of its group only.
+    // 7. Video feeds: one per valid stream, listed to the members of its group only.
     if let Some(feeds) = &desired.video_feeds {
         sync_video_feeds(feeds, tak, &mut report).await;
     }
 
-    // 7. Device profiles: the maps of each group, handed to its devices when they connect.
+    // 8. Device profiles: the maps of each group, handed to its devices when they connect.
     if let Some(profiles) = &desired.device_profiles {
         sync_device_profiles(profiles, tak, &mut report).await;
     }
@@ -871,6 +924,7 @@ mod tests {
     use crate::directory::memory::MemoryDirectory;
     use crate::directory::{DirectoryGroup, DirectoryUser};
     use crate::tak::memory::MemoryTakServer;
+    use crate::tak::Direction;
 
     fn account(username: &str, groups: &[&str]) -> DesiredAccount {
         DesiredAccount {
@@ -1433,9 +1487,104 @@ mod tests {
         assert_eq!(plan_sessions(&want, &wrong, &off, false), vec![refresh("alpha-x-supervisor")]);
         let missing = [session("tls:2", "alpha-x-supervisor", &["evt-drill_READ"])];
         assert_eq!(plan_sessions(&want, &missing, &off, false), vec![refresh("alpha-x-supervisor")]);
-        // Sessions that hold a group too many, or none, are not asked about.
-        let others = [session("tls:3", "alpha-ann", &["alpha", "evt-drill", "bravo"]), session("tls:4", "alpha-ann", &[])];
-        assert!(accounts_missing_groups(&want, &others).is_empty());
+        // A session that holds a group too many is not asked about.
+        let too_many = [session("tls:3", "alpha-ann", &["alpha", "evt-drill", "bravo"])];
+        assert!(accounts_missing_groups(&want, &too_many).is_empty());
+
+        // Every channel switched off: the session holds no group, TAK Server still names its
+        // account, and it is asked about. Cutting it would make the device reconnect at every
+        // pass to the same state; the person gets a channel back by switching one on.
+        let nothing = [session("tls:4", "alpha-ann", &[])];
+        let cut = SessionAction::Cut { subscription_uid: "tls:4".into(), username: "alpha-ann".into(), best_effort: false };
+        assert_eq!(accounts_missing_groups(&want, &nothing).into_iter().collect::<Vec<_>>(), ["alpha-ann"]);
+        let all_off = BTreeMap::from([("alpha-ann".to_string(), directed_groups(["alpha", "evt-drill"]))]);
+        assert_eq!(plan_sessions(&want, &nothing, &all_off, false), vec![], "everything off is the person's choice too");
+        // Without a group and not by the person's doing (nothing off, or one channel only):
+        // such a session never gets its groups, and is cut as before.
+        assert_eq!(plan_sessions(&want, &nothing, &BTreeMap::new(), false), vec![cut.clone()]);
+        let one_off = BTreeMap::from([("alpha-ann".to_string(), directed_groups(["alpha"]))]);
+        assert_eq!(plan_sessions(&want, &nothing, &one_off, false), vec![cut]);
+    }
+
+    /// TAK Server leaves a group given later switched off: the platform switches on what it
+    /// gives, and leaves what the person chose for the channels the account already had.
+    #[tokio::test]
+    async fn the_channels_of_what_a_pass_gives_are_switched_on() {
+        let (dir, tak) = (MemoryDirectory::new(), MemoryTakServer::new());
+        run_pass(&two_teams(), &dir, &tak).await;
+        // Nothing to switch on for accounts the pass has just created: TAK Server keeps no
+        // channel for an account that never connected.
+        assert!(!tak.calls().iter().any(|c| c.starts_with("switch_on_channels")), "{:?}", tak.calls());
+        // Alpha's device and Ann's connected once; Ann switched her team's channel off.
+        tak.keep_channels("alpha-shared", &["alpha"], true);
+        tak.keep_channels("bravo-ann", &["bravo"], false);
+        tak.clear_calls();
+
+        // The event starts, Bob observes it.
+        let during = desired(vec![
+            account("alpha-shared", &["alpha", "evt-exercise"]),
+            account("bravo-ann", &["bravo", "evt-exercise"]),
+            account("bravo-bob", &["bravo", "evt-exercise_READ"]),
+        ]);
+        let report = run_pass(&during, &dir, &tak).await;
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(report.changes.len(), 3, "{:?}", report.changes);
+        let calls = tak.calls();
+        assert!(calls.contains(&"switch_on_channels alpha-shared evt-exercise:In,evt-exercise:Out".to_string()), "{calls:?}");
+        assert!(calls.contains(&"switch_on_channels bravo-bob evt-exercise:Out".to_string()), "an observer's, one way: {calls:?}");
+        let on = |username: &str, channel: &str| tak.kept_channels(username).get(&(channel.to_string(), Direction::Out)).copied();
+        assert_eq!(on("alpha-shared", "evt-exercise"), Some(true));
+        assert_eq!((on("bravo-ann", "evt-exercise"), on("bravo-ann", "bravo")), (Some(true), Some(false)), "her own choice stays");
+        assert_eq!(on("bravo-bob", "evt-exercise"), None, "never connected: its first connection switches everything on");
+        // Switching on applied the groups to the open sessions: no refresh on top of it,
+        // except for the account TAK Server had nothing to change for.
+        let refreshed: Vec<&String> = calls.iter().filter(|c| c.starts_with("refresh_groups")).collect();
+        assert_eq!(refreshed, ["refresh_groups bravo-bob"]);
+        // Given once: the next pass switches nothing on, and a channel the person switches
+        // off afterwards stays off.
+        tak.keep_channels("alpha-shared", &["evt-exercise"], false);
+        tak.clear_calls();
+        assert!(run_pass(&during, &dir, &tak).await.is_clean());
+        assert!(!tak.calls().iter().any(|c| c.starts_with("switch_on_channels")), "{:?}", tak.calls());
+        assert_eq!(on("alpha-shared", "evt-exercise"), Some(false));
+    }
+
+    /// A group whose channel cannot be switched on does not stay in the directory: it would
+    /// reach the devices switched off, and no later pass would know to switch it on.
+    #[tokio::test]
+    async fn a_group_is_given_only_when_its_channel_can_be_switched_on() {
+        let (dir, tak) = (MemoryDirectory::new(), MemoryTakServer::new());
+        run_pass(&two_teams(), &dir, &tak).await;
+        tak.keep_channels("alpha-shared", &["alpha"], true);
+        let during = desired(vec![
+            account("alpha-shared", &["alpha", "evt-exercise"]),
+            account("bravo-ann", &["bravo"]),
+            account("bravo-bob", &["bravo"]),
+            account("charlie-new", &["charlie"]),
+        ]);
+
+        // TAK Server does not answer: an account that existed is given nothing, a new one
+        // is created with its group (nothing is kept for it yet).
+        tak.set_unavailable(true);
+        let report = run_pass(&during, &dir, &tak).await;
+        assert!(report.errors.iter().any(|e| e.contains("giving evt-exercise to alpha-shared postponed")), "{:?}", report.errors);
+        assert!(!dir.state().groups.contains_key("evt-exercise"));
+        assert!(dir.state().groups["charlie"].members.contains("charlie-new"));
+        tak.set_unavailable(false);
+
+        // TAK Server answers, but fails to switch the channel on: the group is taken back.
+        tak.fail_call("switch_on_channels");
+        let report = run_pass(&during, &dir, &tak).await;
+        assert!(report.errors.iter().any(|e| e.contains("switching on the channels of alpha-shared")), "{:?}", report.errors);
+        assert!(!report.changes.iter().any(|c| c.kind() == "member_added"), "nothing was given in the end: {:?}", report.changes);
+        assert!(!dir.state().groups.contains_key("evt-exercise"), "taken back");
+
+        // The next pass gives it for good.
+        let report = run_pass(&during, &dir, &tak).await;
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(dir.state().groups["evt-exercise"].members.contains("alpha-shared"));
+        assert_eq!(tak.kept_channels("alpha-shared").get(&("evt-exercise".to_string(), Direction::In)), Some(&true));
+        assert!(run_pass(&during, &dir, &tak).await.is_clean());
     }
 
     #[tokio::test]

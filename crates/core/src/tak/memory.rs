@@ -26,6 +26,8 @@ struct State {
     faulty_cuts: BTreeMap<String, (u16, bool)>,
     /// Channels each account switched off on its device, as LDAP group names.
     switched_off: BTreeMap<String, Vec<String>>,
+    /// The channels TAK Server keeps for each account that connected once, each on or off.
+    kept: BTreeMap<String, BTreeMap<(String, super::Direction), bool>>,
     /// The next call whose name starts with this fails, once.
     failing: Option<String>,
     /// Video feeds and the groups each one was registered for.
@@ -89,6 +91,19 @@ impl MemoryTakServer {
         for session in self.state.lock().unwrap().subscriptions.iter_mut().filter(|s| s.username == username) {
             session.groups = groups.clone();
         }
+    }
+
+    /// The channels TAK Server keeps for an account that connected once (LDAP group names),
+    /// all on or all off: what [`TakServer::switch_on_channels`] starts from.
+    pub fn keep_channels(&self, username: &str, ldap_groups: &[&str], on: bool) {
+        let mut s = self.state.lock().unwrap();
+        let kept = s.kept.entry(username.into()).or_default();
+        kept.extend(directed_groups(ldap_groups.iter().copied()).into_iter().map(|channel| (channel, on)));
+    }
+
+    /// The channels kept for an account, with their state.
+    pub fn kept_channels(&self, username: &str) -> BTreeMap<(String, super::Direction), bool> {
+        self.state.lock().unwrap().kept.get(username).cloned().unwrap_or_default()
     }
 
     /// The account switches these channels off on its device (the others on), as ATAK's
@@ -211,7 +226,21 @@ impl TakServer for MemoryTakServer {
 
     async fn switched_off_groups(&self, username: &str) -> Result<DirectedGroups, TakError> {
         let s = self.enter(format!("switched_off_groups {username}"))?;
-        Ok(directed_groups(s.switched_off.get(username).into_iter().flatten().map(String::as_str)))
+        let mut off = directed_groups(s.switched_off.get(username).into_iter().flatten().map(String::as_str));
+        off.extend(s.kept.get(username).into_iter().flatten().filter(|(_, on)| !**on).map(|(channel, _)| channel.clone()));
+        Ok(off)
+    }
+
+    async fn switch_on_channels(&self, username: &str, given: &DirectedGroups) -> Result<bool, TakError> {
+        let names: Vec<String> = given.iter().map(|(name, direction)| format!("{name}:{direction:?}")).collect();
+        let mut s = self.enter(format!("switch_on_channels {username} {}", names.join(",")))?;
+        // No channel kept: the account never connected, its first connection switches all on.
+        let Some(kept) = s.kept.get_mut(username).filter(|kept| !kept.is_empty()) else { return Ok(false) };
+        let mut changed = false;
+        for channel in given {
+            changed |= kept.insert(channel.clone(), true) != Some(true);
+        }
+        Ok(changed)
     }
 
     async fn subscriptions(&self) -> Result<Vec<Subscription>, TakError> {

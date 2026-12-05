@@ -124,23 +124,58 @@ channels, which the user can switch off and on. Two things make that list appear
   certificate of a zip never enrolls, so every zip carries both preferences, for the server's
   address, as TAK Server writes them.
 
-The group is switched on from the start (`x509useGroupCacheDefaultActive`), and so is an event's
-group when it appears. With a shared identity, a channel switched off on one device is off for all
-the devices of the team (phase 0).
+The team's group is switched on from the first connection (`x509useGroupCacheDefaultActive`). With
+a shared identity, a channel switched off on one device is off for all the devices of the team
+(phase 0).
+
+**A channel given later is switched on by the platform.** TAK Server keeps, for every account
+that connected once, the list of its channels and whether each is on. It is set to add a group
+the account gets later switched off (`x509useGroupCacheDefaultUpdatesActive="false"`), and the
+platform switches on what it gives, an event's channel at its start for instance. Right after
+writing the membership, a pass reads what TAK Server keeps for the account
+(`GET /Marti/api/groups/user?username=…`), adds the given channel to it, switched on, as TAK
+Server describes it (`GET /Marti/api/groups/{name}/{direction}`, which registers a group TAK
+Server has not met yet and gives its bit position), leaves every other channel as the person set
+it, and stores the list (`PUT /Marti/api/groups/activeForce?username=…`). TAK Server applies it to
+the account's open sessions and tells its devices to read their channels again. Nothing is stored
+for an account that never connected: its first connection switches every channel on. A group
+whose channel cannot be switched on is not left in the directory, where it would reach the
+devices switched off without anything saying later that nobody chose that: while TAK Server does
+not answer, an account that existed is given no group, and a membership whose channel TAK Server
+failed to switch on is taken back; the pass reports it and the next one gives the group again.
+
+The setting was `true` until TeamTAK 1.6.0, and TAK Server then switched back on, within the
+second, every channel switched off in TAK Aware. TAK Aware does not send the channels with their
+flags as ATAK does: it sends the bit positions of the channels left on
+(`PUT /Marti/api/groups/activebits`). TAK Server then keeps those alone, reads the account's
+groups again, finds the others missing from what it keeps and adds them back as groups the
+account has just got, switched on or off as that setting says.
 
 **A channel switched off is the person's choice, and the server's doing.** When a channel is
 unticked in ATAK's Channels tool, the device sends its groups back with their `active` flags
-(`PUT /Marti/api/groups/active?clientUid=…`). TAK Server keeps the choice with the account, not
-with the connection: it holds after the device reconnects, and after the platform asks TAK Server
-to read the account's groups again. A channel that is off is off both ways: the account is no
-longer received by the members of that group, who are told it left (a `t-x-d-d` message), and no
-longer receives them; its session stays open, and `subscriptions/all` stops listing that group
-for it. The platform leaves that choice alone: a pass that finds a session without a group the
-directory gives asks TAK Server what the account switched off
-(`GET /Marti/api/groups/user?username=…`, each group with its `active` flag) and refreshes the
-session only for a group that is missing without having been switched off. Checked on TAK Server
-5.8 with scripted devices (`spike/tests/t9_group_directions.py`, section 8); when the account was
-left with its team's channel alone, TAK Server switched it back on by itself.
+(`PUT /Marti/api/groups/active?clientUid=…`); TAK Aware sends the channels left on, as above. TAK
+Server keeps the choice with the account, not with the connection: it holds after the device
+reconnects, after TAK Server reads the directory again (every `LDAP_UPDATE_INTERVAL` seconds),
+and after the platform asks it to read the account's groups again. A channel that is off is off
+both ways: the account is no longer received by the members of that group, who are told it left
+(a `t-x-d-d` message), and no longer receives them; its session stays open, and
+`subscriptions/all` stops listing that group for it. The platform leaves that choice alone: a
+pass that finds a session without a group the directory gives asks TAK Server what the account
+switched off (`GET /Marti/api/groups/user?username=…`, each group with its `active` flag) and
+refreshes the session only for a group that is missing without having been switched off. A person
+can switch every channel off: the session stays open without any group, receives and is received
+by nobody, and gets a channel back on the same connection when the person switches one on; a
+pass does not cut it. Checked on TAK Server 5.8 with scripted devices, with ATAK's call and with
+TAK Aware's (`spike/tests/t9_group_directions.py`, section 8, and the integration tests).
+
+**The only channel of an account cannot be switched off.** Each time TAK Server reads the groups
+of an account that has one group only (at a connection, every `LDAP_UPDATE_INTERVAL` seconds,
+when a channel is switched), it gives that group to the session whatever was chosen
+(`ActiveGroupCacheHelper.assignGroupsCheckCache`), and no setting changes it. It still stores
+the choice: the device shows the channel off while positions go on passing both ways. An
+account that is left with its team's channel alone when an event ends, the channel off, gets it
+back on the same way. Most accounts have their team's channel only outside events: there, the
+switch of the device does nothing.
 
 **A channel name is set once and never given twice.** Data Sync missions, points and files hang
 on the name of a TAK group, and TAK Server keeps them after the group is gone: whoever got the
