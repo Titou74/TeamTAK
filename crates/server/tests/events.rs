@@ -719,13 +719,12 @@ async fn add_group(organiser: &Session, groups: &str, name: &str, channel_name: 
     (added["id"].as_str().unwrap().to_string(), added["channel"].as_str().unwrap().to_string())
 }
 
-/// An event with two groups and two observers, on connections opened before it starts and
-/// never reopened: the teams of a group see each other and not the other group; an
+/// An event with two groups and an observer, on connections opened before it starts and
+/// never reopened: the teams of a group see each other and not the other group; the
 /// observer sees everyone and no team of the event sees it, while its own team still does,
-/// on the team's channel, until the person switches that channel off on the device; the
-/// observers, of two teams, see each other on the channel that is theirs alone, also once
-/// one of them has switched its team's channel off; all of it comes with the scheduled
-/// start and goes with the end, and none of it is reported as drift.
+/// on the team's channel, until the person switches that channel off on the device; all of
+/// it comes with the scheduled start and goes with the end, and none of it is reported as
+/// drift.
 #[tokio::test]
 #[ignore = "needs the running stack"]
 async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all() {
@@ -736,26 +735,19 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     let supervisor = connect(&supervisor_identity, "supervisor").await;
     let supervisor_username = format!("{}-x-supervisor", alpha.slug);
     let (bravo, _, b1) = team_with_device(&admin, "bravo").await;
-    // A second observer, of another team: bravo's referee.
-    let referee_access = create_access(&bravo.leader, &bravo.id, json!({ "kind": "external", "label": "Referee" })).await;
-    let referee_identity = Package::open(&bravo.leader.package(&referee_access, "certificate").await).identity();
-    let referee = connect(&referee_identity, "referee").await;
-    let referee_username = format!("{}-x-referee", bravo.slug);
     let (charlie, _, c1) = team_with_device(&admin, "charlie").await;
     assert!(
         a1.sees(&supervisor, SEES).await && supervisor.sees(&a1, SEES).await,
         "an ordinary access of its team before the event"
     );
-    let crossed = crossings(&[("supervisor", &supervisor)], &[("referee", &referee)], SILENCE).await;
-    assert!(crossed.is_empty(), "two accesses of two teams, before the event: {crossed:?}");
 
     let event = create_event(&alpha, Some(25), 600).await;
     for team in [&bravo, &charlie] {
         invite_to_event(&alpha, &event, team).await;
         answer_event(team, &event, true).await;
     }
-    // A second group, bravo placed in it, and the supervisor among the observers, with the
-    // referee of bravo. Alpha and charlie, which nobody placed, are in the first group.
+    // A second group, bravo placed in it, and the supervisor among the observers. Alpha and
+    // charlie, which nobody placed, are in the first group.
     let on = |path: &str| format!("/teams/{}/events/{}{path}", alpha.id, event.id);
     let (red_id, red) = add_group(&alpha.leader, &on("/groups"), "Red", None).await;
     let blue = event.group.clone();
@@ -765,10 +757,6 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     assert_eq!(placed["synced"], true);
     let supervisor_place = on(&format!("/placements/accesses/{supervisor_access}"));
     assert_eq!(alpha.leader.put(&supervisor_place, json!({ "role": "observer" })).await.ok()["synced"], true);
-    let referee_place = on(&format!("/placements/accesses/{referee_access}"));
-    assert_eq!(alpha.leader.put(&referee_place, json!({ "role": "observer" })).await.ok()["synced"], true);
-    // The observers' channel is named after the event.
-    let observers = format!("{blue}-observers");
     let (read_blue, read_red, read_alpha) = (format!("{blue}_READ"), format!("{red}_READ"), format!("{}_READ", alpha.slug));
     let in_alpha = {
         let mut members = vec![format!("{}-shared", alpha.slug), supervisor_username.clone()];
@@ -778,32 +766,21 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     let start = instant_of(event.starts_at);
     assert!(Instant::now() + Duration::from_secs(1) < start, "this test ran too slowly to observe the start");
     assert!(ldap_group_members(&blue).is_empty() && ldap_group_members(&read_blue).is_empty(), "nothing exists before the start");
-    assert!(ldap_group_members(&observers).is_empty(), "nor the observers' channel");
 
     // The start, with nobody doing anything.
     let first = a1.wait_first_seen(&c1, start - Duration::from_secs(2), Duration::from_secs(70)).await;
     assert!(first.expect("alpha never received charlie after the scheduled start") >= start, "nothing happens early");
     assert!(c1.sees(&a1, SEES).await, "the teams of the first group see each other");
     // The directory: each team in the channel of its group, the observer in the read-only
-    // form of every channel of the event, in the observers' channel with the other observer
-    // and nobody else, and still in the group of its own team.
+    // form of every channel of the event, and still in the group of its own team.
     let shared = |team: &TeamFixture| format!("{}-shared", team.slug);
     let mut in_blue = vec![shared(&alpha), shared(&charlie)];
     in_blue.sort();
     assert_eq!(ldap_group_members(&blue), in_blue);
     assert_eq!(ldap_group_members(&red), vec![shared(&bravo)]);
-    let mut observer_groups = vec![alpha.slug.clone(), observers.clone(), read_blue.clone(), read_red.clone()];
+    let mut observer_groups = vec![alpha.slug.clone(), read_blue.clone(), read_red.clone()];
     observer_groups.sort();
     assert_eq!(ldap_member_of(&supervisor_username), observer_groups, "never a channel and its read-only form at once");
-    let mut in_observers = vec![supervisor_username.clone(), referee_username.clone()];
-    in_observers.sort();
-    assert_eq!(ldap_group_members(&observers), in_observers, "the observers, and no player");
-    // Its name is told to those who run the event and to those who observe, not to a team
-    // that plays.
-    assert_eq!(event_seen_by(&alpha.leader, &alpha.id, &event.id).await["observer_channel"], observers.as_str());
-    assert_eq!(event_seen_by(&bravo.leader, &bravo.id, &event.id).await["observer_channel"], observers.as_str(), "its referee observes");
-    assert!(event_seen_by(&charlie.leader, &charlie.id, &event.id).await["observer_channel"].is_null(), "a team that plays");
-    assert_eq!(alpha.leader.get(&on("/placements")).await.ok()["observer_channel"], observers.as_str());
     assert_eq!(ldap_group_members(&alpha.slug), in_alpha, "an observer stays in its team's own group");
     assert!(
         ldap_search("ou=Group", &format!("(cn={read_alpha})"), &["cn"]).trim().is_empty(),
@@ -831,23 +808,12 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     tokio::time::sleep(SILENCE).await;
     assert!(unseen(since).is_empty(), "the observer is received by {:?}", unseen(since));
     assert!(a1.saw_since(&supervisor, since), "its own team no longer receives the observer: the server must not hide it");
-    // The two observers, of two teams, see each other on the channel that is theirs alone;
-    // the referee is received by its own team and by no other.
-    assert!(
-        supervisor.saw_since(&referee, since) && referee.saw_since(&supervisor, since),
-        "the observers do not see each other on the observers' channel"
-    );
-    for (name, device) in [("alpha", &a1), ("charlie", &c1)] {
-        assert!(!device.saw_since(&referee, since), "{name} receives the observer of another team");
-        assert!(referee.saw_since(device, since), "the second observer does not receive {name}");
-    }
-    assert!(b1.saw_since(&referee, since), "its own team no longer receives the second observer");
-    let everyone = [("alpha", &a1), ("bravo", &b1), ("charlie", &c1), ("supervisor", &supervisor), ("referee", &referee)];
+    let everyone = [("alpha", &a1), ("bravo", &b1), ("charlie", &c1), ("supervisor", &supervisor)];
     open_connections(&everyone);
 
     // What the start did was the schedule at work: no drift. Nothing was written about the
     // observer in its team's own group.
-    for group in [&blue, &red, &read_blue, &read_red, &observers, &alpha.slug] {
+    for group in [&blue, &red, &read_blue, &read_red, &alpha.slug] {
         let journal = journal_of_group(&admin, group).await;
         assert!(!journal.is_empty() && journal.iter().all(|e| e["is_drift"] == false), "{group}: {journal:?}");
     }
@@ -863,7 +829,6 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     let mut player_groups = vec![alpha.slug.clone(), red.clone()];
     player_groups.sort();
     assert_eq!(ldap_member_of(&supervisor_username), player_groups, "written when the call returns");
-    assert_eq!(ldap_group_members(&observers), vec![referee_username.clone()], "a player is not among the observers");
     assert!(
         b1.sees(&supervisor, SEES).await && a1.sees(&supervisor, SEES).await,
         "a player again: seen in its group and by its team"
@@ -907,12 +872,6 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     tokio::time::sleep(SILENCE).await;
     assert!(!a1.saw_since(&supervisor, since), "its team still receives an observer that switched the team's channel off");
     assert!(unseen(since).is_empty(), "received by {:?}", unseen(since));
-    // Hidden from its team, it is still somewhere: on the observers' channel, where the
-    // other observer keeps receiving it, and it the other observer.
-    assert!(
-        referee.saw_since(&supervisor, since) && supervisor.sees(&referee, SEES).await,
-        "with its team's channel off, an observer left the observers' channel too"
-    );
     for (name, device) in [("bravo", &b1), ("charlie", &c1)] {
         assert!(supervisor.sees(device, SEES).await, "with its team's channel off, the observer no longer receives {name}");
     }
@@ -993,16 +952,14 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     );
     assert_eq!(ldap_member_of(&supervisor_username), vec![alpha.slug.clone()]);
     let read_staff = format!("{staff}_READ");
-    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha, &observers] {
+    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha] {
         assert!(ldap_search("ou=Group", &format!("(cn={group})"), &["cn"]).trim().is_empty(), "{group} is left in the directory");
     }
-    assert_eq!(ldap_member_of(&referee_username), vec![bravo.slug.clone()]);
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let others = [("bravo", &b1), ("charlie", &c1), ("referee", &referee)];
-    let crossed = crossings(&[("alpha", &a1), ("supervisor", &supervisor)], &others, SILENCE).await;
+    let crossed = crossings(&[("alpha", &a1), ("supervisor", &supervisor)], &[("bravo", &b1), ("charlie", &c1)], SILENCE).await;
     assert!(crossed.is_empty(), "after the end: {crossed:?}");
     open_connections(&everyone);
-    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha, &observers, &alpha.slug] {
+    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha, &alpha.slug] {
         let journal = journal_of_group(&admin, group).await;
         assert!(journal.iter().all(|e| e["is_drift"] == false), "{group}: {journal:?}");
     }

@@ -89,7 +89,6 @@ export function ObserverLimits({ className = "" }: { className?: string }) {
         <ul id={id} className="mt-1.5 list-disc space-y-1 pl-4">
           <li>{t("events.observer.limits.seen")}</li>
           <li>{t("events.observer.limits.team")}</li>
-          <li>{t("events.observer.limits.own")}</li>
           <li>{t("events.observer.limits.sends")}</li>
           <li>{t("events.observer.limits.lastPosition")}</li>
           <li>{t("events.observer.limits.mesh")}</li>
@@ -859,16 +858,7 @@ export function EventBoard({
                 {t("events.groups.option.observers")}
               </>
             }
-            subtitle={
-              <>
-                {event.observer_channel && (
-                  <p>
-                    {t("events.board.channel")} <span className="font-mono wrap-anywhere text-foreground">{event.observer_channel}</span>
-                  </p>
-                )}
-                <p>{t("events.board.observersSubtitle")}</p>
-              </>
-            }
+            subtitle={t("events.board.observersSubtitle")}
             empty={t("events.board.emptyObservers")}
           >
             {observers}
