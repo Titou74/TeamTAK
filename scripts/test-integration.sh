@@ -9,7 +9,8 @@
 #   scripts/test-integration.sh regenerating          the tests whose name contains a word
 #
 # The files: tests/e2e.rs (accounts, teams, TAK accesses, reconciliation), tests/events.rs
-# (cross-team events), tests/monitoring.rs (the host agent, alerts, connected devices, the
+# (cross-team events), tests/channels.rs (channels switched off and on by the devices),
+# tests/monitoring.rs (the host agent, alerts, connected devices, the
 # audit log, backups), tests/tak_admin.rs (TAK Server's administration pages) and, when
 # VIDEO=on, tests/video.rs (the video server, with ffmpeg devices in containers). One of
 # the event tests stops and restarts the platform's container; the monitoring tests stop
@@ -31,7 +32,7 @@ for service in $services; do
 done
 
 # One test at a time: several of them watch what the reconciliation reports.
-tests="--test e2e --test events --test files --test maps --test monitoring --test tak_admin"
+tests="--test e2e --test events --test channels --test files --test maps --test monitoring --test tak_admin"
 if grep -q '^VIDEO=on$' deploy/.env; then
   tests="$tests --test video"
   # The scripted video devices: ffmpeg in MediaMTX's own image.

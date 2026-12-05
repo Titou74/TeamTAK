@@ -24,7 +24,12 @@
       x509addAnonymous=false                  no __ANON__ group: teams stay isolated
       x509useGroupCache                       channels (clients switch groups on and off)
       x509useGroupCacheDefaultActive          channels active on first login
-      x509useGroupCacheDefaultUpdatesActive   channels added later are active by default
+      x509useGroupCacheDefaultUpdatesActive   false: a group an account gets later arrives switched off,
+                                              and the platform switches on what it gives
+                                              (PUT /Marti/api/groups/activeForce). With true, TAK
+                                              Server switches back on every channel that TAK Aware
+                                              switches off: its call (groups/activebits) names the
+                                              channels left on, and the others come back as new.
       x509useGroupCacheRequiresExtKeyUsage    channels only for certificates issued by enrollment
       x509checkRevocation                     revocation applied without a restart
     -->
@@ -33,7 +38,7 @@
           x509addAnonymous="false"
           x509useGroupCache="true"
           x509useGroupCacheDefaultActive="true"
-          x509useGroupCacheDefaultUpdatesActive="true"
+          x509useGroupCacheDefaultUpdatesActive="false"
           x509useGroupCacheRequiresExtKeyUsage="true"
           x509checkRevocation="true">
         <!--

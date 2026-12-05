@@ -49,6 +49,13 @@ ATAK and iTAK do, that regenerating a shared identity cuts every old certificate
 see each other from the scheduled start of an event to its scheduled end and not a moment outside
 it, without reconnecting, and that teams an administrator puts in an event see each other at once.
 
+For the channels the devices switch (`tests/channels.rs`), with ATAK's call and with TAK Aware's,
+they prove that an event's channel is on from its start for a device connected then and for one
+that was away, with the bit position TAK Aware names it by; that a channel switched off stays
+off through a pass and a reconnection, and comes back on the same connection; that a device
+with every channel off stays connected and is not cut by a pass; and that a channel given later
+arrives on while the others stay as the person set them.
+
 For the groups of an event they prove, on connections opened before the event and never reopened,
 that two teams of a group see each other and not the team of another group; that an access
 placed as an observer receives every team, that no team of the event receives it and that its

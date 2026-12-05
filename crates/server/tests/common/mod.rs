@@ -1108,6 +1108,43 @@ pub async fn device_switch_channel(identity: &Identity, device_uid: &str, channe
     for group in groups.iter_mut().filter(|g| g["name"] == channel) {
         group["active"] = json!(on);
     }
+    device_put_json(identity, &format!("/Marti/api/groups/active?clientUid={device_uid}"), &json!(groups)).await
+}
+
+/// A device switches one of its channels off or back on as TAK Aware does: it sends the bit
+/// positions of the channels left on (`PUT /Marti/api/groups/activebits`, with its own
+/// certificate and no device identifier). Returns the HTTP status.
+pub async fn device_switch_channel_by_bits(identity: &Identity, channel: &str, on: bool) -> u16 {
+    let groups = device_channels(identity).await.unwrap_or_else(|e| panic!("channels: {e}"));
+    assert!(groups.iter().any(|g| g["name"] == channel), "the device has no channel {channel}: {groups:?}");
+    let mut bits: Vec<i64> = groups
+        .iter()
+        .filter(|g| if g["name"] == channel { on } else { g["active"] == true })
+        .map(|g| g["bitpos"].as_i64().unwrap_or_else(|| panic!("a channel without a bit position: {g}")))
+        .collect();
+    bits.sort_unstable();
+    bits.dedup();
+    device_put_json(identity, "/Marti/api/groups/activebits", &json!(bits)).await
+}
+
+/// `name:direction:on` of the channels TAK Server lists to a device, sorted.
+pub async fn device_channel_states(identity: &Identity) -> Vec<String> {
+    let mut states: Vec<String> = device_channels(identity)
+        .await
+        .unwrap_or_else(|e| panic!("channels: {e}"))
+        .iter()
+        .map(|c| {
+            let on = if c["active"] == true { "on" } else { "off" };
+            format!("{}:{}:{on}", c["name"].as_str().unwrap_or("?"), c["direction"].as_str().unwrap_or("?"))
+        })
+        .collect();
+    states.sort();
+    states
+}
+
+/// A PUT with a JSON body on TAK Server's API, with a device's certificate. Returns the HTTP
+/// status.
+pub async fn device_put_json(identity: &Identity, path: &str, body: &Value) -> u16 {
     let chain: Vec<CertificateDer<'static>> = identity.chain.iter().cloned().map(CertificateDer::from).collect();
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(identity.key.clone()));
     let tls = tls_builder().with_root_certificates(root_store(&identity.roots)).with_client_auth_cert(chain, key).unwrap();
@@ -1118,8 +1155,8 @@ pub async fn device_switch_channel(identity: &Identity, device_uid: &str, channe
         .timeout(Duration::from_secs(15))
         .build()
         .unwrap();
-    let url = format!("https://{TAK_SERVER_NAME}:{}/Marti/api/groups/active?clientUid={device_uid}", address.port());
-    http.put(&url).json(&groups).send().await.unwrap_or_else(|e| panic!("{url}: {e:?}")).status().as_u16()
+    let url = format!("https://{TAK_SERVER_NAME}:{}{path}", address.port());
+    http.put(&url).json(body).send().await.unwrap_or_else(|e| panic!("{url}: {e:?}")).status().as_u16()
 }
 
 /// What TAK Server hands a phone that enrolls with a username and a password: the

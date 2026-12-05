@@ -72,8 +72,11 @@ inside the ZIP), to use in `CoreConfig.xml`, `<auth>` element:
 - `x509groups="true"`, `x509addAnonymous="false"`: groups looked up from the certificate CN, no
   `__ANON__` group (teams stay isolated).
 - `x509useGroupCache="true"`: enables ATAK channels.
-- `x509useGroupCacheDefaultActive` and `x509useGroupCacheDefaultUpdatesActive` set to `true`: channels,
-  including those added after the first login (events), are active by default.
+- `x509useGroupCacheDefaultActive` set to `true`: the channels an account has at its first login are
+  active. `x509useGroupCacheDefaultUpdatesActive` set to `false` (`true` up to TeamTAK 1.6.0): a group
+  added later (events) arrives switched off and the platform switches it on, because with `true` TAK
+  Server undoes every channel switched off in TAK Aware (docs/architecture.md, "Channels on the
+  devices").
 - `x509useGroupCacheRequiresExtKeyUsage` (default `true`, keep it): channels can only be toggled with
   certificates issued through TAK enrollment (extended key usage `challengePassword`). Every platform
   certificate goes through enrollment, including those shipped inside zips.
