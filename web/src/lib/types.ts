@@ -191,6 +191,12 @@ export interface TeamEvent {
   name: string;
   /** Name of the TAK group: the channel shown in ATAK and iTAK while the event runs. */
   group_name: string;
+  /**
+   * The channel only the observers of the event are in, where they see each other. Given to
+   * those who see the whole event and to a team that observes or has an access the viewer may
+   * use that does; null for everyone else, and for an event that was over before it existed.
+   */
+  observer_channel: string | null;
   starts_at: string;
   ends_at: string;
   cancelled_at: string | null;
@@ -255,6 +261,8 @@ export interface EventStream {
 
 export interface EventComposition {
   groups: EventGroup[];
+  /** The channel only the observers are in; null for an event that was over before it existed. */
+  observer_channel: string | null;
   teams: CompositionTeam[];
   /** Empty while the video server is off. */
   streams: EventStream[];

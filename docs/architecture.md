@@ -191,6 +191,18 @@ sees it any more.
   the event and none of them receives it. To be seen by a group, the person connects with
   another access, placed as a player. Before and after the event the access is an ordinary
   access of its team. An access is never in a group and in its read-only form at once.
+- **The observers' channel.** Each event has one more TAK group, `<channel of the event>-observers`
+  (`events.observer_channel`), set when the event is created and never given again, like the
+  channel of a group. The observers are in it in both directions, and nobody else in any: they
+  see each other there, whatever their team, and no group of the event sees it. It is the
+  channel an observer stays in once it has switched its team's channel off (below): without it
+  such an observer held read-only groups only, and two observers of two teams never saw each
+  other. It appears on the device at the start of the event and leaves it at the end. The page
+  of the event names it in the observers' column, for those who run the event; a team is told
+  it when the team observes, or when an access the viewer may use does. An organiser who names
+  a group "Observers" asks for the same channel and is refused it, as any name given before.
+  Events that were not over when the channel was introduced got theirs by the migration
+  (`0018_event_observer_channel.sql`), and their observers entered it at the next pass.
 - **Its own team still sees an observer**, on the team's channel, and a whole team that observes
   keeps seeing itself: the server does not hide an access from its team. Hiding from the team is
   the person's choice on the device: in ATAK's Channels tool, they switch the team's channel off
@@ -200,8 +212,9 @@ sees it any more.
   team to the observer either; with a shared access the choice applies to every device of the
   team at once.
 - **What an observer is not.** Its position and its chat messages reach no group of the event,
-  since TAK Server has no IN group there to route them to; they reach its own team while the
-  team's channel is on. Four limits are stated wherever an observer is chosen and on the page of
+  since TAK Server has no IN group there to route them to; they reach the other observers, on
+  the observers' channel, and its own team while the team's channel is on. Four limits are
+  stated wherever an observer is chosen and on the page of
   the team whose access observes:
   - the last position of an access made an observer during the event stays on the devices of the
     event's groups until it goes stale: TAK Server tells them nothing;
@@ -213,8 +226,8 @@ sees it any more.
     address, groups), though not read its position. No setting of TAK Server closes this, and
     ATAK needs 8443;
   - what an observer's device sends to the server over HTTP is neither hidden nor kept to one
-    group: a data package it uploads is stored for every group it watches, under its TAK
-    username, and it appears among the subscribers of a mission it joins. An observer sends
+    group: a data package it uploads is stored for every group it watches and for the observers'
+    channel, under its TAK username, and it appears among the subscribers of a mission it joins. An observer sends
     nothing from the device.
 - **What TAK Server hands by group, whatever the direction**: video feeds, device profiles, files
   of Enterprise Sync and Data Sync missions go to every account that has the group, OUT only
@@ -251,7 +264,8 @@ sees it any more.
   back to the **Events** tab of the team (`/teams/<team>?tab=events`), which the e-mails about
   an event link to as well.
 - **In the database**: `event_groups` (display name, channel, position; the lowest position is the
-  first group, whose channel `events.group_name` also holds) and `event_placements` (a team or an
+  first group, whose channel `events.group_name` also holds), `events.observer_channel` (the
+  observers' channel; null for an event that was over before it existed) and `event_placements` (a team or an
   access, as a player of a group or as an observer). A placement of a team that left the event is
   forgotten with its participation.
 - **In the reconciliation.** The groups of each access at a given time are computed by one pure
@@ -441,8 +455,8 @@ credentials).
 
 - **What a team sees is what its devices would get now.** A file or a mission is listed when its
   groups meet the team's: the team's own group and, for each event it takes part in while the
-  event runs, the channel of the group it plays in, or every channel of the event when the team
-  observes. An access placed apart from its team is not counted: the page is the team's. The
+  event runs, the channel of the group it plays in, or every channel of the event and the
+  observers' own when the team observes. An access placed apart from its team is not counted: the page is the team's. The
   platform reads TAK Server with an administrator's certificate, which
   sees every file and every mission, so it applies that rule itself, at every request, on what
   TAK Server answers: `GET /Marti/sync/search` (keys, sizes, senders) joined with
