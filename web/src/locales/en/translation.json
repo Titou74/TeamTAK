@@ -346,7 +346,7 @@
       "others": "Also taking part: {{teams}}.",
       "first": "No other team has accepted yet.",
       "effect": "If you accept, your members and theirs see each other on the TAK server for the duration of the event.",
-      "effectObserver": "If you accept, your team's devices see every team of the event for its duration, and no team of the event sees them. Your members still see each other on your team's channel, and see the other observers on the observers' channel of the event.",
+      "effectObserver": "If you accept, your team's devices see every team of the event for its duration, and no team of the event sees them. Your members still see each other on your team's channel.",
       "accept": "Accept",
       "decline": "Decline",
       "accepted": "Your team takes part in “{{event}}”.",
@@ -418,19 +418,16 @@
       "observes": "Observers: the team's devices receive every channel of the event.",
       "accesses": "Accesses placed apart from the team:",
       "accessGroup": "group “{{group}}”, channel",
-      "accessObserver": "observer: every channel of the event",
-      "observerChannel": "Observers' channel:",
-      "observerChannelHelp": "Only the observers of the event are in it: they see each other there, and no group sees it."
+      "accessObserver": "observer: every channel of the event"
     },
     "observer": {
-      "summary": "While the event runs, an observer sees every group of the event and stays invisible on their maps and in their chat. The observers have a channel of their own, where they see each other. Its own team still sees it on the team's channel, unless the person switches that channel off on the device.",
+      "summary": "While the event runs, an observer sees every group of the event and stays invisible on their maps and in their chat. Its own team still sees it on the team's channel, unless the person switches that channel off on the device.",
       "more": "More",
       "less": "Less",
       "limits": {
         "seen": "To be seen by a group of the event, the person connects with another access, placed in that group.",
-        "team": "To hide from its own team too, the person switches the team's channel off on the device: in ATAK, the Channels tool, untick the team's channel. Channels are on by default, so the team sees an observer until then. The observer then stays on the observers' channel, which is left ticked, and still sees every group. A channel switched off no longer shows the team either, and with a shared access it is off for every device of the team at once.",
-        "own": "The observers' channel appears by itself on the device when the event starts and disappears when it ends. Only the observers of the event are in it, whatever their team.",
-        "sends": "Its position and its chat messages reach the other observers of the event and its own team; the other observers only once the team's channel is off.",
+        "team": "To hide from its own team too, the person switches the team's channel off on the device: in ATAK, the Channels tool, untick the team's channel. Channels are on by default, so the team sees an observer until then. A channel switched off no longer shows the team either, and with a shared access it is off for every device of the team at once.",
+        "sends": "Its position and its chat messages reach its own team only, and nobody once the team's channel is off.",
         "lastPosition": "When an access is made an observer during the event, its last position stays on the devices of the event's groups until it goes stale.",
         "mesh": "Devices on the same local network can still see each other without the server (ATAK's mesh networking).",
         "api": "Someone who queries TAK Server's API directly can list its session: it is hidden on the map and in the chat, nowhere else.",
@@ -574,7 +571,7 @@
       "apart_other": "{{count}} accesses placed apart",
       "accessOf": "{{kind}} access of {{team}}, placed apart",
       "emptyGroup": "Nobody in this group yet.",
-      "observersSubtitle": "See every group, seen by none, see each other",
+      "observersSubtitle": "See every group, seen by none",
       "emptyObservers": "Nobody observes. A team or an access placed here sees every group without being seen.",
       "menu": {
         "team": "Move {{team}}",

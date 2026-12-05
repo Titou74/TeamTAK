@@ -113,16 +113,6 @@ pub fn group_channel(event_channel: &str, group_name: &str) -> Option<String> {
     (!slug.is_empty() && is_valid_event_channel(event_channel) && is_valid_event_channel(&channel)).then_some(channel)
 }
 
-/// What follows an event's channel in the channel of its observers.
-pub const OBSERVER_CHANNEL_PART: &str = "observers";
-
-/// The channel of the observers of an event: the event's channel, then `-observers`. Only
-/// the observers are in it; it is the one TAK group of the event they are seen in, by each
-/// other. `None` for a name that is not an event's channel.
-pub fn observer_channel(event_channel: &str) -> Option<String> {
-    group_channel(event_channel, OBSERVER_CHANNEL_PART)
-}
-
 /// The channel of an event from the name part its organiser confirmed in the form (what stands
 /// between `evt-` and the date), instead of the slug of the event's name. The part must
 /// already be what [`slugify`] gives, [`MAX_EVENT_PART_LEN`] characters at most: the channel
@@ -304,21 +294,6 @@ mod tests {
         assert_eq!(event_channel(&"x".repeat(60), day).unwrap().len(), 4 + MAX_EVENT_PART_LEN + 7);
         // The same name another day is another channel.
         assert_ne!(event_channel("Drill", day), event_channel("Drill", day.next_day().unwrap()));
-    }
-
-    #[test]
-    fn the_observers_of_an_event_have_a_channel_named_after_it() {
-        let event = event_channel("Exercice Mont-Blanc", date!(2026 - 12 - 05)).unwrap();
-        assert_eq!(observer_channel(&event).as_deref(), Some("evt-exercice-mont-blanc-261205-observers"));
-        // The longest channel an event can have leaves room for it, an old one without a date too.
-        let longest = event_channel(&"x".repeat(60), date!(2026 - 12 - 05)).unwrap();
-        assert!(observer_channel(&longest).is_some_and(|c| is_valid_event_channel(&c)));
-        assert_eq!(observer_channel(&format!("evt-{}", "x".repeat(28))).map(|c| c.len()), Some(42));
-        assert_eq!(observer_channel("alpha"), None, "only an event has observers");
-        // A group an organiser names "Observers" asks for the same channel: the registry of
-        // channel names refuses it, as any name given before.
-        assert_eq!(group_channel(&event, "Observers"), observer_channel(&event));
-        assert!(OBSERVER_CHANNEL_PART.len() <= MAX_GROUP_PART_LEN);
     }
 
     #[test]

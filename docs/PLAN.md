@@ -310,11 +310,12 @@ do not see each other.
   person connects with another access. An observer stays in its own team's channel: its team
   sees it there, and a team that observes keeps seeing itself. To hide from the team too, the
   person switches the team's channel off on the device (ATAK's Channels tool); the server does
-  not do it, and channels are on by default. Since 2026-12-05 (the user's request, after an
-  event run for real: an organiser's access among the observers had no channel of its own) each
-  event has an **observers' channel**, `<event's channel>-observers`: the observers are in it
-  and nobody else, they see each other there whatever their team, and it is where an observer
-  stays once its team's channel is off. The limits are stated wherever an observer is
+  not do it, and channels are on by default. On the device the channels of the groups look
+  like any other channel, since TAK Server gives them under their plain name: only the
+  direction differs, and ticking one never shows the observer to that group. An observers'
+  channel (`<event's channel>-observers`, where the observers saw each other) existed in 1.7.0
+  only: the user had it removed on 2026-12-05, the day it was added, as of no use. The limits
+  are stated wherever an observer is
   chosen: its last position stays on the devices of the event's groups until it goes stale;
   devices on the same local network still see each other without the server; someone who queries
   TAK Server's API can list its session; what its device sends to the server (files, missions)

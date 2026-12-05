@@ -39,8 +39,7 @@ use teamtak_core::events::{
     TakAccess, MAX_EVENT_GROUPS,
 };
 use teamtak_core::names::{
-    channel_date_fits, event_channel, event_channel_of_part, group_channel, group_channel_of_part, observer_channel, parse_channel_date,
-    AccessKind,
+    channel_date_fits, event_channel, event_channel_of_part, group_channel, group_channel_of_part, parse_channel_date, AccessKind,
 };
 use teamtak_core::policy::{can, AccessRef, Action, Actor};
 use time::format_description::well_known::Rfc3339;
@@ -67,8 +66,6 @@ pub struct EventRow {
     pub id: Uuid,
     pub name: String,
     pub group_name: String,
-    /// The channel of its observers; `None` for an event that was over before they had one.
-    pub observer_channel: Option<String>,
     /// `team`: a team hosts it; `admin`: the administrators organise it, and it has no host.
     pub organizer: String,
     pub host_team_id: Option<Uuid>,
@@ -83,7 +80,7 @@ pub struct EventRow {
 /// Columns of [`EventRow`]. A macro, because sqlx only accepts SQL known at compile time.
 macro_rules! event_columns {
     () => {
-        "e.id, e.name, e.group_name, e.observer_channel, e.organizer, e.host_team_id, e.host_team_name, e.starts_at, e.ends_at, e.cancelled_at, \
+        "e.id, e.name, e.group_name, e.organizer, e.host_team_id, e.host_team_name, e.starts_at, e.ends_at, e.cancelled_at, \
          e.cancel_reason"
     };
 }
@@ -281,7 +278,6 @@ impl Composition {
             ends_at: event.ends_at,
             cancelled_at: event.cancelled_at,
             groups: self.groups.iter().map(|g| GroupChannel { id: g.id, channel: g.channel.clone() }).collect(),
-            observer_channel: event.observer_channel.clone(),
             teams: teams.into_iter().collect(),
             team_placements: self.team_placements.clone(),
             access_placements: self.placed.iter().map(|(access, placement)| (access.id, *placement)).collect(),
@@ -292,15 +288,12 @@ impl Composition {
         self.groups.iter().find(|g| g.id == id)
     }
 
-    /// The channel a placement gives: the one of its group, or for an observer the
-    /// observers' channel of the event, then the channel of every group.
-    fn channels(&self, event: &EventRow, placement: Option<Placement>) -> String {
+    /// The channel a placement gives: the one of its group, or every channel of the event
+    /// for an observer.
+    fn channels(&self, placement: Option<Placement>) -> String {
         match placement {
             Some(Placement::Group(id)) => self.group(id).map(|g| g.channel.clone()).unwrap_or_default(),
-            Some(Placement::Observer) => {
-                let groups = self.groups.iter().map(|g| g.channel.as_str());
-                event.observer_channel.as_deref().into_iter().chain(groups).collect::<Vec<_>>().join(", ")
-            }
+            Some(Placement::Observer) => self.groups.iter().map(|g| g.channel.as_str()).collect::<Vec<_>>().join(", "),
             None => String::new(),
         }
     }
@@ -492,9 +485,8 @@ struct Viewer {
 ///
 /// A participating team sees where it stands itself: its own group, by name and channel,
 /// the teams that play in that same group, and the placement of its own accesses (a member,
-/// of the accesses they may use). The observers' channel is named to those who observe: a
-/// team that does, and whoever may use an access of the team that does. It learns nothing
-/// of the other groups, nor of who observes: with a single group, that is every team that takes part, as before groups
+/// of the accesses they may use). It learns nothing of the other groups, nor of who
+/// observes: with a single group, that is every team that takes part, as before groups
 /// existed. The page of a team shows what that team is given, whoever reads it: an
 /// administrator who looks at an event from a team that takes part in it, or is invited to
 /// it, sees no more than its leaders do. Who plays against whom is not on a page a player
@@ -571,16 +563,11 @@ fn event_view(event: &EventRow, links: &[&TeamLink], composition: &Composition, 
         .filter(|(_, group)| shown(group))
         .map(|(index, group)| composition.group_json(group, manage && group_deletion(phase, index == 0).is_ok()))
         .collect();
-    // The observers' channel, for those who are in it and those who see everything.
-    let observes =
-        own == Some(Placement::Observer) || own_accesses.iter().any(|(_, placement)| *placement == Placement::Observer);
-    let observer_channel = event.observer_channel.as_deref().filter(|_| everything || observes);
 
     json!({
         "id": event.id,
         "name": event.name,
         "group_name": event.group_name,
-        "observer_channel": observer_channel,
         "starts_at": rfc3339(event.starts_at),
         "ends_at": rfc3339(event.ends_at),
         "cancelled_at": event.cancelled_at.map(rfc3339),
@@ -783,7 +770,7 @@ pub async fn create_event(
     let NewEventNames { name, channel: group_name, taken } = event_names(&body.name, starts_at, &body.channel)?;
 
     let mut tx = state.db.begin().await?;
-    let observer_channel = take_channels(&mut tx, &group_name, taken).await?;
+    take_channel(&mut tx, &group_name, taken).await?;
     let (hosted,): (i64,) =
         sqlx::query_as("SELECT count(*) FROM events WHERE host_team_id = $1 AND cancelled_at IS NULL AND ends_at > $2")
             .bind(team_id)
@@ -795,13 +782,12 @@ pub async fn create_event(
     }
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO events (id, name, group_name, observer_channel, host_team_id, host_team_name, starts_at, ends_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "INSERT INTO events (id, name, group_name, host_team_id, host_team_name, starts_at, ends_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(&name)
     .bind(&group_name)
-    .bind(&observer_channel)
     .bind(team_id)
     .bind(&ctx.team.name)
     .bind(starts_at)
@@ -878,16 +864,6 @@ async fn take_channel(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, channel: &
     } else {
         Err(taken)
     }
-}
-
-/// Takes the two channels of a new event for good: its own, which is its first group's, and
-/// the one of its observers, which it returns. Both are refused with `taken` when given
-/// before (see [`take_channel`]).
-async fn take_channels(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, channel: &str, taken: ApiError) -> ApiResult<String> {
-    let observers = observer_channel(channel).ok_or(ApiError::InvalidChannelName)?;
-    take_channel(tx, channel, taken).await?;
-    take_channel(tx, &observers, taken).await?;
-    Ok(observers)
 }
 
 /// Creates the first group of a new event: it bears the event's name and its channel is the
@@ -1479,7 +1455,7 @@ pub async fn admin_create_event(
     team_ids.dedup();
 
     let mut tx = state.db.begin().await?;
-    let observer_channel = take_channels(&mut tx, &group_name, taken).await?;
+    take_channel(&mut tx, &group_name, taken).await?;
     // Every team named must be active, and stays so until the commit.
     let teams: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT id, name FROM teams WHERE id = ANY($1) AND status = 'active' ORDER BY lower(name), id FOR SHARE")
@@ -1491,13 +1467,12 @@ pub async fn admin_create_event(
     }
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO events (id, name, group_name, observer_channel, organizer, starts_at, ends_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO events (id, name, group_name, organizer, starts_at, ends_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
     .bind(&name)
     .bind(&group_name)
-    .bind(&observer_channel)
     .bind(ORGANIZED_BY_ADMIN)
     .bind(starts_at)
     .bind(ends_at)
@@ -2020,8 +1995,6 @@ async fn composition_view(state: &SharedState, event: &EventRow, manage: bool) -
         if state.video.is_some() { video::event_streams_view(&state.db, event.id, &standing).await? } else { Vec::new() };
     Ok(json!({
         "groups": groups,
-        // The channel only the observers are in, where they see each other.
-        "observer_channel": event.observer_channel,
         "teams": teams,
         "streams": streams,
         "permissions": {
@@ -2526,7 +2499,7 @@ fn notify(state: &SharedState, notice: Notice) {
         let (access, place) = notice.access.clone().unzip();
         for Recipient { team, email, language, url } in recipients {
             let (observes, channel) = match notice.channel_of.or(team).and_then(|team| standing.team_placement(team)) {
-                Some(placement) => (placement == Placement::Observer, composition.channels(&notice.event, Some(placement))),
+                Some(placement) => (placement == Placement::Observer, composition.channels(Some(placement))),
                 None => (false, notice.event.group_name.clone()),
             };
             let start = locale::format_datetime(&language, notice.event.starts_at);
@@ -2570,7 +2543,6 @@ mod tests {
             id: Uuid::from_u128(1),
             name: "Exercise".into(),
             group_name: "evt-exercise".into(),
-            observer_channel: Some("evt-exercise-observers".into()),
             organizer: "team".into(),
             host_team_id: Some(Uuid::from_u128(10)),
             host_team_name: Some("Alpha".into()),
@@ -2825,7 +2797,6 @@ mod tests {
             assert_eq!(red["placement"], player(RED));
             assert_eq!(names(&red), ["Bravo:accepted"], "nothing about the teams of the other group");
             assert_eq!(red["host_team_name"], "Alpha", "who organises the event is no secret");
-            assert!(red["observer_channel"].is_null(), "a player is not told the observers' channel");
             assert!(red["teams"][0]["team_id"].is_null());
             assert!(red["groups"].as_array().unwrap().iter().all(|g| g["deletable"] == false));
         }
@@ -2852,18 +2823,9 @@ mod tests {
         assert_eq!(observing["placement"], observer());
         assert_eq!(names(&observing), ["Bravo:accepted"], "the web UI tells an observer nothing of who plays where");
         assert!(groups(&observing).is_empty());
-        assert_eq!(observing["observer_channel"], "evt-exercise-observers", "the channel it shares with the other observers");
-        // The players do not learn that a team observes them, nor the channel it is in.
+        // The players do not learn that a team observes them.
         let playing = view_of(&event(-1, 2), &composition, Some(Relation::Host), MEMBER);
         assert_eq!(names(&playing), ["Alpha:host"]);
-        assert!(playing["observer_channel"].is_null());
-        // Those who see everything are told it, with or without observers.
-        for (relation, actor) in [(Some(Relation::Host), LEADER), (None, ADMIN)] {
-            assert_eq!(view_of(&event(-1, 2), &two_groups(), relation, actor)["observer_channel"], "evt-exercise-observers");
-        }
-        // An event that was over before observers had a channel has none to name.
-        let old = EventRow { observer_channel: None, ..event(-3, -1) };
-        assert!(view_of(&old, &composition, Some(Relation::Accepted), LEADER)["observer_channel"].is_null());
         // A group that is gone means the first group, as for the reconciliation.
         composition.team_placements.insert(BRAVO, Placement::Group(Uuid::from_u128(999)));
         let back = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), LEADER);
@@ -2897,11 +2859,9 @@ mod tests {
         );
         assert_eq!(groups(&leader), ["Blue:evt-exercise", "Red:evt-exercise-red"]);
         assert_eq!(names(&leader), ["Bravo:accepted"], "the group of an access shows no team of it");
-        assert_eq!(leader["observer_channel"], "evt-exercise-observers", "one of the accesses they may use observes");
         // A member, the accesses they may use: their own.
         let member = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), MEMBER);
         assert_eq!(usernames(&member), ["bravo-me"]);
-        assert!(member["observer_channel"].is_null(), "their own access plays: the observers' channel is not theirs to know");
         // An administrator on the team's page, the same accesses as its leaders, and no more
         // of the event than they see.
         let admin = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), ADMIN);
@@ -2973,20 +2933,12 @@ mod tests {
         let mut composition = two_groups();
         composition.team_placements.insert(BRAVO, Placement::Group(RED));
         composition.team_placements.insert(CHARLIE, Placement::Observer);
-        let event = event(1, 2);
-        let standing = composition.standing(&event, [ALPHA, BRAVO, CHARLIE]);
-        let channel = |team: Uuid| composition.channels(&event, standing.team_placement(team));
+        let standing = composition.standing(&event(1, 2), [ALPHA, BRAVO, CHARLIE]);
+        let channel = |team: Uuid| composition.channels(standing.team_placement(team));
         assert_eq!(channel(ALPHA), "evt-exercise", "a team nobody placed: the first group");
         assert_eq!(channel(BRAVO), "evt-exercise-red");
-        assert_eq!(
-            channel(CHARLIE),
-            "evt-exercise-observers, evt-exercise, evt-exercise-red",
-            "an observer has the observers' channel and every channel of the event"
-        );
-        assert_eq!(composition.channels(&event, None), "");
-        // An event that was over before observers had a channel of their own.
-        let old = EventRow { observer_channel: None, ..event.clone() };
-        assert_eq!(composition.channels(&old, Some(Placement::Observer)), "evt-exercise, evt-exercise-red");
+        assert_eq!(channel(CHARLIE), "evt-exercise, evt-exercise-red", "an observer has every channel of the event");
+        assert_eq!(composition.channels(None), "");
         // What the audit log keeps of each.
         let red = Placed { placement: Placement::Group(RED), group: composition.group(RED).cloned() };
         assert_eq!(

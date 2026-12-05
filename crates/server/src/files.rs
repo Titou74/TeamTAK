@@ -58,7 +58,7 @@ struct Channel {
     /// it names the event, and nothing is sent to it.
     group: String,
     /// Every TAK group the team's devices have through it: that one, or every channel of
-    /// the event and the observers' own for a team that observes.
+    /// the event for a team that observes.
     groups: Vec<String>,
     kind: &'static str,
     name: String,
@@ -122,12 +122,9 @@ async fn scope(state: &SharedState, team_id: Uuid, account: &Account) -> ApiResu
     let mut channels =
         vec![Channel { group: slug.clone(), groups: vec![slug.clone()], kind: "team", name: ctx.team.name.clone(), event_id: None, observes: false }];
     for event in &events {
-        // A team that observes also has the observers' channel: what its devices put there
-        // (a mission, a file) is the team's to see, not something stored "elsewhere".
-        let observers = event.standing.observer_channel.clone().filter(|_| event.observes);
         channels.push(Channel {
             group: event.channels.first().unwrap_or(&event.channel).clone(),
-            groups: event.channels.iter().cloned().chain(observers).collect(),
+            groups: event.channels.clone(),
             kind: "event",
             name: event.name.clone(),
             event_id: Some(event.id),

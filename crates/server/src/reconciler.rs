@@ -135,9 +135,8 @@ impl Reconciler {
         // and its placement, are never seen one without the other.
         let mut tx = self.db.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
-        let rows: Vec<(Uuid, OffsetDateTime, OffsetDateTime, Option<String>)> = sqlx::query_as(
-            "SELECT id, starts_at, ends_at, observer_channel FROM events
-              WHERE cancelled_at IS NULL AND ends_at > $1 ORDER BY starts_at, id",
+        let rows: Vec<(Uuid, OffsetDateTime, OffsetDateTime)> = sqlx::query_as(
+            "SELECT id, starts_at, ends_at FROM events WHERE cancelled_at IS NULL AND ends_at > $1 ORDER BY starts_at, id",
         )
         .bind(after)
         .fetch_all(&mut *tx)
@@ -166,13 +165,12 @@ impl Reconciler {
 
         let mut events: Vec<ScheduledEvent> = rows
             .iter()
-            .map(|(id, starts_at, ends_at, observer_channel)| ScheduledEvent {
+            .map(|(id, starts_at, ends_at)| ScheduledEvent {
                 id: *id,
                 starts_at: *starts_at,
                 ends_at: *ends_at,
                 cancelled_at: None,
                 groups: Vec::new(),
-                observer_channel: observer_channel.clone(),
                 teams: BTreeSet::new(),
                 team_placements: BTreeMap::new(),
                 access_placements: BTreeMap::new(),
@@ -609,7 +607,6 @@ mod tests {
                 GroupChannel { id: blue, channel: "evt-exercise-261205".into() },
                 GroupChannel { id: red, channel: "evt-exercise-261205-red".into() },
             ],
-            observer_channel: Some("evt-exercise-261205-observers".into()),
             teams: [accesses[0].team_id, accesses[2].team_id].into(),
             team_placements: [(accesses[2].team_id, Placement::Group(red))].into(),
             access_placements: [(accesses[1].id, Placement::Observer)].into(),
@@ -626,12 +623,11 @@ mod tests {
         assert!(is_scheduled(&added("evt-exercise-261205", "alpha-shared"), &due));
         assert!(is_scheduled(&added("evt-exercise-261205-red", "bravo-shared"), &due));
         assert!(is_scheduled(&removed("evt-exercise-261205", "alpha-shared"), &due), "and leaves it at the end");
-        // The observer enters every channel read-only, and the observers' own: none of that
-        // is drift. Its team's group is not the schedule's to touch: it keeps it.
-        for group in ["evt-exercise-261205_READ", "evt-exercise-261205-red_READ", "evt-exercise-261205-observers"] {
+        // The observer enters every channel read-only: none of that is drift. Its team's
+        // group is not the schedule's to touch: it keeps it.
+        for group in ["evt-exercise-261205_READ", "evt-exercise-261205-red_READ"] {
             assert!(is_scheduled(&added(group, "alpha-x-supervisor"), &due), "{group}");
         }
-        assert!(!is_scheduled(&added("evt-exercise-261205-observers", "alpha-shared"), &due), "a player among the observers");
         assert!(!is_scheduled(&removed("alpha", "alpha-x-supervisor"), &due), "an observer taken out of its team by nobody");
         assert!(!is_scheduled(&added("alpha_READ", "alpha-x-supervisor"), &due), "nor made read-only in it");
         // Anything else found by the same pass is still drift.
