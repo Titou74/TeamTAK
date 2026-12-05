@@ -15,7 +15,8 @@ language) and the web checks (translation files, lint rule against hard-coded te
 and the unit tests of `web/tests`). It needs no running service.
 
 For the groups of an event, the Rust tests cover every case of the groups an access gets
-(`crates/core/src/events.rs`: a player, an observer, a whole team that observes, an access placed
+(`crates/core/src/events.rs`: a player, an observer, the observers' channel that only observers
+hold, a whole team that observes, an access placed
 apart from its team, a shared access, a team nobody placed, a placement in a group that is gone,
 observing one event while playing in another, before the start and after the end), the channel
 names and their limits (`names.rs`), sessions compared on the direction of each group, a player
@@ -51,8 +52,10 @@ it, without reconnecting, and that teams an administrator puts in an event see e
 For the groups of an event they prove, on connections opened before the event and never reopened,
 that two teams of a group see each other and not the team of another group; that an access
 placed as an observer receives every team, that no team of the event receives it and that its
-own team still does; that once its device switches the team's channel off, as ATAK's Channels
-tool does, its team no longer receives it either, it still receives the event, nobody is cut and
+own team still does; that two observers of two teams see each other on the observers' channel,
+which no player is in; that once its device switches the team's channel off, as ATAK's Channels
+tool does, its team no longer receives it either, it still receives the event and the other
+observer still receives it, nobody is cut and
 a reconciliation pass neither undoes nor reports it, and that the channel comes back on the same
 way; that all of it comes with the scheduled start and goes with the end; that an observer made
 a player and an observer again, a group added while the event runs and a team moved into it

@@ -72,7 +72,8 @@ function rightsText(t: ReturnType<typeof useTranslation>["t"], event: TeamEvent,
 
 /**
  * Where the team the page is looked at from stands: its group and the channel its devices show,
- * or every channel for a team that observes, and its accesses placed apart from it.
+ * or every channel for a team that observes, its accesses placed apart from it, and the
+ * observers' channel when the team or one of those accesses observes.
  */
 function YourPlace({ event, team, isMember }: { event: TeamEvent; team: Team; isMember: boolean }) {
   const { t } = useTranslation();
@@ -119,6 +120,14 @@ function YourPlace({ event, team, isMember }: { event: TeamEvent; team: Team; is
             })}
           </ul>
         </div>
+      )}
+      {/* Those who run the event are given the channel whoever observes: here it is said to observers. */}
+      {event.observer_channel && (observes || apart.some((access) => access.placement?.role === "observer")) && (
+        <p className="text-xs text-muted-foreground">
+          {t("events.standing.observerChannel")} <span className="font-mono wrap-anywhere text-foreground">{event.observer_channel}</span>
+          {" · "}
+          {t("events.standing.observerChannelHelp")}
+        </p>
       )}
       {team.mode === "shared" && isMember && <p className="text-xs text-muted-foreground">{t("events.sharedNote")}</p>}
     </div>

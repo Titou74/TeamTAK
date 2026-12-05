@@ -242,7 +242,12 @@ async fn the_files_of_an_event_follow_its_groups() {
     let seen = files_of(&watcher_member, &watchers.id).await;
     let channel = event_channel(&seen);
     assert_eq!((channel["observes"].as_bool(), channel["can_send"].as_bool()), (Some(true), Some(false)), "{channel}");
-    assert_eq!(channel["groups"], json!([blue_channel, red_channel]), "a team that observes has every channel");
+    let observers_channel = format!("{blue_channel}-observers");
+    assert_eq!(
+        channel["groups"],
+        json!([blue_channel, red_channel, observers_channel]),
+        "a team that observes has every channel, and the observers' own"
+    );
     assert_eq!(seen["observing"], true, "the reminder to send nothing from the device");
 
     // A member of the host sends a file for the event: to the first group's channel only.
@@ -302,7 +307,7 @@ async fn the_files_of_an_event_follow_its_groups() {
     assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
     let of_watchers = files_of(&watchers.leader, &watchers.id).await;
     let theirs = package(&of_watchers, &from_device).unwrap_or_else(|| panic!("{of_watchers}"));
-    let mut everywhere = vec![blue_channel.clone(), red_channel.clone(), watchers.slug.clone()];
+    let mut everywhere = vec![blue_channel.clone(), red_channel.clone(), observers_channel.clone(), watchers.slug.clone()];
     everywhere.sort();
     assert_eq!(theirs["channels"], json!(everywhere), "stored for every channel the device watches");
     assert_eq!(

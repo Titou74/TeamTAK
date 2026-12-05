@@ -79,8 +79,8 @@ pub fn event_organizer(language: &str, host_team: Option<&str>) -> String {
 
 /// What an e-mail to the leaders of a team says the event gives their team: who its members
 /// see and through which channel, or that the team observes. It continues a sentence ("If you
-/// accept, …"). `channel` is the channel of the team's group; for an observer, every channel
-/// of the event.
+/// accept, …"). `channel` is the channel of the team's group; for an observer, the observers'
+/// channel of the event, then the channel of every group.
 pub fn event_visibility(language: &str, observes: bool, channel: &str) -> String {
     let key = if observes { "observer" } else { "player" };
     fill(text(resolve(language), &["event_visibility", key]), &[("channel", channel)])
@@ -567,7 +567,7 @@ mod tests {
     fn an_email_says_whether_the_team_plays_or_observes() {
         for language in languages() {
             let plays = event_visibility(language, false, "evt-drill-261205-red");
-            let observes = event_visibility(language, true, "evt-drill-261205, evt-drill-261205-red");
+            let observes = event_visibility(language, true, "evt-drill-261205-observers, evt-drill-261205, evt-drill-261205-red");
             for said in [&plays, &observes] {
                 assert!(!said.contains("{{") && said.contains("evt-drill-261205-red"), "{language}: {said}");
                 assert!(said.chars().next().is_some_and(char::is_lowercase), "{language}: it continues a sentence: {said}");
@@ -580,6 +580,8 @@ mod tests {
             assert_ne!(standing[0], standing[1]);
         }
         assert!(event_visibility("en", true, "c").contains("no team of the event sees them"));
+        assert!(event_visibility("en", true, "c").contains("observers' channel"));
+        assert!(event_visibility("fr", true, "c").contains("canal des observateurs"));
         assert!(event_visibility("fr", true, "c").contains("aucune équipe de l'événement ne les voit"));
         // An observer is not hidden from its own team by the server: the texts say so.
         for language in ["en", "fr"] {
@@ -624,7 +626,8 @@ mod tests {
                 mail.body
             );
         }
-        assert!(event_access_placement("fr", &AccessPlace::Observer).contains("observateur"));
+        assert!(event_access_placement("fr", &AccessPlace::Observer).contains("canal des observateurs"));
+        assert!(event_access_placement("en", &AccessPlace::Observer).contains("observers' channel"));
         assert!(event_access_placement("en", &AccessPlace::WithTeam).contains("follows your team again"));
     }
 
