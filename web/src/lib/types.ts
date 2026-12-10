@@ -95,6 +95,8 @@ export interface Team {
   request_message: string;
   decision_note: string;
   requested_by: string;
+  /** A team the administrators created for people who have no account: no member, one shared access. */
+  is_virtual: boolean;
   created_at: string;
 }
 
@@ -285,6 +287,8 @@ export interface TeamEvents {
 export interface InvitableTeam {
   id: string;
   name: string;
+  /** Said next to its name where an administrator picks teams; a team never sees a virtual team to invite. */
+  is_virtual?: boolean;
 }
 
 export interface CertificateView {
@@ -320,6 +324,7 @@ export interface AdminTeam {
   status: TeamStatus;
   mode: TeamMode;
   member_cap: number;
+  is_virtual: boolean;
   request_message: string;
   decision_note: string;
   created_at: string;

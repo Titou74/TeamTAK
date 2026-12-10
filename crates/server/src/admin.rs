@@ -6,19 +6,19 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use teamtak_core::names::normalize_email;
+use teamtak_core::names::{normalize_email, AccessKind};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::accesses::{retire_accesses, RetireScope};
+use crate::accesses::{insert_access, retire_accesses, NewAccess, RetireScope};
 use crate::audit::{self, Actor, AuditAction, Detail, Details, Target};
 use crate::auth::AdminAccount;
 use crate::channels;
-use crate::error::{ApiError, ApiResult};
+use crate::error::{is_unique_violation, ApiError, ApiResult};
 use crate::locale::{self, Template};
 use crate::reconciler::Trigger;
 use crate::state::SharedState;
-use crate::teams::{apply_change, leader_count, team_columns, Team};
+use crate::teams::{apply_change, leader_count, new_team_names, team_columns, Team};
 
 /// Highest member cap an administrator can give a team. The server is sized for a dozen
 /// teams of about ten people.
@@ -32,6 +32,8 @@ struct AdminTeam {
     status: String,
     mode: String,
     member_cap: i32,
+    /// A team the administrators created for people who have no account.
+    is_virtual: bool,
     request_message: String,
     decision_note: String,
     #[serde(with = "time::serde::rfc3339")]
@@ -47,7 +49,7 @@ struct AdminTeam {
 /// `GET /api/admin/teams`: every team and request, newest first.
 pub async fn list_teams(State(state): State<SharedState>, AdminAccount(_): AdminAccount) -> ApiResult<Json<Value>> {
     let teams: Vec<AdminTeam> = sqlx::query_as(
-        "SELECT t.id, t.name, t.slug, t.status, t.mode, t.member_cap, t.request_message, t.decision_note, t.created_at,
+        "SELECT t.id, t.name, t.slug, t.status, t.mode, t.member_cap, t.is_virtual, t.request_message, t.decision_note, t.created_at,
                 COALESCE(a.email, '') AS requester_email, COALESCE(a.display_name, '') AS requester_name,
                 (SELECT count(*) FROM team_members m WHERE m.team_id = t.id) AS members,
                 (SELECT count(*) FROM invitations i WHERE i.team_id = t.id AND i.status = 'pending') AS pending_invitations,
@@ -66,6 +68,54 @@ fn check_cap(cap: i32) -> ApiResult<i32> {
     } else {
         Err(ApiError::InvalidInput)
     }
+}
+
+#[derive(Deserialize)]
+pub struct CreateVirtualTeamBody {
+    name: String,
+}
+
+/// `POST /api/admin/teams`: an administrator creates a virtual team, for people who have no
+/// account on the platform, and gets the one thing it holds: a shared TAK access, whose
+/// credentials they hand out. The team is active at once, has no member, and can be put in
+/// the events the administrators organise like any other.
+///
+/// Its name is a TAK group like the name of any team: taken for good, never given again.
+pub async fn create_virtual_team(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Json(body): Json<CreateVirtualTeamBody>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let (name, slug) = new_team_names(&body.name)?;
+    let mut tx = state.db.begin().await?;
+    if !channels::register(&mut tx, &slug).await? {
+        return Err(ApiError::TeamNameTaken);
+    }
+    // No request and no decision: the administrator who creates it stands for both. The member
+    // cap means nothing here, nobody can be invited.
+    let team: Team = sqlx::query_as(concat!(
+        "INSERT INTO teams (id, name, slug, status, mode, member_cap, is_virtual, requested_by, decided_by, decided_at)
+         VALUES ($1, $2, $3, 'active', 'shared', 1, true, $4, $4, now()) RETURNING ",
+        team_columns!()
+    ))
+    .bind(Uuid::new_v4())
+    .bind(&name)
+    .bind(&slug)
+    .bind(admin.id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| if is_unique_violation(&e, "teams_slug_idx") { ApiError::TeamNameTaken } else { e.into() })?;
+    let new = NewAccess { kind: AccessKind::Shared, owner_id: None, label: "", hint: "" };
+    let (access_id, username) = insert_access(&mut tx, &state, &team, new, admin.id).await?;
+    tx.commit().await?;
+    tracing::info!(team = %team.slug, username, by = %admin.email, "virtual team created");
+    let by = Actor::Account(&admin);
+    audit::record(&state.db, by, AuditAction::VirtualTeamCreated, Target::team(&team), Details::new()).await;
+    let details = Details::new().text(Detail::Kind, AccessKind::Shared.as_str());
+    audit::record(&state.db, by, AuditAction::AccessCreated, Target::in_team(&team, &username), details).await;
+    // Its group joins TAK Server's enrollment profile and its account the directory.
+    let synced = apply_change(&state).await;
+    Ok((StatusCode::CREATED, Json(json!({ "team": team, "access_id": access_id, "synced": synced }))))
 }
 
 /// E-mail and language of the account that requested a team, unless it was deleted.
@@ -167,6 +217,10 @@ pub async fn update_team(
         .fetch_optional(&mut *tx)
         .await?;
     let team = team.ok_or(ApiError::NotFound)?;
+    // A virtual team has no member to count.
+    if team.is_virtual && cap.is_some() {
+        return Err(ApiError::InvalidInput);
+    }
     let new_status = match (body.suspended, team.status.as_str()) {
         (Some(true), "active") => Some("suspended"),
         (Some(false), "suspended") => Some("active"),

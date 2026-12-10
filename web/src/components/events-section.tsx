@@ -163,7 +163,7 @@ function TeamPicker({ teams, chosen, onChange }: { teams: TeamChoice[]; chosen: 
             <li key={team.id}>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="size-4 accent-primary" checked={chosen.has(team.id)} onChange={(e) => toggle(team.id, e.target.checked)} />
-                {team.name}
+                {team.is_virtual ? t("team.virtual.named", { team: team.name }) : team.name}
               </label>
             </li>
           ))}

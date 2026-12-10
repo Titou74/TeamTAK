@@ -18,7 +18,7 @@ use teamtak_core::names::{access_username, AccessKind};
 use teamtak_core::package::{
     atak_enroll_uri, build_client_store, build_connection_zip, itak_qr, ClientStore, ConnectionPackage, PackageLayout,
 };
-use teamtak_core::policy::{can, kind_allowed_in_mode, AccessRef, Action};
+use teamtak_core::policy::{can, kind_allowed_in_team, AccessRef, Action};
 use teamtak_core::{generate_tak_password, random_string, UNAMBIGUOUS};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -28,7 +28,7 @@ use crate::auth::{Account, CurrentAccount};
 use crate::error::{ApiError, ApiResult};
 use crate::reconciler::{sync_certificates, Trigger, PASSWORD_CONTEXT};
 use crate::state::SharedState;
-use crate::teams::{apply_change, team_context, TeamContext};
+use crate::teams::{apply_change, team_context, Team, TeamContext};
 
 const P12_CONTEXT: &str = "tak_certificates.p12";
 const P12_PASSWORD_CONTEXT: &str = "tak_certificates.p12_password";
@@ -198,6 +198,69 @@ pub async fn retire_accesses(
     Ok(usernames.len() as u64)
 }
 
+/// An access to create in a team.
+pub(crate) struct NewAccess<'a> {
+    pub kind: AccessKind,
+    /// Individual access: the member it is for.
+    pub owner_id: Option<Uuid>,
+    /// External access: who it is for.
+    pub label: &'a str,
+    /// What its username is made of besides the team's slug: the member's e-mail, or the
+    /// label of an external access.
+    pub hint: &'a str,
+}
+
+/// Writes a new access of `team` in `tx`, with a password and a username nobody has or had.
+/// Returns its id and that username. The directory account follows through the
+/// reconciliation, once the transaction is committed.
+pub(crate) async fn insert_access(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &SharedState,
+    team: &Team,
+    new: NewAccess<'_>,
+    created_by: Uuid,
+) -> ApiResult<(Uuid, String)> {
+    let password = generate_tak_password();
+    let password_enc = state.secrets.seal(PASSWORD_CONTEXT, password.as_bytes());
+    // One at a time, so two requests cannot pick the same username.
+    sqlx::query("SELECT pg_advisory_xact_lock(7205001)").execute(&mut **tx).await?;
+    let mut username = None;
+    for attempt in 0..100 {
+        let candidate = access_username(&team.slug, new.kind, new.hint, attempt);
+        let (taken,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM tak_accesses WHERE username = $1) OR EXISTS (SELECT 1 FROM retired_usernames WHERE username = $1)",
+        )
+        .bind(&candidate)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !taken && candidate != state.config.tak.api_cert_name {
+            username = Some(candidate);
+            break;
+        }
+    }
+    let username = username.ok_or(ApiError::Internal)?;
+    let id = Uuid::new_v4();
+    let inserted = sqlx::query(
+        "INSERT INTO tak_accesses (id, team_id, kind, account_id, label, username, password_enc, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(id)
+    .bind(team.id)
+    .bind(new.kind.as_str())
+    .bind(new.owner_id)
+    .bind(new.label)
+    .bind(&username)
+    .bind(&password_enc)
+    .bind(created_by)
+    .execute(&mut **tx)
+    .await;
+    match inserted {
+        Ok(_) => Ok((id, username)),
+        Err(sqlx::Error::Database(db)) if db.is_unique_violation() => Err(ApiError::AccessExists),
+        Err(e) => Err(e.into()),
+    }
+}
+
 #[derive(Deserialize)]
 pub struct CreateAccessBody {
     kind: AccessKind,
@@ -218,7 +281,7 @@ pub async fn create_access(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let ctx = team_context(&state, team_id, &account).await?;
     ctx.team.require_active()?;
-    if !kind_allowed_in_mode(ctx.team.mode(), body.kind) {
+    if !kind_allowed_in_team(ctx.team.mode(), ctx.team.is_virtual, body.kind) {
         return Err(ApiError::AccessKindNotAllowed);
     }
     let owner_id = match body.kind {
@@ -249,46 +312,9 @@ pub async fn create_access(
         }
     };
 
-    let password = generate_tak_password();
-    let password_enc = state.secrets.seal(PASSWORD_CONTEXT, password.as_bytes());
     let mut tx = state.db.begin().await?;
-    // One at a time, so two requests cannot pick the same username.
-    sqlx::query("SELECT pg_advisory_xact_lock(7205001)").execute(&mut *tx).await?;
-    let mut username = None;
-    for attempt in 0..100 {
-        let candidate = access_username(&ctx.team.slug, body.kind, &hint, attempt);
-        let (taken,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM tak_accesses WHERE username = $1) OR EXISTS (SELECT 1 FROM retired_usernames WHERE username = $1)",
-        )
-        .bind(&candidate)
-        .fetch_one(&mut *tx)
-        .await?;
-        if !taken && candidate != state.config.tak.api_cert_name {
-            username = Some(candidate);
-            break;
-        }
-    }
-    let username = username.ok_or(ApiError::Internal)?;
-    let id = Uuid::new_v4();
-    let inserted = sqlx::query(
-        "INSERT INTO tak_accesses (id, team_id, kind, account_id, label, username, password_enc, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-    )
-    .bind(id)
-    .bind(team_id)
-    .bind(body.kind.as_str())
-    .bind(owner_id)
-    .bind(&label)
-    .bind(&username)
-    .bind(&password_enc)
-    .bind(account.id)
-    .execute(&mut *tx)
-    .await;
-    match inserted {
-        Ok(_) => {}
-        Err(sqlx::Error::Database(db)) if db.is_unique_violation() => return Err(ApiError::AccessExists),
-        Err(e) => return Err(e.into()),
-    }
+    let new = NewAccess { kind: body.kind, owner_id, label: &label, hint: &hint };
+    let (id, username) = insert_access(&mut tx, &state, &ctx.team, new, account.id).await?;
     tx.commit().await?;
     tracing::info!(team = %ctx.team.slug, username, kind = body.kind.as_str(), by = %account.email, "access created");
     let details = Details::new().text(Detail::Kind, body.kind.as_str());

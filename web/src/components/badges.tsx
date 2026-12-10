@@ -37,6 +37,12 @@ export function RoleBadge({ role }: { role: TeamRole }) {
   return <Badge variant={role === "leader" ? "secondary" : "outline"}>{t(`role.${role}`)}</Badge>;
 }
 
+/** In place of the connection mode, for a team without members that holds one shared access. */
+export function VirtualBadge() {
+  const { t } = useTranslation();
+  return <Badge variant="secondary">{t("team.virtual.badge")}</Badge>;
+}
+
 export function ModeBadge({ mode }: { mode: TeamMode }) {
   const { t } = useTranslation();
   return <Badge variant="outline">{t(`mode.${mode}.name`)}</Badge>;

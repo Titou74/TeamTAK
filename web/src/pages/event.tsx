@@ -196,7 +196,7 @@ function AddTeamDialog({ event, actions, candidates, onClose, reload }: { event:
               <option value="">{candidates.length > 0 ? t("events.invite.placeholder") : assigns ? t("events.assign.noOtherTeam") : t("events.invite.noTeam")}</option>
               {candidates.map((candidate) => (
                 <option key={candidate.id} value={candidate.id}>
-                  {candidate.name}
+                  {candidate.is_virtual ? t("team.virtual.named", { team: candidate.name }) : candidate.name}
                 </option>
               ))}
             </Select>
@@ -671,7 +671,7 @@ export function AdminEventPage() {
   const event = query.data;
   const teamsQuery = useQuery({ queryKey: ["admin", "teams"], queryFn: api.adminTeams, enabled: event?.permissions.manage ?? false });
   // The teams an administrator can put in an event: the active ones.
-  const activeTeams = (teamsQuery.data?.teams ?? []).filter((team) => team.status === "active").map(({ id, name }) => ({ id, name }));
+  const activeTeams = (teamsQuery.data?.teams ?? []).filter((team) => team.status === "active").map(({ id, name, is_virtual }) => ({ id, name, is_virtual }));
   const reload = useReload(eventKey);
   useEventClock(event ? [event] : undefined, () => queryClient.invalidateQueries({ queryKey: eventKey }));
 

@@ -710,7 +710,9 @@ pub async fn get_team_event(
 }
 
 /// `GET /api/teams/{id}/invitable-teams`: the names of the other active teams, for a leader
-/// to pick the ones to invite. Nothing else about them is given out.
+/// to pick the ones to invite. Nothing else about them is given out. Virtual teams are not
+/// among them: they have nobody to answer an invitation, and only take part in the events
+/// the administrators organise.
 pub async fn invitable_teams(
     State(state): State<SharedState>,
     CurrentAccount(account): CurrentAccount,
@@ -720,7 +722,7 @@ pub async fn invitable_teams(
     ctx.require(Action::ListInvitableTeams)?;
     ctx.team.require_active()?;
     let teams: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT id, name FROM teams WHERE status = 'active' AND id <> $1 ORDER BY lower(name), id")
+        sqlx::query_as("SELECT id, name FROM teams WHERE status = 'active' AND NOT is_virtual AND id <> $1 ORDER BY lower(name), id")
             .bind(team_id)
             .fetch_all(&state.db)
             .await?;
@@ -1078,8 +1080,9 @@ pub async fn invite_team(
     if body.team_id == team_id {
         return Err(ApiError::TeamAlreadyInEvent);
     }
-    // Only an active team can be invited; any other does not exist for the caller.
-    let invited: Option<(String,)> = sqlx::query_as("SELECT name FROM teams WHERE id = $1 AND status = 'active'")
+    // Only an active team can be invited, and not a virtual one, which nobody could answer
+    // for; any other does not exist for the caller.
+    let invited: Option<(String,)> = sqlx::query_as("SELECT name FROM teams WHERE id = $1 AND status = 'active' AND NOT is_virtual")
         .bind(body.team_id)
         .fetch_optional(&state.db)
         .await?;
@@ -1339,7 +1342,7 @@ pub async fn admin_list_events(State(state): State<SharedState>, AdminAccount(ac
             .await?;
     let mut events: Vec<(EventRow, Option<Relation>)> = rows.into_iter().map(|e| (e, None)).collect();
     sort_events(&mut events, now);
-    let admin = Actor { is_admin: true, team_role: None };
+    let admin = Actor::on_platform(true);
     Ok(Json(json!({ "events": views(&state, &events, None, &account, admin, now).await? })))
 }
 
@@ -1350,7 +1353,7 @@ pub async fn admin_get_event(
     Path(event_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let event = event_row(&state, event_id).await?;
-    let admin = Actor { is_admin: true, team_role: None };
+    let admin = Actor::on_platform(true);
     let mut view = views(&state, &[(event, None)], None, &account, admin, clock_now()).await?;
     Ok(Json(view.remove(0)))
 }
@@ -1362,7 +1365,7 @@ pub async fn admin_cancel_event(
     AdminAccount(admin): AdminAccount,
     Path(event_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let actor = Actor { is_admin: true, team_role: None };
+    let actor = Actor::on_platform(true);
     if !can(actor, Action::CancelEvent) {
         return Err(ApiError::Forbidden);
     }
@@ -1389,7 +1392,7 @@ pub struct AdminCreateEventBody {
 
 /// Refuses unless the caller may organise events.
 fn require_organizer() -> ApiResult<()> {
-    let actor = Actor { is_admin: true, team_role: None };
+    let actor = Actor::on_platform(true);
     if can(actor, Action::OrganizeEvent) {
         Ok(())
     } else {
@@ -2114,7 +2117,7 @@ pub async fn admin_event_placements(
     AdminAccount(_admin): AdminAccount,
     Path(event_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let actor = Actor { is_admin: true, team_role: None };
+    let actor = Actor::on_platform(true);
     if !can(actor, Action::ViewEventComposition) {
         return Err(ApiError::Forbidden);
     }
@@ -2534,9 +2537,9 @@ mod tests {
     use time::macros::datetime;
 
     const NOW: OffsetDateTime = datetime!(2026-11-20 10:00 UTC);
-    const LEADER: Actor = Actor { is_admin: false, team_role: Some(TeamRole::Leader) };
-    const MEMBER: Actor = Actor { is_admin: false, team_role: Some(TeamRole::Member) };
-    const ADMIN: Actor = Actor { is_admin: true, team_role: None };
+    const LEADER: Actor = Actor::in_team(false, Some(TeamRole::Leader));
+    const MEMBER: Actor = Actor::in_team(false, Some(TeamRole::Member));
+    const ADMIN: Actor = Actor::on_platform(true);
 
     fn event(start_hours: i64, end_hours: i64) -> EventRow {
         EventRow {
@@ -2789,7 +2792,7 @@ mod tests {
         composition.team_placements.insert(BRAVO, Placement::Group(RED));
         // An administrator on the page of a team that takes part reads that team's page: one
         // who plays in the event, as a leader or a member of the team, too.
-        let admin_who_plays = Actor { is_admin: true, team_role: Some(TeamRole::Leader) };
+        let admin_who_plays = Actor::in_team(true, Some(TeamRole::Leader));
         for actor in [LEADER, MEMBER, ADMIN, admin_who_plays] {
             // Bravo, alone in the second group: not the host, which plays in the first.
             let red = view_of(&event(-1, 2), &composition, Some(Relation::Accepted), actor);

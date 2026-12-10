@@ -128,6 +128,14 @@
   "team": {
     "channel": "Canal TAK : {{slug}}",
     "notFound": "Cette équipe n'existe pas, ou vous n'en êtes pas membre.",
+    "virtual": {
+      "badge": "Équipe virtuelle",
+      "named": "{{team}} (virtuelle)",
+      "title": "Équipe virtuelle",
+      "text": "Cette équipe n'a aucun membre : elle sert à donner un accès TAK à des personnes qui n'ont pas de compte sur la plateforme. Elle porte un seul accès, partagé, que les administrateurs distribuent. Pour qu'elle rencontre d'autres équipes, mettez-la dans un événement que vous organisez, dans Administration › Événements.",
+      "access": "Un seul compte TAK et un seul zip pour toutes les personnes à qui vous le donnez. Si un téléphone est perdu ou si quelqu'un doit être écarté, régénérez l'accès : tous les appareils qui l'utilisent sont déconnectés et le nouveau zip doit être redistribué.",
+      "deleteHelp": "Supprime l'équipe virtuelle et son accès TAK. Elle est retirée des événements auxquels elle participe."
+    },
     "tabs": {
       "label": "Rubriques de l'équipe {{team}}",
       "access": "Accès",
@@ -958,7 +966,19 @@
       "suspendText": "Le groupe de l'équipe est retiré du serveur TAK : ses appareils sont déconnectés et ne voient plus personne jusqu'à la réactivation. Les comptes et les certificats sont conservés.",
       "suspended": "{{team}} est suspendue.",
       "resumed": "{{team}} est de nouveau active.",
-      "deleteFor": "Supprimer {{team}}"
+      "deleteFor": "Supprimer {{team}}",
+      "virtual": {
+        "open": "Créer une équipe virtuelle",
+        "hint": "Une équipe virtuelle donne un accès TAK à des personnes qui n'ont pas de compte sur la plateforme : elle n'a aucun membre et porte un seul accès, partagé, que vous distribuez. Vous la mettez dans les événements que vous organisez comme n'importe quelle équipe.",
+        "title": "Créer une équipe virtuelle",
+        "description": "L'équipe est active immédiatement, avec son unique accès TAK. Elle n'a aucun membre et ne devient jamais une équipe ordinaire. Son nom est aussi son canal TAK : il ne peut pas être changé, ni redonné une fois l'équipe supprimée.",
+        "name": "Nom de l'équipe",
+        "nameHelp": "Entre 2 et 60 caractères.",
+        "channel": "Canal TAK : {{slug}}",
+        "submit": "Créer",
+        "created": "{{team}} est créée, avec son accès TAK.",
+        "noAccount": "Équipe virtuelle, sans membre"
+      }
     },
     "events": {
       "title_one": "{{count}} événement",
@@ -1601,6 +1621,7 @@
       "account_deleted": "Compte supprimé par un administrateur",
       "team_requested": "Équipe demandée",
       "team_created": "Équipe créée (sans validation)",
+      "virtual_team_created": "Équipe virtuelle créée",
       "team_approved": "Demande d'équipe approuvée",
       "team_rejected": "Demande d'équipe refusée",
       "team_cap_changed": "Plafond de membres modifié",

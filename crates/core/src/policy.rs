@@ -8,6 +8,32 @@ use crate::names::AccessKind;
 pub struct Actor {
     pub is_admin: bool,
     pub team_role: Option<TeamRole>,
+    /// True when the team the action concerns is a virtual one: a team the administrators
+    /// created for people who have no account. Nobody is a member of it.
+    pub virtual_team: bool,
+}
+
+impl Actor {
+    /// The caller outside any team: what they may do on the platform itself.
+    pub const fn on_platform(is_admin: bool) -> Self {
+        Self { is_admin, team_role: None, virtual_team: false }
+    }
+
+    /// The caller in an ordinary team, with the role they have in it, if any.
+    pub const fn in_team(is_admin: bool, team_role: Option<TeamRole>) -> Self {
+        Self { is_admin, team_role, virtual_team: false }
+    }
+
+    /// The caller in front of a virtual team, where nobody has a role.
+    pub const fn before_virtual_team(is_admin: bool) -> Self {
+        Self { is_admin, team_role: None, virtual_team: true }
+    }
+
+    /// A virtual team holds one shared access, and the administrators are the ones who hand
+    /// it out: on it, they stand where the leaders of an ordinary team do.
+    fn keeps_virtual_access(self, access: AccessRef) -> bool {
+        self.is_admin && self.virtual_team && access.kind == AccessKind::Shared
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -161,6 +187,13 @@ pub struct VideoStreamRef {
 /// - A member sees the team, uses the shared access, and handles their own individual access.
 /// - An account outside the team can do nothing with it.
 ///
+/// A virtual team is the exception to the first point. The administrators create it to give
+/// a TAK access to people who have no account on the platform; it has no member, so nobody
+/// but them could hold its credentials. They create, see, regenerate and remove its one
+/// shared access, and nothing else exists in it: no member, no invitation, no other access,
+/// no event of its own, no video stream, no map choice, no file. It only takes part in the
+/// events the administrators organise.
+///
 /// Cross-team events follow the same pattern, the team being the one the caller acts for:
 /// - a leader creates events for their team, runs the ones it hosts, and answers the
 ///   invitations it receives; a leader also sees the names of the other teams, to invite them;
@@ -207,12 +240,12 @@ pub fn can(actor: Actor, action: Action) -> bool {
         Action::UseAccess(a) => match actor.team_role {
             Some(Leader) => true,
             Some(Member) => a.kind == AccessKind::Shared || (a.kind == AccessKind::Individual && a.owned_by_actor),
-            None => false,
+            None => actor.keeps_virtual_access(a),
         },
         Action::CreateAccess(a) | Action::ManageAccess(a) => match actor.team_role {
             Some(Leader) => true,
             Some(Member) => a.kind == AccessKind::Individual && a.owned_by_actor,
-            None => false,
+            None => actor.keeps_virtual_access(a),
         },
         Action::ViewEvents => actor.is_admin || actor.team_role.is_some(),
         Action::ViewEventInvitations => actor.is_admin || actor.team_role == Some(Leader),
@@ -251,6 +284,16 @@ pub fn kind_allowed_in_mode(mode: AccessKind, kind: AccessKind) -> bool {
     }
 }
 
+/// Which kinds of access a team may hold. A virtual team holds its shared access and no
+/// other: an external access is a guest of a team's members, and it has none.
+pub fn kind_allowed_in_team(mode: AccessKind, is_virtual: bool, kind: AccessKind) -> bool {
+    if is_virtual {
+        kind == AccessKind::Shared
+    } else {
+        kind_allowed_in_mode(mode, kind)
+    }
+}
+
 /// A team's member cap covers its members and its pending invitations, so a leader cannot
 /// promise more seats than the team has.
 pub fn seats_left(member_cap: i64, members: i64, pending_invitations: i64) -> i64 {
@@ -261,10 +304,10 @@ pub fn seats_left(member_cap: i64, members: i64, pending_invitations: i64) -> i6
 mod tests {
     use super::*;
 
-    const ADMIN: Actor = Actor { is_admin: true, team_role: None };
-    const LEADER: Actor = Actor { is_admin: false, team_role: Some(TeamRole::Leader) };
-    const MEMBER: Actor = Actor { is_admin: false, team_role: Some(TeamRole::Member) };
-    const OUTSIDER: Actor = Actor { is_admin: false, team_role: None };
+    const ADMIN: Actor = Actor::on_platform(true);
+    const LEADER: Actor = Actor::in_team(false, Some(TeamRole::Leader));
+    const MEMBER: Actor = Actor::in_team(false, Some(TeamRole::Member));
+    const OUTSIDER: Actor = Actor::on_platform(false);
 
     fn access(kind: AccessKind, own: bool) -> AccessRef {
         AccessRef { kind, owned_by_actor: own }
@@ -352,7 +395,7 @@ mod tests {
         assert!(!can(MEMBER, Action::ViewTeamDevices));
         assert!(!can(MEMBER, Action::ViewAllDevices));
         // An administrator who also leads a team keeps both views.
-        let both = Actor { is_admin: true, team_role: Some(TeamRole::Leader) };
+        let both = Actor::in_team(true, Some(TeamRole::Leader));
         assert!(can(both, Action::ViewAllDevices) && can(both, Action::ViewTeamDevices));
     }
 
@@ -432,6 +475,49 @@ mod tests {
     }
 
     #[test]
+    fn administrators_hold_the_one_access_of_a_virtual_team_and_nothing_else_exists_in_it() {
+        let admin = Actor::before_virtual_team(true);
+        let shared = access(AccessKind::Shared, false);
+        assert!(can(admin, Action::ViewTeam));
+        assert!(can(admin, Action::ManageTeam), "an administrator deletes it");
+        for action in [Action::CreateAccess(shared), Action::UseAccess(shared), Action::ManageAccess(shared)] {
+            assert!(can(admin, action), "{action:?}");
+        }
+        for kind in [AccessKind::External, AccessKind::Individual] {
+            for owned in [false, true] {
+                let other = access(kind, owned);
+                for action in [Action::CreateAccess(other), Action::UseAccess(other), Action::ManageAccess(other)] {
+                    assert!(!can(admin, action), "one shared access, no other: {action:?}");
+                }
+            }
+        }
+        // What a team's members do has nobody to do it.
+        for action in [
+            Action::ManageMembers,
+            Action::CreateEvent,
+            Action::ListInvitableTeams,
+            Action::ManageEvent,
+            Action::AnswerEventInvitation,
+            Action::CreateVideoStream,
+            Action::UseVideoStream,
+            Action::ManageVideoStream(VideoStreamRef { declared_by_actor: true }),
+            Action::ChooseTeamMaps,
+            Action::UseTeamFiles,
+        ] {
+            assert!(!can(admin, action), "{action:?}");
+        }
+        // It takes part in the events the administrators organise, and they see its devices.
+        for action in [Action::ViewEvents, Action::OrganizeEvent, Action::ViewTeamDevices] {
+            assert!(can(admin, action), "{action:?}");
+        }
+        // Whoever is not an administrator has nothing to do with it.
+        let other = Actor::before_virtual_team(false);
+        for action in [Action::ViewTeam, Action::ManageTeam, Action::UseAccess(shared), Action::CreateAccess(shared), Action::ViewEvents] {
+            assert!(!can(other, action), "{action:?}");
+        }
+    }
+
+    #[test]
     fn leader_manages_team_and_all_accesses() {
         assert!(!can(LEADER, Action::AdministerPlatform));
         assert!(can(LEADER, Action::ManageMembers));
@@ -472,6 +558,17 @@ mod tests {
         assert!(!kind_allowed_in_mode(AccessKind::Individual, AccessKind::Shared));
         assert!(kind_allowed_in_mode(AccessKind::Individual, AccessKind::External));
         assert!(kind_allowed_in_mode(AccessKind::Shared, AccessKind::External));
+    }
+
+    #[test]
+    fn a_virtual_team_holds_a_shared_access_only() {
+        assert!(kind_allowed_in_team(AccessKind::Shared, true, AccessKind::Shared));
+        assert!(!kind_allowed_in_team(AccessKind::Shared, true, AccessKind::External));
+        assert!(!kind_allowed_in_team(AccessKind::Shared, true, AccessKind::Individual));
+        // An ordinary team follows its mode.
+        assert!(kind_allowed_in_team(AccessKind::Shared, false, AccessKind::External));
+        assert!(kind_allowed_in_team(AccessKind::Individual, false, AccessKind::Individual));
+        assert!(!kind_allowed_in_team(AccessKind::Individual, false, AccessKind::Shared));
     }
 
     #[test]
