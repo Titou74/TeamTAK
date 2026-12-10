@@ -559,6 +559,37 @@
         "choose": "Choose the maps",
         "none": "No map chosen for this event."
       },
+      "files": {
+        "title": "Data packages",
+        "description": "Send one data package to several groups at once, instead of going through each team: the teams of the groups you pick find it in ATAK, among the server's data packages.",
+        "none": "No data package sent to the groups of this event.",
+        "everyGroup": "Every group",
+        "toEvery": "every group of the event",
+        "noGroupLeft": "Group deleted",
+        "noGroupLeftHelp": "The groups it was sent to were deleted: no device of the event gets it any more.",
+        "sentBy": "sent by {{name}}",
+        "sent": "{{name}} sent to {{groups}}",
+        "sentWrapped": "Sent to {{groups}} as the data package {{name}}",
+        "scheduledHelp": "The event has not started: the devices will find these data packages when it does.",
+        "help": "A group added later has none of the data packages already sent: send them to it again. The files the teams send to their own group are not listed here.",
+        "deleteText": "It leaves TAK Server for every group at once. Devices that downloaded it keep it.",
+        "send": {
+          "action": "Send a data package",
+          "title": "Send a data package to the groups of “{{event}}”",
+          "description": "Up to {{size}}. One upload for every group ticked. A file that is not a data package (a PDF, a KML, a picture) is wrapped in one so that ATAK can import it.",
+          "file": "File",
+          "pick": "Choose a file",
+          "change": "Choose another file",
+          "groups": "Groups that get it",
+          "noTeam": "No team yet",
+          "noGroup": "Tick at least one group.",
+          "oneGroup": "The event has a single group: every team of it gets the package.",
+          "observers": "Observers have the channels of every group: they see each data package, whatever the group picked.",
+          "submitEvery": "Send to every group",
+          "submit_one": "Send to {{count}} group",
+          "submit_other": "Send to {{count}} groups"
+        }
+      },
       "stop": {
         "title": "Stop the event",
         "titleLeave": "Take part no longer"
@@ -832,7 +863,8 @@
     "elsewhereHelp": "Also stored for channels your team does not have: a device that observes sent it to every group it watches.",
     "sender": {
       "teamtak": "sent by {{name}} through TeamTAK",
-      "tak": "sent by {{name}}"
+      "tak": "sent by {{name}}",
+      "event": "sent by the organisers of the event “{{name}}”"
     },
     "packages": {
       "tab_one": "Data packages ({{count}})",

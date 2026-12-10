@@ -575,6 +575,38 @@
         "choose": "Choisir les cartes",
         "none": "Aucune carte choisie pour cet événement."
       },
+      "files": {
+        "title": "Data packages",
+        "description": "Envoyez un data package à plusieurs groupes en une fois, au lieu de passer par chaque équipe : les équipes des groupes choisis le trouvent dans ATAK, parmi les data packages du serveur.",
+        "none": "Aucun data package envoyé aux groupes de cet événement.",
+        "everyGroup": "Tous les groupes",
+        "toEvery": "tous les groupes de l'événement",
+        "noGroupLeft": "Groupe supprimé",
+        "noGroupLeftHelp": "Les groupes auxquels il a été envoyé ont été supprimés : plus aucun appareil de l'événement ne le reçoit.",
+        "sentBy": "envoyé par {{name}}",
+        "sent": "{{name}} envoyé à {{groups}}",
+        "sentWrapped": "Envoyé à {{groups}} dans le data package {{name}}",
+        "scheduledHelp": "L'événement n'a pas commencé : les appareils trouveront ces data packages à son début.",
+        "help": "Un groupe ajouté plus tard n'a pas les data packages déjà envoyés : envoyez-les-lui de nouveau. Les fichiers que les équipes envoient elles-mêmes à leur groupe ne sont pas listés ici.",
+        "deleteText": "Il quitte TAK Server pour tous les groupes à la fois. Les appareils qui l'ont téléchargé le gardent.",
+        "send": {
+          "action": "Envoyer un data package",
+          "title": "Envoyer un data package aux groupes de « {{event}} »",
+          "description": "Jusqu'à {{size}}. Un seul envoi pour tous les groupes cochés. Un fichier qui n'est pas un data package (PDF, KML, image) est emballé dans un data package pour qu'ATAK puisse l'importer.",
+          "file": "Fichier",
+          "pick": "Choisir un fichier",
+          "change": "Choisir un autre fichier",
+          "groups": "Groupes qui le reçoivent",
+          "noTeam": "Aucune équipe pour l'instant",
+          "noGroup": "Cochez au moins un groupe.",
+          "oneGroup": "L'événement n'a qu'un groupe : toutes ses équipes le reçoivent.",
+          "observers": "Les observateurs ont les canaux de tous les groupes : ils voient chaque data package, quel que soit le groupe choisi.",
+          "submitEvery": "Envoyer à tous les groupes",
+          "submit_one": "Envoyer à {{count}} groupe",
+          "submit_many": "Envoyer à {{count}} groupes",
+          "submit_other": "Envoyer à {{count}} groupes"
+        }
+      },
       "stop": {
         "title": "Arrêter l'événement",
         "titleLeave": "Ne plus participer"
@@ -856,7 +888,8 @@
     "elsewhereHelp": "Aussi enregistré pour des canaux que votre équipe n'a pas : un appareil qui observe l'a envoyé à tous les groupes qu'il observe.",
     "sender": {
       "teamtak": "envoyé par {{name}} via TeamTAK",
-      "tak": "envoyé par {{name}}"
+      "tak": "envoyé par {{name}}",
+      "event": "envoyé par l'organisation de l'événement « {{name}} »"
     },
     "packages": {
       "tab_one": "Data packages ({{count}})",

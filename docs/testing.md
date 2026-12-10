@@ -130,7 +130,13 @@ sees and downloads the files of every group and sends nothing to the event, nor 
 a group it watches; that what a device that observes sends is stored for every channel it
 watches, shown to each team with the channel it has and a mark that there are others, and
 removed by its own team only, for everyone; and that a team moved to another group sees the files
-of its new group.
+of its new group. For the data packages of an event they prove that its organisers, and nobody
+else, send one package to every group or to the groups they name, listed once to the devices of
+those groups and not to the others; that each team is shown it as sent by the organisers and
+cannot remove it; that the organisers download it and remove it for every group at once, also
+once the event is over, when nothing more is sent; that a package an administrator sends ahead
+of the start is listed by the devices from the start; and that a channel a package went to is
+not given back when its group is deleted before the start, while one nothing was sent to is.
 
 For the deletion of an account they prove that an administrator cannot delete their own account,
 a team's only leader or an unknown one, and that nobody else can delete any; that once deleted, the

@@ -7,6 +7,7 @@ mod auth;
 mod channels;
 mod config;
 mod error;
+mod event_files;
 mod events;
 mod files;
 mod locale;
@@ -101,7 +102,9 @@ fn body_limit(request: &Request, file_limit: u64) -> usize {
     let path = path.strip_prefix("/api").unwrap_or(path);
     let post = request.method() == Method::POST;
     let map_upload = path == "/admin/map-sources" || (path.starts_with("/teams/") && path.ends_with("/map-sources"));
-    let file_upload = path.starts_with("/teams/") && path.ends_with("/files");
+    // A team's files and a mission's, and the data packages of an event (from its host team,
+    // or from the administration area).
+    let file_upload = (path.starts_with("/teams/") || path.starts_with("/admin/events/")) && path.ends_with("/files");
     if post && map_upload {
         MAX_UPLOAD_BODY_BYTES
     } else if post && file_upload {
@@ -237,6 +240,9 @@ fn api_router(state: SharedState) -> Router {
         .route("/teams/{id}/missions/{mission}/files/{hash}", delete(files::remove_from_mission))
         .route("/teams/{id}/missions/{mission}/files/{hash}/content", get(files::download_mission_file))
         .route("/teams/{id}/events/{event_id}/maps", get(events::event_maps).put(events::set_event_maps))
+        .route("/teams/{id}/events/{event_id}/files", get(event_files::event_files).post(event_files::send_event_file))
+        .route("/teams/{id}/events/{event_id}/files/{key}", delete(event_files::delete_event_file))
+        .route("/teams/{id}/events/{event_id}/files/{key}/content", get(event_files::event_file_content))
         .route("/invitations/{id}/answer", post(teams::answer_invitation))
         .route("/accesses/{id}", get(accesses::access_detail).delete(accesses::delete_access))
         .route("/accesses/{id}/package/{form}", get(accesses::access_package))
@@ -260,6 +266,9 @@ fn api_router(state: SharedState) -> Router {
         )
         .route("/admin/events/{id}/streams/{stream_id}", put(events::admin_set_stream_audience))
         .route("/admin/events/{id}/maps", get(events::admin_event_maps).put(events::admin_set_event_maps))
+        .route("/admin/events/{id}/files", get(event_files::admin_event_files).post(event_files::admin_send_event_file))
+        .route("/admin/events/{id}/files/{key}", delete(event_files::admin_delete_event_file))
+        .route("/admin/events/{id}/files/{key}/content", get(event_files::admin_event_file_content))
         .route("/admin/map-sources", get(maps::admin_catalogue).post(maps::upload))
         .route("/admin/map-sources/suggestions", post(maps::add_suggestions))
         .route("/admin/map-sources/{id}", delete(maps::remove_source))
@@ -519,6 +528,9 @@ mod tests {
     fn uploads_get_their_own_limits() {
         let request = |method: Method, path: &str| Request::builder().method(method).uri(path).body(axum::body::Body::empty()).unwrap();
         assert_eq!(body_limit(&request(Method::POST, "/api/teams/x/files"), 5_000_000), 5_000_000);
+        assert_eq!(body_limit(&request(Method::POST, "/api/teams/x/events/y/files?name=a.zip"), 5_000_000), 5_000_000);
+        assert_eq!(body_limit(&request(Method::POST, "/api/admin/events/y/files"), 5_000_000), 5_000_000);
+        assert_eq!(body_limit(&request(Method::POST, "/api/admin/events/y/groups"), 5_000_000), MAX_BODY_BYTES);
         assert_eq!(body_limit(&request(Method::POST, "/api/admin/map-sources"), 5_000_000), MAX_UPLOAD_BODY_BYTES);
         assert_eq!(body_limit(&request(Method::POST, "/api/auth/request-code"), 5_000_000), MAX_BODY_BYTES);
         assert_eq!(body_limit(&request(Method::GET, "/api/teams/x/files"), 5_000_000), MAX_BODY_BYTES);

@@ -23,13 +23,17 @@
 //!   accesses), never another team's file;
 //! - an upload always names its group: without one, a file sent with the administrator's
 //!   certificate would be stored for every group. A team sends to the channels it plays in,
-//!   never to those it only observes.
+//!   never to those it only observes;
+//! - the organisers of an event send one data package to several of its groups at once
+//!   ([`event_file_channels`]): one upload stored for the channels of the groups they pick.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use crate::events::GroupChannel;
 
 /// Keyword of the data packages ATAK lists among the server's (and sends with).
 pub const DATA_PACKAGE_KEYWORD: &str = "missionpackage";
@@ -214,6 +218,20 @@ pub struct FileRef {
 /// Whether the caller may remove a file (from Enterprise Sync, or from a mission).
 pub fn may_remove(file: FileRef) -> bool {
     file.sent_by_caller || (file.caller_is_leader && file.sent_by_team)
+}
+
+/// The channels a data package of an event's organisers is stored for: those of the groups
+/// they picked, in the order of the event's groups, or of every group when they picked
+/// none. One upload names them all, so TAK Server lists the package once to a device that
+/// has several of them (an observer). `None` when a picked group is not one of the event's,
+/// or when the event has no group: a file is never sent without naming its groups.
+pub fn event_file_channels(groups: &[GroupChannel], picked: &[Uuid]) -> Option<Vec<String>> {
+    if picked.iter().any(|id| !groups.iter().any(|g| g.id == *id)) {
+        return None;
+    }
+    let channels: Vec<String> =
+        groups.iter().filter(|g| picked.is_empty() || picked.contains(&g.id)).map(|g| g.channel.clone()).collect();
+    (!channels.is_empty()).then_some(channels)
 }
 
 /// A file name kept as sent, without directories or control characters, and not too long;
@@ -407,6 +425,26 @@ mod tests {
         assert!(!r(false, false, true), "a member, what someone else of the team sent");
         assert!(r(true, false, true), "a leader, what the team sent");
         assert!(!r(true, false, false), "never another team's file");
+    }
+
+    #[test]
+    fn the_organisers_of_an_event_send_to_every_group_or_to_those_they_pick() {
+        let group = |n: u128, channel: &str| GroupChannel { id: Uuid::from_u128(n), channel: channel.into() };
+        let event = [group(1, "evt-drill-261210"), group(2, "evt-drill-261210-red"), group(3, "evt-drill-261210-staff")];
+        let id = Uuid::from_u128;
+        assert_eq!(
+            event_file_channels(&event, &[]).unwrap(),
+            ["evt-drill-261210", "evt-drill-261210-red", "evt-drill-261210-staff"],
+            "nothing picked: every group"
+        );
+        assert_eq!(
+            event_file_channels(&event, &[id(3), id(1), id(3)]).unwrap(),
+            ["evt-drill-261210", "evt-drill-261210-staff"],
+            "in the order of the event's groups, each once"
+        );
+        assert_eq!(event_file_channels(&event, &[id(2)]).unwrap(), ["evt-drill-261210-red"]);
+        assert_eq!(event_file_channels(&event, &[id(2), id(9)]), None, "a group of another event, or one deleted since");
+        assert_eq!(event_file_channels(&[], &[]), None, "never a file without groups: it would go to everyone");
     }
 
     #[test]

@@ -195,7 +195,8 @@ name again would get them. So:
   group of an event: a new team or event whose channel is in it is refused (`team_name_taken`,
   `event_name_taken`, `channel_name_taken`). Only a group deleted before its event starts gives
   its name back, since nothing ever existed in TAK Server under it; one deleted while the event
-  runs keeps it taken for good.
+  runs keeps it taken for good, and so does one the organisers sent a data package to ahead of
+  the start ([Team files](#team-files)): the file is in TAK Server under that name.
 
 ## Event groups and observers
 
@@ -519,9 +520,35 @@ credentials).
   the channels it has itself, and a mark when there are others, without their names; only the
   team that sent it removes it, for everyone at once. The page reminds a team that observes, or
   whoever may use an access that does, to send nothing from that device.
-- **Size.** A file sent from a team page is limited by a setting (**Monitoring, Settings**,
-  100 MB by default, at most TAK Server's own 400 MB, `enterpriseSyncSizeLimitMB`). The platform
-  reads the request whole before sending it on: a large file uses that much memory for a moment.
+- **The data packages of an event.** A team reaches an event through the group it plays in, so
+  a package for the whole event would have to be sent once per group, by a member of a team of
+  each. Those who run the event (the leaders of the team that hosts it, or the administrators
+  for an event they organise) send it once, from the event's page, to every group or to the
+  groups they tick: one upload, stored for the channels of those groups
+  (`/api/teams/{id}/events/{event_id}/files`, `/api/admin/events/{id}/files`). Every team of
+  those groups finds it in ATAK among the server's data packages, the observers too, who have
+  every channel; a device that has several of the channels lists it once. A plain file is wrapped
+  as from a team's page.
+  - **Before the start too.** TAK Server stores a file for groups it does not know yet (checked
+    on 5.8: it creates them), and the devices list it from the start, when their accounts get the
+    channels. That is why a channel a package was sent to is not given back when its group is
+    deleted before the start.
+  - **What the organisers see** is what was sent from the event's page (the table `event_files`
+    says which event an upload belongs to and who sent it), with the groups each package is
+    stored for now. What the teams and their devices store for the event's channels is each
+    group's own, and is not listed there.
+  - **What a team sees.** On its page the package is listed with the channel the team has,
+    marked as sent by the organisers of the event, without the mark that tells of other
+    channels: a team knows of its own group only. It does not remove it, even the host's leaders
+    from their team's page: the organisers remove it from the event's page, for every group at
+    once, also once the event is over (TAK Server keeps what was sent).
+  - **Limits.** A group added later has none of the packages sent before it existed: they are
+    sent again. A package sent only to groups that were deleted since reaches no device of the
+    event.
+- **Size.** A file sent from a team page or an event's is limited by a setting (**Monitoring,
+  Settings**, 100 MB by default, at most TAK Server's own 400 MB, `enterpriseSyncSizeLimitMB`).
+  The platform reads the request whole before sending it on: a large file uses that much memory
+  for a moment.
 - **Audit.** Every file sent, downloaded, removed, added to or taken out of a mission is in the
   audit log, with its name, its size and its channel or mission.
 

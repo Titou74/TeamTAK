@@ -358,3 +358,210 @@ async fn the_files_of_an_event_follow_its_groups() {
     )
     .await;
 }
+
+/// The data packages of an event's page, as its organisers see them.
+fn event_package<'a>(files: &'a Value, name: &str) -> Option<&'a Value> {
+    files["packages"].as_array().unwrap().iter().find(|p| p["name"] == name)
+}
+
+/// How many times TAK Server lists a data package to a device.
+async fn times_listed(identity: &Identity, name: &str) -> usize {
+    listed_to(identity).await.iter().filter(|listed| *listed == name).count()
+}
+
+/// The organisers of an event send one data package to several of its groups at once, from
+/// the event's page: to every group, or to those they pick. Each team of those groups gets
+/// it and is told it comes from the organisers, who alone remove it, for every group at
+/// once, also once the event is over.
+#[tokio::test]
+#[ignore = "needs the stack: ./install.sh --local"]
+async fn the_organisers_of_an_event_send_one_package_to_several_groups() {
+    install_crypto();
+    let admin = Session::admin().await;
+    let (host, host_identity, _host_device, host_member) = team(&admin, "pkg-host").await;
+    let (red, red_identity, _red_device, red_member) = team(&admin, "pkg-red").await;
+    let (green, green_identity, _green_device, _green_member) = team(&admin, "pkg-green").await;
+    let tag = unique("e2e-");
+
+    // Running at once: the host in the first group, red and green each in a group of its own.
+    let event = create_event(&host, None, 900).await;
+    let (red_id, red_channel) = add_event_group(&host, &event, "Red").await;
+    let (green_id, _green_channel) = add_event_group(&host, &event, "Green").await;
+    for (team, group) in [(&red, &red_id), (&green, &green_id)] {
+        invite_to_event(&host, &event, team).await;
+        answer_event(team, &event, true).await;
+        place_in_event(&host, &event, team, Some(group)).await;
+    }
+    let files = format!("/teams/{}/events/{}/files", host.id, event.id);
+    let from_red = format!("/teams/{}/events/{}/files", red.id, event.id);
+
+    // Those who run the event, nobody else: not a member of the host, not a team that takes part.
+    assert_eq!(event_seen_by(&host.leader, &host.id, &event.id).await["permissions"]["files"], true);
+    assert_eq!(event_seen_by(&host_member, &host.id, &event.id).await["permissions"]["files"], false);
+    assert_eq!(event_seen_by(&red.leader, &red.id, &event.id).await["permissions"]["files"], false);
+    host_member.get(&files).await.expect_error(403, "forbidden");
+    red.leader.get(&from_red).await.expect_error(403, "forbidden");
+    let seen = host.leader.get(&files).await.ok();
+    assert_eq!((seen["can_send"].as_bool(), seen["groups"].as_array().unwrap().len()), (Some(true), 3), "{seen}");
+    assert_eq!(seen["packages"], json!([]));
+
+    // To every group: a plain file, wrapped as from a team's page. One upload: each device lists it once.
+    let note = format!("{tag}-orders.txt");
+    let sent = host.leader.send_file(&format!("{files}?name={note}"), b"orders for all".to_vec()).await.ok();
+    let for_all = sent["name"].as_str().unwrap().to_string();
+    assert_eq!((sent["wrapped"].as_bool(), sent["every_group"].as_bool()), (Some(true), Some(true)), "{sent}");
+    for (who, identity) in [("host", &host_identity), ("red", &red_identity), ("green", &green_identity)] {
+        assert_eq!(times_listed(identity, &for_all).await, 1, "the device of {who}");
+    }
+
+    // To two groups of the three: a data package, as it is. The first group has nothing of it.
+    let for_two = format!("{tag}-red-green.zip");
+    let to_two = format!("{files}?name={for_two}&groups={red_id},{green_id}");
+    let sent = host.leader.send_file(&to_two, data_package("plan.txt", "red and green")).await.ok();
+    assert_eq!((sent["name"].as_str(), sent["wrapped"].as_bool(), sent["every_group"].as_bool()), (Some(for_two.as_str()), Some(false), Some(false)));
+    assert_eq!(sent["group_ids"], json!([red_id, green_id]));
+    assert_eq!((times_listed(&red_identity, &for_two).await, times_listed(&green_identity, &for_two).await), (1, 1));
+    assert_eq!(times_listed(&host_identity, &for_two).await, 0, "a group that was not picked lists it");
+
+    // Refused: a group that is not the event's, and whoever does not run the event.
+    let elsewhere = format!("{files}?name=x.txt&groups={},{red_id}", uuid::Uuid::new_v4());
+    host.leader.send_file(&elsewhere, b"x".to_vec()).await.expect_error(400, "invalid_input");
+    host.leader.send_file(&format!("{files}?name=x.txt&groups=red"), b"x".to_vec()).await.expect_error(400, "invalid_input");
+    host_member.send_file(&format!("{files}?name=x.txt"), b"x".to_vec()).await.expect_error(403, "forbidden");
+    red.leader.send_file(&format!("{from_red}?name=x.txt"), b"x".to_vec()).await.expect_error(403, "forbidden");
+
+    // The event's page lists both, each with the groups it went to; not what a team sent to its group.
+    let own = red_member.send_file(&format!("/teams/{}/files?name={tag}-red-own.txt&channel={red_channel}", red.id), b"ours".to_vec()).await.ok();
+    let seen = host.leader.get(&files).await.ok();
+    let all = event_package(&seen, &for_all).unwrap_or_else(|| panic!("{seen}"));
+    let two = event_package(&seen, &for_two).unwrap_or_else(|| panic!("{seen}"));
+    assert_eq!((all["every_group"].as_bool(), all["group_ids"].as_array().unwrap().len()), (Some(true), 3));
+    assert_eq!((two["every_group"].as_bool(), two["group_ids"].clone()), (Some(false), json!([red_id, green_id])));
+    assert!(event_package(&seen, own["name"].as_str().unwrap()).is_none(), "the organisers are shown a file of the red team");
+    assert_eq!(seen["packages"].as_array().unwrap().len(), 2);
+
+    // A team is told it comes from the organisers, sees the channel it has and nothing of the
+    // other groups, and does not remove it: neither red's leader, nor the host's from the team page.
+    for (team, name) in [(&red, &for_two), (&red, &for_all), (&host, &for_all)] {
+        let page = files_of(&team.leader, &team.id).await;
+        let listed = package(&page, name).unwrap_or_else(|| panic!("{name} not on a team's page: {page}"));
+        assert_eq!((listed["sender"]["kind"].as_str(), listed["sender"]["name"].as_str()), (Some("event"), Some(event.name.as_str())));
+        assert_eq!((listed["elsewhere"].as_bool(), listed["can_delete"].as_bool()), (Some(false), Some(false)), "{listed}");
+        assert_eq!(listed["channels"].as_array().unwrap().len(), 1, "a team is shown the channel it has: {listed}");
+        let key = listed["key"].as_i64().unwrap();
+        team.leader.delete(&format!("/teams/{}/files/{key}", team.id)).await.expect_error(403, "forbidden");
+    }
+    assert!(package(&files_of(&host.leader, &host.id).await, &for_two).is_none(), "the first group is shown a package of the others");
+
+    // The organisers download it again, and remove it for every group at once.
+    let all_key = all["key"].as_i64().unwrap();
+    let two_key = two["key"].as_i64().unwrap();
+    let (status, bytes) = host.leader.download(&format!("{files}/{all_key}/content")).await;
+    assert_eq!(status, 200);
+    assert_eq!(data_package_files(&bytes).unwrap()[&note], b"orders for all");
+    red.leader.delete(&format!("{from_red}/{two_key}")).await.expect_error(403, "forbidden");
+    host_member.delete(&format!("{files}/{two_key}")).await.expect_error(403, "forbidden");
+    host.leader.delete(&format!("{files}/{two_key}")).await.ok();
+    assert_eq!((times_listed(&red_identity, &for_two).await, times_listed(&green_identity, &for_two).await), (0, 0));
+    host.leader.delete(&format!("{files}/{two_key}")).await.expect_error(404, "not_found");
+
+    // The red team's own file is still its own to remove, from its page.
+    let own_key = package(&files_of(&red_member, &red.id).await, own["name"].as_str().unwrap()).unwrap()["key"].as_i64().unwrap();
+    red_member.delete(&format!("/teams/{}/files/{own_key}", red.id)).await.ok();
+
+    // Once the event is over nothing more is sent; what was sent is still theirs to remove.
+    host.leader.post(&format!("/teams/{}/events/{}/cancel", host.id, event.id), json!({})).await.ok();
+    assert_eq!(event_seen_by(&host.leader, &host.id, &event.id).await["permissions"]["files"], true);
+    let seen = host.leader.get(&files).await.ok();
+    assert_eq!((seen["can_send"].as_bool(), seen["packages"].as_array().unwrap().len()), (Some(false), 1), "{seen}");
+    host.leader.send_file(&format!("{files}?name=late.txt"), b"x".to_vec()).await.expect_error(409, "event_closed");
+    host.leader.delete(&format!("{files}/{all_key}")).await.ok();
+    assert_eq!(host.leader.get(&files).await.ok()["packages"], json!([]));
+}
+
+/// An administrator who organises an event sends its packages ahead of the start: the
+/// devices list them from the start on. A channel a package went to is never given again,
+/// even when its group is deleted before the start.
+#[tokio::test]
+#[ignore = "needs the stack: ./install.sh --local"]
+async fn packages_sent_ahead_wait_for_the_start_and_keep_their_channel() {
+    install_crypto();
+    let admin = Session::admin().await;
+    let (alpha, alpha_identity, _alpha_device, _) = team(&admin, "ahead-alpha").await;
+    let (bravo, bravo_identity, _bravo_device, _) = team(&admin, "ahead-bravo").await;
+    let tag = unique("e2e-");
+    let starts_at = utc_in(60);
+    let created = admin
+        .post(
+            "/admin/events",
+            json!({ "name": unique("Ahead "), "starts_at": iso(starts_at), "ends_at": iso(utc_in(3600)), "team_ids": [alpha.id, bravo.id] }),
+        )
+        .await
+        .ok();
+    let event_id = created["id"].as_str().unwrap().to_string();
+    let event = format!("/admin/events/{event_id}");
+    let files = format!("{event}/files");
+    let group = |name: &str| json!({ "name": name });
+    let add = |answer: Value| (answer["id"].as_str().unwrap().to_string(), answer["channel"].as_str().unwrap().to_string());
+    let (red_id, _red_channel) = add(admin.post(&format!("{event}/groups"), group("Red")).await.ok());
+    let (spare_id, spare_channel) = add(admin.post(&format!("{event}/groups"), group("Spare")).await.ok());
+    admin.put(&format!("{event}/placements/teams/{}", bravo.id), json!({ "role": "player", "group_id": red_id })).await.ok();
+
+    // The administrators run it from their area; the leader of a team put in it does not.
+    assert_eq!(admin.get(&event).await.ok()["permissions"]["files"], true);
+    alpha.leader.get(&files).await.expect_error(403, "forbidden");
+    alpha.leader.get(&format!("/teams/{}/events/{event_id}/files", alpha.id)).await.expect_error(403, "forbidden");
+
+    // Sent before the start, to every group, then to the red group only.
+    let sent = admin.send_file(&format!("{files}?name={tag}-brief.txt"), b"brief".to_vec()).await.ok();
+    let brief = sent["name"].as_str().unwrap().to_string();
+    assert_eq!(sent["every_group"], true, "{sent}");
+    let sent = admin.send_file(&format!("{files}?name={tag}-red.txt&groups={red_id}"), b"red".to_vec()).await.ok();
+    let for_red = sent["name"].as_str().unwrap().to_string();
+    assert_eq!(sent["group_ids"], json!([red_id]), "{sent}");
+    assert_eq!(times_listed(&alpha_identity, &brief).await, 0, "listed before the start");
+    assert!(std::time::Instant::now() < instant_of(starts_at), "this test ran too slowly to look before the start");
+
+    // The spare group had the brief: deleted before the start, its channel is kept all the
+    // same, and no group comes back under it.
+    admin.delete(&format!("{event}/groups/{spare_id}")).await.ok();
+    let seen = admin.get(&files).await.ok();
+    let listed = event_package(&seen, &brief).unwrap_or_else(|| panic!("{seen}"));
+    assert_eq!(listed["every_group"], true, "the groups that are left all have it: {listed}");
+    admin.post(&format!("{event}/groups"), group("Spare")).await.expect_error(409, "channel_name_taken");
+    // A group nothing was sent to gives its channel back, as before.
+    let (empty_id, empty_channel) = add(admin.post(&format!("{event}/groups"), group("Empty")).await.ok());
+    assert_ne!(empty_channel, spare_channel);
+    admin.delete(&format!("{event}/groups/{empty_id}")).await.ok();
+    let (again_id, again_channel) = add(admin.post(&format!("{event}/groups"), group("Empty")).await.ok());
+    assert_eq!(again_channel, empty_channel, "a channel nothing was sent to is free again");
+    // Added after the brief was sent: it has none of it.
+    let seen = admin.get(&files).await.ok();
+    let listed = event_package(&seen, &brief).unwrap();
+    assert_eq!((listed["every_group"].as_bool(), listed["group_ids"].as_array().unwrap().len()), (Some(false), 2), "{listed}");
+    admin.delete(&format!("{event}/groups/{again_id}")).await.ok();
+
+    // Deleting the red group puts bravo back in the first one; the package sent to red alone reaches no group any more.
+    admin.delete(&format!("{event}/groups/{red_id}")).await.ok();
+    admin.post(&format!("{event}/groups"), group("Red")).await.expect_error(409, "channel_name_taken");
+    let seen = admin.get(&files).await.ok();
+    assert_eq!(event_package(&seen, &for_red).unwrap()["group_ids"], json!([]), "{seen}");
+    assert!(std::time::Instant::now() < instant_of(starts_at), "this test ran too slowly to change the groups before the start");
+
+    // From the start, the devices of both teams list the brief, and nothing of the red group's.
+    tokio::time::sleep_until(instant_of(starts_at).into()).await;
+    for (who, identity) in [("alpha", &alpha_identity), ("bravo", &bravo_identity)] {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        while times_listed(identity, &brief).await == 0 {
+            assert!(std::time::Instant::now() < deadline, "the device of {who} does not list the brief after the start");
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+        assert_eq!(times_listed(identity, &for_red).await, 0, "the device of {who} lists a package of the deleted group");
+    }
+
+    for name in [&brief, &for_red] {
+        let key = event_package(&seen, name).unwrap()["key"].as_i64().unwrap();
+        admin.delete(&format!("{files}/{key}")).await.ok();
+    }
+    admin.post(&format!("{event}/cancel"), json!({})).await.ok();
+}
