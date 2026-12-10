@@ -19,10 +19,11 @@ import { formatBytes, formatDateTime, formatMegabytes } from "@/lib/format";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
 import type { FileSender, Team, TeamDataPackage, TeamFiles, TeamMission, TeamMissionFile } from "@/lib/types";
 
-/** "Sent by Ann via TeamTAK", "Sent by alpha-shared", or the device that sent it. */
+/** "Sent by Ann via TeamTAK", "Sent by alpha-shared", the device that sent it, or the organisers of an event. */
 function SenderText({ sender }: { sender: FileSender }) {
   const { t } = useTranslation();
   if (sender.kind === "teamtak") return <>{t("files.sender.teamtak", { name: sender.name ?? "?" })}</>;
+  if (sender.kind === "event") return <>{t("files.sender.event", { name: sender.name ?? "?" })}</>;
   return <>{t("files.sender.tak", { name: sender.name ?? "?" })}</>;
 }
 

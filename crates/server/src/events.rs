@@ -16,7 +16,8 @@
 //!
 //! Video, maps and files follow the groups: the pages of a team ask [`open_events_of`] where
 //! the team stands in each event, and name the channel of its group (every channel of the
-//! event for a team that observes), never `events.group_name`.
+//! event for a team that observes), never `events.group_name`. The organisers send a data
+//! package to several groups at once from the event's page (`crate::event_files`).
 //!
 //! Nothing here writes to OpenLDAP or TAK Server. A handler changes the database, then runs
 //! a reconciliation pass, which gives each account the groups it must have at that instant
@@ -50,6 +51,7 @@ use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, AdminAccount, CurrentAccount};
 use crate::channels;
 use crate::error::{ApiError, ApiResult};
+use crate::event_files;
 use crate::locale::{self, AccessPlace, Template};
 use crate::maps;
 use crate::state::SharedState;
@@ -89,7 +91,7 @@ macro_rules! event_columns {
 const ORGANIZED_BY_ADMIN: &str = "admin";
 
 impl EventRow {
-    fn phase(&self, now: OffsetDateTime) -> EventPhase {
+    pub(crate) fn phase(&self, now: OffsetDateTime) -> EventPhase {
         teamtak_core::events::phase(self.starts_at, self.ends_at, self.cancelled_at, now)
     }
 
@@ -590,6 +592,9 @@ fn event_view(event: &EventRow, links: &[&TeamLink], composition: &Composition, 
             // The whole composition (`…/placements`), through the routes the viewer looks from:
             // the host team's, or the administration area's. Also once the event is over.
             "composition": (hosts || in_admin_area) && can(actor, Action::ViewEventComposition),
+            // The data packages sent to the groups from the event's page (`…/files`): for
+            // whoever runs the event, also once it is over, to download and remove them.
+            "files": runs,
         },
     })
 }
@@ -1269,7 +1274,7 @@ async fn end_early(state: &SharedState, event_id: Uuid, by: &Account) -> ApiResu
 }
 
 /// What an audit entry about an event points at: the event, in its host team.
-fn event_target(event: &EventRow) -> Target {
+pub(crate) fn event_target(event: &EventRow) -> Target {
     match event.host_team_id {
         Some(host) => Target::in_team_named(host, event.host_team_name.as_deref().unwrap_or_default(), &event.name),
         None => Target::object(&event.name),
@@ -1767,7 +1772,8 @@ async fn rename_group(
 /// in it are back in the first group, the accesses placed in it with their team, and the
 /// leaders of the team of each such access are told, as for any access put back with its
 /// team. Before the start its channel never existed in TAK Server and its name is free
-/// again; from the start the name stays taken for good, with whatever hangs on it there.
+/// again, unless the organisers already sent it a data package (`crate::event_files`); from
+/// the start the name stays taken for good, with whatever hangs on it there.
 async fn remove_group(state: &SharedState, event_id: Uuid, group_id: Uuid, by: &Account) -> ApiResult<Value> {
     let mut tx = state.db.begin().await?;
     let event = lock_event(&mut tx, event_id).await?;
@@ -1792,7 +1798,8 @@ async fn remove_group(state: &SharedState, event_id: Uuid, group_id: Uuid, by: &
     .await?;
     // The placements in it go with it (`ON DELETE CASCADE`).
     sqlx::query("DELETE FROM event_groups WHERE id = $1").bind(group_id).execute(&mut *tx).await?;
-    if group_channel_released(phase) {
+    // A data package sent to it ahead of the start is in TAK Server under its name.
+    if group_channel_released(phase) && !event_files::channel_holds_files(&mut tx, &group.channel).await? {
         channels::release(&mut tx, &group.channel).await?;
     }
     tx.commit().await?;
@@ -2025,6 +2032,30 @@ async fn require_host_leader(state: &SharedState, team_id: Uuid, event_id: Uuid,
 async fn require_organized(state: &SharedState, event_id: Uuid) -> ApiResult<()> {
     require_organizer()?;
     organized_event(state, event_id).await.map(drop)
+}
+
+/// An event for a leader of the team that hosts it, who runs it: anyone else is refused.
+/// `active` also asks that the team be active, for what sends something to TAK Server.
+pub(crate) async fn hosted_event(
+    state: &SharedState,
+    team_id: Uuid,
+    event_id: Uuid,
+    account: &Account,
+    active: bool,
+) -> ApiResult<EventRow> {
+    let ec = event_context(state, team_id, event_id, account).await?;
+    if active {
+        ec.ctx.team.require_active()?;
+    }
+    ec.require_host(Action::ManageEvent)?;
+    Ok(ec.event)
+}
+
+/// An event the administrators organise, for one of them: they run it. One a team hosts is
+/// refused.
+pub(crate) async fn organised_event(state: &SharedState, event_id: Uuid) -> ApiResult<EventRow> {
+    require_organizer()?;
+    organized_event(state, event_id).await
 }
 
 /// `GET /api/teams/{id}/events/{event_id}/placements`: the whole composition of an event

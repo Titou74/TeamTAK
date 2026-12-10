@@ -7,6 +7,9 @@
 //! for several channels at once (a device that observes sends to all the groups it
 //! watches): the team is shown those it has, and told when there are others.
 //!
+//! The organisers of an event send to several of its groups at once, from the event's page
+//! (`crate::event_files`): a team is shown such a package as theirs, and does not remove it.
+//!
 //! What a team may see and do is decided in `teamtak_core::files`; TAK Server's calls are behind
 //! `teamtak_core::tak::TakFiles`. The platform's certificate sees everything, so every request
 //! reads TAK Server again and applies the rules: nothing of a file is shown, sent back or removed
@@ -36,16 +39,17 @@ use uuid::Uuid;
 use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, CurrentAccount};
 use crate::error::{ApiError, ApiResult};
+use crate::event_files;
 use crate::events;
 use crate::settings;
 use crate::state::SharedState;
 use crate::teams::{team_context, TeamContext};
 
-fn rfc3339(t: Option<OffsetDateTime>) -> Option<String> {
+pub(crate) fn rfc3339(t: Option<OffsetDateTime>) -> Option<String> {
     t.and_then(|t| t.format(&Rfc3339).ok())
 }
 
-fn tak_error(e: TakError) -> ApiError {
+pub(crate) fn tak_error(e: TakError) -> ApiError {
     tracing::warn!(error = %e, "TAK Server files");
     ApiError::TakUnavailable
 }
@@ -227,22 +231,33 @@ pub async fn team_files(
     // which went to every group it watches. The team is not told which.
     let elsewhere = |groups: &BTreeSet<String>| groups.iter().any(|g| !scope.groups.contains(g));
 
+    // What the organisers of an event sent to its groups from the event's page: the team is
+    // told it comes from them. It is theirs to remove, and that it went to other groups as
+    // well is not the team's to learn: it knows of its own group only.
+    let by_organisers = event_files::sent_by_organisers(&state).await?;
+
     let sendable = scope.sendable();
     let mut packages: Vec<&EnterpriseFile> = seen.packages.iter().collect();
     packages.sort_by_key(|f| std::cmp::Reverse(f.submitted_at));
     let packages: Vec<Value> = packages
         .into_iter()
         .map(|f| {
-            let (sender, relation) = sender_of(&scope, &account, &f.submitter, by_key.get(&f.primary_key).copied());
+            let (sender, can_delete, elsewhere) = match by_organisers.get(&f.primary_key) {
+                Some(event) => (json!({ "kind": "event", "name": event, "team": false }), false, false),
+                None => {
+                    let (sender, relation) = sender_of(&scope, &account, &f.submitter, by_key.get(&f.primary_key).copied());
+                    (sender, may_remove(relation), elsewhere(&f.groups))
+                }
+            };
             json!({
                 "key": f.primary_key,
                 "name": f.name,
                 "size": f.size,
                 "submitted_at": rfc3339(f.submitted_at),
                 "channels": in_team(&f.groups),
-                "elsewhere": elsewhere(&f.groups),
+                "elsewhere": elsewhere,
                 "sender": sender,
-                "can_delete": may_remove(relation),
+                "can_delete": can_delete,
             })
         })
         .collect();
@@ -292,7 +307,7 @@ pub async fn team_files(
 }
 
 /// A file sent back to the browser, as it comes from TAK Server.
-fn attachment(name: &str, response: reqwest::Response) -> Response {
+pub(crate) fn attachment(name: &str, response: reqwest::Response) -> Response {
     // An ASCII fallback, and the real name for browsers that read it.
     let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '_' }).collect();
     let encoded: String = name
@@ -373,7 +388,7 @@ fn creator_uid(scope: &Scope) -> String {
 }
 
 /// Refuses a file larger than the setting (the body limit already stopped larger ones).
-async fn check_size(state: &SharedState, body: &Bytes) -> ApiResult<()> {
+pub(crate) async fn check_size(state: &SharedState, body: &Bytes) -> ApiResult<()> {
     let max = u64::from(settings::load(&state.db).await?.values.file_upload_max_mb) * 1_000_000;
     if body.is_empty() {
         return Err(ApiError::InvalidInput);
@@ -400,9 +415,27 @@ fn mime_type(name: &str) -> &'static str {
 }
 
 /// The primary key of an upload just made: TAK Server answers with the hash only.
-async fn primary_key_of(state: &SharedState, hash: &str, name: &str, creator: &str) -> Option<i64> {
+pub(crate) async fn primary_key_of(state: &SharedState, hash: &str, name: &str, creator: &str) -> Option<i64> {
     let files = state.tak_files.enterprise_files().await.ok()?;
     files.iter().filter(|f| f.hash == hash && f.name == name && f.creator_uid == creator).map(|f| f.primary_key).max()
+}
+
+/// A file as it goes to Enterprise Sync, with its name there: a data package as it is, any
+/// other file wrapped in one so that ATAK imports it.
+pub(crate) async fn as_data_package(picked: &str, body: &Bytes) -> ApiResult<(String, Vec<u8>)> {
+    if is_data_package(body) {
+        let name = if picked.to_ascii_lowercase().ends_with(".zip") { picked.to_string() } else { format!("{picked}.zip") };
+        return Ok((name, body.to_vec()));
+    }
+    let data = body.to_vec();
+    let picked = picked.to_string();
+    tokio::task::spawn_blocking(move || wrap_in_data_package(&picked, &data))
+        .await
+        .map_err(|_| ApiError::Internal)?
+        .map_err(|e| {
+            tracing::error!(error = %e, "data package not built");
+            ApiError::Internal
+        })
 }
 
 /// `POST /api/teams/{id}/files?name=&channel=`: a member sends a file to one of the team's
@@ -427,20 +460,7 @@ pub async fn upload(
     if !channel.can_send() {
         return Err(ApiError::ObserversSendNothing);
     }
-    let (name, data) = if is_data_package(&body) {
-        let name = if picked.to_ascii_lowercase().ends_with(".zip") { picked.clone() } else { format!("{picked}.zip") };
-        (name, body.to_vec())
-    } else {
-        let data = body.to_vec();
-        let picked_for_zip = picked.clone();
-        tokio::task::spawn_blocking(move || wrap_in_data_package(&picked_for_zip, &data))
-            .await
-            .map_err(|_| ApiError::Internal)?
-            .map_err(|e| {
-                tracing::error!(error = %e, "data package not built");
-                ApiError::Internal
-            })?
-    };
+    let (name, data) = as_data_package(&picked, &body).await?;
     let size = data.len() as i64;
     let creator = creator_uid(&scope);
     let groups = vec![channel.group.clone()];

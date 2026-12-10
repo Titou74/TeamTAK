@@ -22,6 +22,7 @@ import type {
   AdminTeams,
   ChannelMaps,
   EventComposition,
+  EventFiles,
   EventGroup,
   InvitableTeam,
   LoginChallenge,
@@ -152,6 +153,24 @@ function eventGroupsApi(event: string) {
 /** The calls that change the groups and placements of one event. */
 export type EventGroupsApi = ReturnType<typeof eventGroupsApi>;
 
+/** The data packages the organisers of an event send to its groups, under the same two paths. */
+function eventFilesApi(event: string) {
+  return {
+    list: () => json<EventFiles>("GET", `${event}/files`),
+    /** `groupIds`: the groups it goes to; every group of the event without them. */
+    send: (file: File, groupIds?: string[]) =>
+      json<{ key: number | null; name: string; wrapped: boolean; every_group: boolean; group_ids: string[] }>(
+        "POST",
+        `${event}/files?${new URLSearchParams({ name: file.name, ...(groupIds ? { groups: groupIds.join(",") } : {}) }).toString()}`,
+        file,
+      ),
+    content: (key: number) => download(`${event}/files/${key}/content`, "file"),
+    remove: (key: number) => json<{ deleted: boolean }>("DELETE", `${event}/files/${key}`),
+  };
+}
+
+export type EventFilesApi = ReturnType<typeof eventFilesApi>;
+
 export const api = {
   config: () => json<PublicConfig>("GET", "/config"),
   me: () => json<Me>("GET", "/me"),
@@ -212,6 +231,8 @@ export const api = {
   leaveEvent: (teamId: string, eventId: string) => json<Synced>("POST", `/teams/${teamId}/events/${eventId}/leave`),
   /** The groups and placements of an event the team hosts (its leaders). */
   eventGroups: (teamId: string, eventId: string) => eventGroupsApi(`/teams/${teamId}/events/${eventId}`),
+  /** The data packages sent to the groups of an event the team hosts (its leaders). */
+  eventFiles: (teamId: string, eventId: string) => eventFilesApi(`/teams/${teamId}/events/${eventId}`),
 
   // Video streams of a team's channel and of the events it takes part in.
   teamVideo: (teamId: string) => json<TeamVideo>("GET", `/teams/${teamId}/video`),
@@ -277,6 +298,7 @@ export const api = {
     json<Synced>("DELETE", `/admin/events/${eventId}/teams/${teamId}`),
   /** The groups and placements of any event; an administrator changes those of the events they organise. */
   adminEventGroups: (eventId: string) => eventGroupsApi(`/admin/events/${eventId}`),
+  adminEventFiles: (eventId: string) => eventFilesApi(`/admin/events/${eventId}`),
   adminEventMaps: (eventId: string) => json<ChannelMaps>("GET", `/admin/events/${eventId}/maps`),
   adminSetEventMaps: (eventId: string, sourceIds: string[]) =>
     json<Synced>("PUT", `/admin/events/${eventId}/maps`, { source_ids: sourceIds }),

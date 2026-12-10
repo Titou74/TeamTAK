@@ -133,8 +133,10 @@ pub fn group_deletion(event: EventPhase, is_first: bool) -> Result<(), EventErro
     }
 }
 
-/// Whether deleting a group gives its channel back. Only before the event starts: nothing
-/// ever existed in TAK Server under it. From the start, the name is never given again.
+/// Whether deleting a group gives its channel back. Only before the event starts: no account
+/// ever had it in TAK Server. From the start, the name is never given again. The server
+/// keeps the name as well when the organisers sent the group a data package ahead of the
+/// start: the file is in TAK Server under it.
 pub fn group_channel_released(event: EventPhase) -> bool {
     event == EventPhase::Scheduled
 }

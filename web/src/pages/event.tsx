@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/app-shell";
 import { EventPhaseBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EventFilesCard } from "@/components/event-files";
 import { AccessName, EventBoard, EventStreams, OBSERVER, ObserverLimits, placementOf, type Board, type BoardTeam } from "@/components/event-groups";
 import {
   adminEventActions,
@@ -483,6 +484,9 @@ function EventPageBody({
         )}
 
         {permissions.manage && <EventMapsCard event={event} actions={actions} scope={scope} />}
+
+        {/* Also once the event is over: what was sent stays in TAK Server until it is removed. */}
+        {permissions.files && <EventFilesCard event={event} board={board} filesApi={actions.files} scope={scope} />}
 
         {stops && (
           <Card>

@@ -13,7 +13,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, ApiError, type EventGroupsApi, type NewEvent, type Synced } from "@/lib/api";
+import { api, ApiError, type EventFilesApi, type EventGroupsApi, type NewEvent, type Synced } from "@/lib/api";
 import { browserTimeZone, formatDateTimeRange, formatRelative, fromLocalInput, toLocalInput } from "@/lib/format";
 import { currentLanguage } from "@/i18n";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
@@ -43,6 +43,8 @@ export interface EventActions {
   setMaps: (sourceIds: string[]) => Promise<Synced>;
   /** The groups of the event and who stands where. */
   groups: EventGroupsApi;
+  /** The data packages sent to the groups of the event. */
+  files: EventFilesApi;
 }
 
 export function teamEventActions(teamId: string, eventId: string): EventActions {
@@ -56,6 +58,7 @@ export function teamEventActions(teamId: string, eventId: string): EventActions 
     maps: () => api.eventMaps(teamId, eventId),
     setMaps: (ids) => api.setEventMaps(teamId, eventId, ids),
     groups: api.eventGroups(teamId, eventId),
+    files: api.eventFiles(teamId, eventId),
   };
 }
 
@@ -72,6 +75,7 @@ export function adminEventActions(eventId: string): EventActions {
     maps: () => api.adminEventMaps(eventId),
     setMaps: (ids) => api.adminSetEventMaps(eventId, ids),
     groups: api.adminEventGroups(eventId),
+    files: api.adminEventFiles(eventId),
   };
 }
 

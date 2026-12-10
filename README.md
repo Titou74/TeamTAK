@@ -91,7 +91,8 @@ to invited addresses: two switches in the settings.
 8. **Share files.** The team page lists the data packages and the Data Sync missions of the
    team's channels, as the team's devices see them in TAK Server: members download them, send a
    file to the team (it shows up in ATAK) or add one to a mission. Nothing of a password-protected
-   mission is shown.
+   mission is shown. The organisers of an event send a data package to every group of the event,
+   or to the groups they pick, in one go from the event's page.
 
 The UI and the e-mails are in English and French; other languages are two files away. The UI is
 light or dark like the device it is opened on, and each user can force one in their profile.

@@ -338,6 +338,16 @@ do not see each other.
   the organisers can show it to every group. A file sent from TeamTAK for the event goes to the
   channel of the sender's group; a team that observes sees the files of every group and sends
   none to the event. Observers get the video, the maps and the files of the groups they watch.
+- **Data packages of an event** (added on 2026-12-10, the user's request: send one complete
+  package to the teams of an event instead of team by team). Those who run the event send a
+  data package from the event's page to every group, or to the groups they tick, in one upload
+  stored for the channels of those groups; they list what they sent, download it and remove
+  it, also once the event is over. Choices made while building it, open to change: only what
+  was sent from the event's page is listed there, not what the teams send to their own group;
+  a package can be sent before the start (TAK Server keeps it for groups it does not know
+  yet, checked on 5.8), so a channel a package went to is never given back; a group added
+  later has none of the earlier packages; a team sees such a package as sent by the
+  organisers and does not remove it. See "Team files" in `docs/architecture.md`.
 - **Dates** are stored in UTC and entered and shown in the browser's time zone. An event may start
   at once, lasts between one minute and 366 days, and once it runs only its end can move.
 - **E-mails**, to team leaders, in their saved language: invitation; answer (accepted, declined,

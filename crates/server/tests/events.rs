@@ -588,7 +588,7 @@ async fn event_rules_invitations_and_emails() {
     assert_eq!((invited["relation"].as_str(), invited["phase"].as_str()), (Some("invited"), Some("scheduled")));
     assert_eq!(
         invited["permissions"],
-        json!({ "manage": false, "end": false, "cancel": false, "answer": true, "leave": false, "composition": false })
+        json!({ "manage": false, "end": false, "cancel": false, "answer": true, "leave": false, "composition": false, "files": false })
     );
     assert_eq!(
         event_teams(&invited),
@@ -609,7 +609,7 @@ async fn event_rules_invitations_and_emails() {
     assert_eq!(event_teams(&hosted), teams([format!("{}:host", alpha.name), format!("{}:invited", bravo.name)]));
     assert_eq!(
         hosted["permissions"],
-        json!({ "manage": true, "end": false, "cancel": true, "answer": false, "leave": false, "composition": true })
+        json!({ "manage": true, "end": false, "cancel": true, "answer": false, "leave": false, "composition": true, "files": true })
     );
     assert_eq!(event_teams(&event_seen_by(&alpha_member, &alpha.id, &event.id).await), teams([format!("{}:host", alpha.name)]));
 
@@ -1574,7 +1574,7 @@ async fn an_administrator_organises_an_event_and_puts_teams_in_it() {
     assert_eq!(event_teams(&seen), teams([format!("{}:accepted", alpha.name), format!("{}:accepted", bravo.name)]));
     assert_eq!(
         seen["permissions"],
-        json!({ "manage": false, "end": false, "cancel": false, "answer": false, "leave": true, "composition": false })
+        json!({ "manage": false, "end": false, "cancel": false, "answer": false, "leave": true, "composition": false, "files": false })
     );
     assert_eq!(event_seen_by(&alpha_member, &alpha.id, &event_id).await["permissions"]["leave"], false);
     let on = |team: &TeamFixture, action: &str| format!("/teams/{}/events/{event_id}{action}", team.id);
@@ -1588,7 +1588,7 @@ async fn an_administrator_organises_an_event_and_puts_teams_in_it() {
     let row = admin_row(&admin.get("/admin/events").await.ok());
     assert_eq!(
         row["permissions"],
-        json!({ "manage": true, "end": true, "cancel": true, "answer": false, "leave": false, "composition": true })
+        json!({ "manage": true, "end": true, "cancel": true, "answer": false, "leave": false, "composition": true, "files": true })
     );
     assert_eq!(admin.get(&format!("/admin/events/{event_id}")).await.ok(), row, "its page shows what the list does");
     assert!(row["teams"].as_array().unwrap().iter().all(|t| t["team_id"].is_string()));

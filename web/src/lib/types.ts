@@ -226,6 +226,8 @@ export interface TeamEvent {
     leave: boolean;
     /** The viewer may read the whole composition (groups, every team, accesses, streams), also once the event is over. */
     composition: boolean;
+    /** The viewer runs the event: the data packages sent to its groups are theirs to see, also once it is over. */
+    files: boolean;
   };
 }
 
@@ -557,8 +559,9 @@ export interface ChannelMaps {
 
 /** Who sent a file: through TeamTAK (a member), with a TAK access of the team, or another device. */
 export interface FileSender {
-  kind: "teamtak" | "access" | "device";
-  /** A member's name, a TAK username, or a device's. */
+  /** `event`: the organisers of an event sent it to the event's groups. */
+  kind: "teamtak" | "access" | "device" | "event";
+  /** A member's name, a TAK username, a device's, or the event's name. */
   name: string | null;
   /** Sent by this team. */
   team: boolean;
@@ -600,6 +603,30 @@ export interface TeamMission {
   created_at: string | null;
   /** Null for a locked mission. */
   files: TeamMissionFile[] | null;
+}
+
+/** A data package the organisers of an event sent to its groups from the event's page. */
+export interface EventDataPackage {
+  /** TAK Server's key of this upload. */
+  key: number;
+  name: string;
+  size: number;
+  submitted_at: string | null;
+  /** The groups of the event it is stored for now; one deleted since is no longer among them. */
+  group_ids: string[];
+  /** Stored for every group the event has now. */
+  every_group: boolean;
+  /** Who sent it; null once that account is gone. */
+  sender: string | null;
+}
+
+export interface EventFiles {
+  groups: { id: string; name: string; channel: string }[];
+  packages: EventDataPackage[];
+  /** Until the event is over, before its start too. */
+  can_send: boolean;
+  max_bytes: number;
+  max_mb: number;
 }
 
 export interface TeamFiles {
