@@ -22,7 +22,7 @@ import { toast } from "sonner";
 
 import { AccessDialog } from "@/components/access-dialog";
 import { PageHeader } from "@/components/app-shell";
-import { ModeBadge, RoleBadge, StatusBadge } from "@/components/badges";
+import { ModeBadge, RoleBadge, StatusBadge, VirtualBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EventsSection } from "@/components/events-section";
 import { TeamDevicesSection } from "@/components/monitoring/devices";
@@ -158,7 +158,7 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
     <Card>
       <CardHeader>
         <CardTitle>{t("team.access.title")}</CardTitle>
-        <CardDescription>{t(`mode.${team.mode}.description`)}</CardDescription>
+        <CardDescription>{team.is_virtual ? t("team.virtual.access") : t(`mode.${team.mode}.description`)}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <ul className="divide-y">
@@ -430,7 +430,8 @@ function SettingsSection({ detail, reload }: { detail: TeamDetail; reload: Reloa
       await api.deleteTeam(team.id);
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       toast.success(t("team.settings.deleted", { team: team.name }));
-      navigate("/");
+      // A virtual team is reached from the administration area: back there.
+      navigate(team.is_virtual ? "/admin" : "/");
     } catch (e) {
       notifyError(e);
     }
@@ -453,7 +454,7 @@ function SettingsSection({ detail, reload }: { detail: TeamDetail; reload: Reloa
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 p-3">
           <div className="space-y-0.5">
             <p className="text-sm font-medium">{t("team.settings.deleteTitle")}</p>
-            <p className="text-xs text-muted-foreground">{t("team.settings.deleteHelp")}</p>
+            <p className="text-xs text-muted-foreground">{team.is_virtual ? t("team.virtual.deleteHelp") : t("team.settings.deleteHelp")}</p>
           </div>
           <Button variant="destructive" onClick={() => setDeleting(true)}>
             <Trash2Icon />
@@ -527,20 +528,22 @@ function TeamTabs({ detail, me, reload }: { detail: TeamDetail; me: Me; reload: 
   const { team, permissions } = detail;
   const active = team.status === "active";
   const isMember = detail.my_role !== null;
+  // Nobody is a member of a virtual team: the administrators hold its one access.
+  const holdsAccesses = isMember || (team.is_virtual && permissions.create_shared_access);
   const showsEvents = active || team.status === "suspended";
   // An invitation waits for an answer under a tab that may be closed: it is counted on the tab.
   const events = useQuery({ queryKey: ["team-events", team.id], queryFn: () => api.teamEvents(team.id), enabled: showsEvents, refetchInterval: 30_000 });
   const invitations = events.data?.events.filter((event) => event.relation === "invited").length ?? 0;
 
   const tabs: TeamTab[] = [];
-  if (active && (isMember || permissions.view_devices)) {
+  if (active && (holdsAccesses || permissions.view_devices)) {
     tabs.push({
       id: "access",
       icon: <KeyRoundIcon />,
       label: t("team.tabs.access"),
       content: (
         <>
-          {isMember && <AccessSection detail={detail} me={me} reload={reload} />}
+          {holdsAccesses && <AccessSection detail={detail} me={me} reload={reload} />}
           {permissions.view_devices && <TeamDevicesSection teamId={team.id} shared={team.mode === "shared"} />}
         </>
       ),
@@ -555,14 +558,17 @@ function TeamTabs({ detail, me, reload }: { detail: TeamDetail; me: Me; reload: 
       content: <EventsSection team={team} isMember={isMember} />,
     });
   }
-  if (active) {
+  // A virtual team only holds its access: no video stream, no map of its own, no member.
+  if (active && !team.is_virtual) {
     tabs.push({ id: "video", icon: <VideoIcon />, label: t("team.tabs.video"), content: <VideoSection team={team} /> });
     tabs.push({ id: "maps", icon: <MapIcon />, label: t("team.tabs.maps"), content: <MapsSection team={team} /> });
   }
   if (active && isMember) {
     tabs.push({ id: "files", icon: <FolderIcon />, label: t("team.tabs.files"), content: <FilesSection team={team} /> });
   }
-  tabs.push({ id: "members", icon: <UsersIcon />, label: t("team.tabs.members"), content: <MembersSection detail={detail} me={me} reload={reload} /> });
+  if (!team.is_virtual) {
+    tabs.push({ id: "members", icon: <UsersIcon />, label: t("team.tabs.members"), content: <MembersSection detail={detail} me={me} reload={reload} /> });
+  }
   if (permissions.manage_team) {
     tabs.push({ id: "settings", icon: <SettingsIcon />, label: t("team.tabs.settings"), content: <SettingsSection detail={detail} reload={reload} /> });
   }
@@ -606,10 +612,12 @@ export function TeamPage({ me }: { me: Me }) {
   const reload: Reload = () =>
     Promise.all([queryClient.invalidateQueries({ queryKey: ["team", id] }), queryClient.invalidateQueries({ queryKey: ["me"] })]);
 
+  // A virtual team is in nobody's list of teams: it is reached from the administration area.
+  const fromAdmin = query.data?.team.is_virtual ?? false;
   const back = (
-    <Link to="/" className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+    <Link to={fromAdmin ? "/admin" : "/"} className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeftIcon className="size-4" />
-      {t("nav.teams")}
+      {fromAdmin ? t("nav.admin") : t("nav.teams")}
     </Link>
   );
   if (query.isPending) {
@@ -638,13 +646,19 @@ export function TeamPage({ me }: { me: Me }) {
           <span className="flex flex-wrap items-center gap-1.5">
             <StatusBadge status={team.status} />
             {detail.my_role && <RoleBadge role={detail.my_role} />}
-            <ModeBadge mode={team.mode} />
+            {team.is_virtual ? <VirtualBadge /> : <ModeBadge mode={team.mode} />}
             <span>{t("team.channel", { slug: team.slug })}</span>
           </span>
         }
       />
       <div className="space-y-6">
         <StatusNotice detail={detail} />
+        {team.is_virtual && (
+          <Alert>
+            <AlertTitle>{t("team.virtual.title")}</AlertTitle>
+            <AlertDescription>{t("team.virtual.text")}</AlertDescription>
+          </Alert>
+        )}
         <TeamTabs detail={detail} me={me} reload={reload} />
       </div>
     </>

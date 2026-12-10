@@ -241,7 +241,7 @@ fn api_router(state: SharedState) -> Router {
         .route("/accesses/{id}", get(accesses::access_detail).delete(accesses::delete_access))
         .route("/accesses/{id}/package/{form}", get(accesses::access_package))
         .route("/accesses/{id}/regenerate", post(accesses::regenerate_access))
-        .route("/admin/teams", get(admin::list_teams))
+        .route("/admin/teams", get(admin::list_teams).post(admin::create_virtual_team))
         .route("/admin/teams/{id}", patch(admin::update_team))
         .route("/admin/teams/{id}/decision", post(admin::decide_team))
         .route("/admin/events", get(events::admin_list_events).post(events::admin_create_event))

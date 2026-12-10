@@ -271,7 +271,7 @@ pub fn notice_threshold(days_left: i64, warning_days: i64, critical_days: i64) -
 /// Tells the leaders of a team when a certificate shipped in one of its zips nears its end:
 /// once when it enters the warning period, once more when it enters the critical one.
 /// Nothing renews such a certificate: the access must be regenerated and the zip handed
-/// out again.
+/// out again. A virtual team has no leader: the administrators, who hold its access, are told.
 pub async fn notify_team_leaders(monitor: &Arc<Monitor>, stored: &Stored) -> Result<()> {
     let warning_days = stored.values.thresholds.certificate_warning_days;
     let critical_days = stored.values.thresholds.certificate_critical_days;
@@ -300,7 +300,11 @@ pub async fn notify_team_leaders(monitor: &Arc<Monitor>, stored: &Stored) -> Res
             continue;
         }
         let leaders: Vec<(String, String)> = sqlx::query_as(
-            "SELECT a.email, a.language FROM team_members m JOIN accounts a ON a.id = m.account_id WHERE m.team_id = $1 AND m.role = 'leader'",
+            "SELECT a.email, a.language FROM team_members m JOIN accounts a ON a.id = m.account_id
+              WHERE m.team_id = $1 AND m.role = 'leader'
+             UNION
+             SELECT a.email, a.language FROM accounts a
+              WHERE a.is_admin AND EXISTS (SELECT 1 FROM teams t WHERE t.id = $1 AND t.is_virtual)",
         )
         .bind(certificate.team_id)
         .fetch_all(&monitor.db)

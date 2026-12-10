@@ -41,7 +41,7 @@ pub struct Account {
 impl Account {
     /// What the account is on the platform, outside any team.
     pub fn platform_actor(&self) -> Actor {
-        Actor { is_admin: self.is_admin, team_role: None }
+        Actor::on_platform(self.is_admin)
     }
 
     /// Refuses unless the account may do `action` on the platform as a whole. Like every

@@ -1645,3 +1645,153 @@ async fn an_administrator_organises_an_event_and_puts_teams_in_it() {
     let journal = journal_of_group(&admin, &group).await;
     assert!(!journal.is_empty() && journal.iter().all(|e| e["is_drift"] == false), "{journal:?}");
 }
+
+/// What `POST /admin/teams` created: a virtual team and its one access.
+struct VirtualTeam {
+    id: String,
+    slug: String,
+    name: String,
+    access: String,
+}
+
+async fn virtual_team(admin: &Session, label: &str) -> VirtualTeam {
+    let name = unique(label);
+    let created = admin.post("/admin/teams", json!({ "name": name })).await.ok();
+    assert_eq!(created["synced"], true, "the access must be live in the directory when the call returns");
+    let team = &created["team"];
+    assert_eq!(
+        (team["is_virtual"].as_bool(), team["status"].as_str(), team["mode"].as_str()),
+        (Some(true), Some("active"), Some("shared")),
+        "{team}"
+    );
+    VirtualTeam {
+        id: team["id"].as_str().unwrap().to_string(),
+        slug: team["slug"].as_str().unwrap().to_string(),
+        name,
+        access: created["access_id"].as_str().unwrap().to_string(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the running stack"]
+async fn an_administrator_alone_runs_an_event_between_virtual_teams() {
+    let admin = Session::admin().await;
+    // An ordinary team, to tell what a virtual one is not.
+    let ordinary = approved_team(&admin, "shared", 5).await;
+
+    // Only an administrator creates a virtual team; its name is a TAK group like any other.
+    ordinary.leader.post("/admin/teams", json!({ "name": unique("Guests ") })).await.expect_error(403, "forbidden");
+    admin.post("/admin/teams", json!({ "name": "x" })).await.expect_error(400, "invalid_input");
+    let blue = virtual_team(&admin, "Guests Blue ").await;
+    let red = virtual_team(&admin, "Guests Red ").await;
+    admin.post("/admin/teams", json!({ "name": blue.name })).await.expect_error(409, "team_name_taken");
+    admin.post("/admin/teams", json!({ "name": ordinary.name })).await.expect_error(409, "team_name_taken");
+
+    // It holds one thing, a shared access, which the administrator holds in turn.
+    let username = format!("{}-shared", blue.slug);
+    let page = admin.get(&format!("/teams/{}", blue.id)).await.ok();
+    assert!(page["my_role"].is_null() && page["members"].as_array().unwrap().is_empty(), "{page}");
+    let accesses = page["accesses"].as_array().unwrap();
+    assert_eq!(accesses.len(), 1, "{page}");
+    assert_eq!(
+        (accesses[0]["id"].as_str(), accesses[0]["kind"].as_str(), accesses[0]["username"].as_str(), accesses[0]["can_manage"].as_bool()),
+        (Some(blue.access.as_str()), Some("shared"), Some(username.as_str()), Some(true))
+    );
+    let may = &page["permissions"];
+    assert_eq!(
+        (may["create_shared_access"].as_bool(), may["manage_team"].as_bool(), may["view_devices"].as_bool()),
+        (Some(true), Some(true), Some(true)),
+        "{may}"
+    );
+    for nothing in ["manage_members", "create_external_access", "create_own_access", "create_member_access"] {
+        assert_eq!(may[nothing], false, "{nothing}");
+    }
+    let shown = admin.get(&format!("/accesses/{}", blue.access)).await.ok();
+    assert_eq!(shown["username"], username.as_str());
+    assert!(shown["password"].as_str().is_some_and(|p| !p.is_empty()) && shown["qr"]["atak"].is_string(), "{shown}");
+    assert_eq!(ldap_group_members(&blue.slug), vec![username.clone()]);
+    let listed = admin.get("/admin/teams").await.ok();
+    let row = listed["teams"].as_array().unwrap().iter().find(|t| t["id"] == blue.id.as_str()).cloned().unwrap();
+    assert_eq!((row["is_virtual"].as_bool(), row["members"].as_i64(), row["accesses"].as_i64()), (Some(true), Some(0), Some(1)));
+
+    // And nothing else: no second access, no guest, no member, no other mode, no event of its own.
+    let on = |path: &str| format!("/teams/{}{path}", blue.id);
+    admin.post(&on("/accesses"), json!({ "kind": "shared" })).await.expect_error(409, "access_exists");
+    admin.post(&on("/accesses"), json!({ "kind": "external", "label": "guest" })).await.expect_error(409, "access_kind_not_allowed");
+    admin.post(&on("/accesses"), json!({ "kind": "individual" })).await.expect_error(409, "access_kind_not_allowed");
+    admin.post(&on("/invitations"), json!({ "email": email("guest") })).await.expect_error(403, "forbidden");
+    admin.patch(&on(""), json!({ "mode": "individual" })).await.expect_error(403, "forbidden");
+    admin.post(&on("/events"), json!({ "name": unique("Own "), "ends_at": iso(utc_in(3600)) })).await.expect_error(403, "forbidden");
+    admin.post(&on("/video"), json!({ "label": "drone" })).await.expect_error(403, "forbidden");
+    admin.get(&on("/files")).await.expect_error(403, "forbidden");
+    admin.patch(&format!("/admin/teams/{}", blue.id), json!({ "member_cap": 5 })).await.expect_error(400, "invalid_input");
+
+    // Whoever is not an administrator does not know it exists, and no team invites it: it
+    // has nobody to answer.
+    ordinary.leader.get(&on("")).await.expect_error(404, "not_found");
+    ordinary.leader.get(&format!("/accesses/{}", blue.access)).await.expect_error(404, "not_found");
+    let hosted = create_event(&ordinary, Some(3600), 3600).await;
+    let invitable = ordinary.leader.get(&format!("/teams/{}/invitable-teams", ordinary.id)).await.ok();
+    let invitable = invitable["teams"].as_array().unwrap();
+    assert!(invitable.iter().all(|t| t["id"] != blue.id.as_str() && t["id"] != red.id.as_str()), "a virtual team is not among the teams to invite");
+    ordinary
+        .leader
+        .post(&format!("/teams/{}/events/{}/teams", ordinary.id, hosted.id), json!({ "team_id": blue.id }))
+        .await
+        .expect_error(404, "not_found");
+
+    // People without an account connect with the zips the administrator hands out.
+    let blue_identity = Package::open(&admin.package(&blue.access, "certificate").await).identity();
+    let red_identity = Package::open(&admin.package(&red.access, "certificate").await).identity();
+    let b1 = connect(&blue_identity, "blue").await;
+    let r1 = connect(&red_identity, "red").await;
+    let crossed = crossings(&[("blue", &b1)], &[("red", &r1)], SILENCE).await;
+    assert!(crossed.is_empty(), "two virtual teams saw each other outside any event: {crossed:?}");
+
+    // The administrator organises an event and puts them in it: they see each other at once.
+    let name = unique("Solo ");
+    let created = admin
+        .post("/admin/events", json!({ "name": name, "ends_at": iso(utc_in(3600)), "team_ids": [blue.id, red.id] }))
+        .await
+        .ok();
+    assert_eq!(created["synced"], true);
+    let event_id = created["id"].as_str().unwrap().to_string();
+    let group = created["group_name"].as_str().unwrap().to_string();
+    assert!(b1.sees(&r1, SEES).await && r1.sees(&b1, SEES).await, "the virtual teams put in take part at once");
+    let mut expected = vec![format!("{}-shared", blue.slug), format!("{}-shared", red.slug)];
+    expected.sort();
+    assert_eq!(ldap_group_members(&group), expected);
+    // Its page shows the event; nobody can make it leave but the administrator who organises.
+    let seen = admin.get(&on(&format!("/events/{event_id}"))).await.ok();
+    assert_eq!((seen["relation"].as_str(), seen["permissions"]["leave"].as_bool()), (Some("accepted"), Some(false)), "{seen}");
+
+    // An ordinary team joins the same event beside them.
+    let ordinary_identity = access_identity(&ordinary.leader, &ordinary.id, json!({ "kind": "shared" })).await;
+    let o1 = connect(&ordinary_identity, "ordinary").await;
+    admin.post(&format!("/admin/events/{event_id}/teams"), json!({ "team_id": ordinary.id })).await.ok();
+    assert!(o1.sees(&b1, SEES).await && b1.sees(&o1, SEES).await, "ordinary and virtual teams meet in the event");
+
+    // Regenerating is the administrator's too: the old zip is dead, the new one connects.
+    admin.post(&format!("/accesses/{}/regenerate", red.access), json!({})).await.ok();
+    assert!(r1.closed_within(Duration::from_secs(10)).await.is_some(), "the regenerated access is cut");
+    assert!(is_rejected(&red_identity).await);
+    let red_again = Package::open(&admin.package(&red.access, "certificate").await).identity();
+    let r2 = connect(&red_again, "red again").await;
+    assert!(r2.sees(&b1, SEES).await, "back in the event with the new zip");
+
+    // Deleting the team removes what it had in TAK Server, and takes it out of the event.
+    assert_eq!(admin.delete(&on("")).await.ok()["synced"], true);
+    assert!(b1.closed_within(Duration::from_secs(10)).await.is_some(), "the devices of a deleted virtual team are cut");
+    assert!(!ldap_user_exists(&username) && ldap_group_members(&blue.slug).is_empty());
+    let mut expected = vec![format!("{}-shared", ordinary.slug), format!("{}-shared", red.slug)];
+    expected.sort();
+    assert_eq!(ldap_group_members(&group), expected, "and it is out of the event");
+    // Its name is not given again, to a virtual team or to another.
+    admin.post("/admin/teams", json!({ "name": blue.name })).await.expect_error(409, "team_name_taken");
+
+    admin.post(&format!("/admin/events/{event_id}/end"), json!({})).await.ok();
+    admin.delete(&format!("/teams/{}", red.id)).await.ok();
+    // None of this was drift.
+    let journal = journal_of_group(&admin, &group).await;
+    assert!(!journal.is_empty() && journal.iter().all(|e| e["is_drift"] == false), "{journal:?}");
+}

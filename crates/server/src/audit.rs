@@ -77,6 +77,8 @@ audit_actions! {
     TeamRequested => "team_requested",
     /// A team was created active at once: team approval is off.
     TeamCreated => "team_created",
+    /// An administrator created a virtual team: no member, one shared access.
+    VirtualTeamCreated => "virtual_team_created",
     TeamApproved => "team_approved",
     TeamRejected => "team_rejected",
     TeamCapChanged => "team_cap_changed",

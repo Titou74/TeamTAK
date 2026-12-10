@@ -35,6 +35,9 @@ pub struct Team {
     pub decision_note: String,
     /// `None` once the account that asked for the team is deleted.
     pub requested_by: Option<Uuid>,
+    /// A team the administrators created for people who have no account: no member, one
+    /// shared access. Set at creation, never changed.
+    pub is_virtual: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -42,7 +45,7 @@ pub struct Team {
 /// Columns of [`Team`]. A macro, because sqlx only accepts SQL known at compile time.
 macro_rules! team_columns {
     () => {
-        "id, name, slug, status, mode, member_cap, request_message, decision_note, requested_by, created_at"
+        "id, name, slug, status, mode, member_cap, request_message, decision_note, requested_by, is_virtual, created_at"
     };
 }
 pub(crate) use team_columns;
@@ -89,12 +92,17 @@ pub async fn team_context(state: &SharedState, team_id: Uuid, account: &Account)
         .fetch_optional(&state.db)
         .await?;
     let team = team.ok_or(ApiError::NotFound)?;
-    let role: Option<(String,)> = sqlx::query_as("SELECT role FROM team_members WHERE team_id = $1 AND account_id = $2")
-        .bind(team_id)
-        .bind(account.id)
-        .fetch_optional(&state.db)
-        .await?;
-    let actor = Actor { is_admin: account.is_admin, team_role: role.and_then(|(r,)| TeamRole::parse(&r)) };
+    let actor = if team.is_virtual {
+        // Nobody is a member of a virtual team: the administrators hold it.
+        Actor::before_virtual_team(account.is_admin)
+    } else {
+        let role: Option<(String,)> = sqlx::query_as("SELECT role FROM team_members WHERE team_id = $1 AND account_id = $2")
+            .bind(team_id)
+            .bind(account.id)
+            .fetch_optional(&state.db)
+            .await?;
+        Actor::in_team(account.is_admin, role.and_then(|(r,)| TeamRole::parse(&r)))
+    };
     if !can(actor, Action::ViewTeam) {
         return Err(ApiError::NotFound);
     }
@@ -109,6 +117,19 @@ pub async fn apply_change(state: &SharedState) -> bool {
         Ok(report) => report.errors.is_empty(),
         Err(_) => false,
     }
+}
+
+/// The name of a new team, spaces tidied, and the slug made of it: its TAK group.
+pub(crate) fn new_team_names(raw: &str) -> ApiResult<(String, String)> {
+    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !(2..=60).contains(&name.chars().count()) {
+        return Err(ApiError::InvalidInput);
+    }
+    let slug = slugify(&name, MAX_SLUG_LEN);
+    if !is_valid_slug(&slug) {
+        return Err(ApiError::InvalidTeamName);
+    }
+    Ok((name, slug))
 }
 
 #[derive(Deserialize)]
@@ -126,15 +147,11 @@ pub async fn request_team(
     CurrentAccount(account): CurrentAccount,
     Json(body): Json<TeamRequestBody>,
 ) -> ApiResult<(StatusCode, Json<Team>)> {
-    let name = body.name.split_whitespace().collect::<Vec<_>>().join(" ");
     let message = body.message.trim().to_string();
-    if !(2..=60).contains(&name.chars().count()) || message.chars().count() > 500 || !is_team_mode(body.mode) {
+    if message.chars().count() > 500 || !is_team_mode(body.mode) {
         return Err(ApiError::InvalidInput);
     }
-    let slug = slugify(&name, MAX_SLUG_LEN);
-    if !is_valid_slug(&slug) {
-        return Err(ApiError::InvalidTeamName);
-    }
+    let (name, slug) = new_team_names(&body.name)?;
     let approval = settings::load(&state.db).await?.values.team_approval;
     if approval {
         let (pending,): (i64,) = sqlx::query_as("SELECT count(*) FROM teams WHERE requested_by = $1 AND status = 'pending'")

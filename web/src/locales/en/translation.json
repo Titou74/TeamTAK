@@ -126,6 +126,14 @@
   "team": {
     "channel": "TAK channel: {{slug}}",
     "notFound": "This team does not exist, or you are not a member of it.",
+    "virtual": {
+      "badge": "Virtual team",
+      "named": "{{team}} (virtual)",
+      "title": "Virtual team",
+      "text": "This team has no member: it exists to give a TAK access to people who have no account on the platform. It holds a single shared access, which the administrators hand out. To make it meet other teams, put it in an event you organise, under Administration › Events.",
+      "access": "One TAK account and one zip for everyone you give it to. If a phone is lost or someone must be cut off, regenerate the access: every device using it is disconnected and the new zip must be handed out again.",
+      "deleteHelp": "Deletes the virtual team and its TAK access. It is taken out of the events it takes part in."
+    },
     "tabs": {
       "label": "Sections of {{team}}",
       "access": "Access",
@@ -930,7 +938,19 @@
       "suspendText": "The team's group is removed from the TAK server: its devices are disconnected and see nobody until the team is reactivated. Accounts and certificates are kept.",
       "suspended": "{{team}} is suspended.",
       "resumed": "{{team}} is active again.",
-      "deleteFor": "Delete {{team}}"
+      "deleteFor": "Delete {{team}}",
+      "virtual": {
+        "open": "Create a virtual team",
+        "hint": "A virtual team gives a TAK access to people who have no account on the platform: it has no member and holds a single shared access, which you hand out. You put it in the events you organise like any other team.",
+        "title": "Create a virtual team",
+        "description": "The team is active at once, with its single TAK access. It has no member and never becomes an ordinary team. Its name is also its TAK channel: it cannot be changed, nor given again once the team is deleted.",
+        "name": "Name of the team",
+        "nameHelp": "Between 2 and 60 characters.",
+        "channel": "TAK channel: {{slug}}",
+        "submit": "Create",
+        "created": "{{team}} is created, with its TAK access.",
+        "noAccount": "Virtual team, without members"
+      }
     },
     "events": {
       "title_one": "{{count}} event",
@@ -1541,6 +1561,7 @@
       "account_deleted": "Account deleted by an administrator",
       "team_requested": "Team requested",
       "team_created": "Team created (no approval needed)",
+      "virtual_team_created": "Virtual team created",
       "team_approved": "Team request approved",
       "team_rejected": "Team request rejected",
       "team_cap_changed": "Member cap changed",

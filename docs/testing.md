@@ -48,6 +48,14 @@ ATAK and iTAK do, that regenerating a shared identity cuts every old certificate
 see each other from the scheduled start of an event to its scheduled end and not a moment outside
 it, without reconnecting, and that teams an administrator puts in an event see each other at once.
 
+For virtual teams (`an_administrator_alone_runs_an_event_between_virtual_teams` in
+`tests/events.rs`) they prove that an administrator creates one with its shared access and holds
+its credentials, that nothing else can be created in it, that nobody but an administrator sees it
+and that no team can invite it; then, with devices connected from the zips, that two virtual
+teams do not see each other outside an event, see each other and an ordinary team at once in an
+event the administrator organises, that regenerating cuts the old zip, and that deleting the team
+cuts its devices and takes it out of the event.
+
 For the channels the devices switch (`tests/channels.rs`), with ATAK's call and with TAK Aware's,
 they prove that an event's channel is on from its start for a device connected then and for one
 that was away, with the bit position TAK Aware names it by; that a channel switched off stays

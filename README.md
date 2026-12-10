@@ -71,8 +71,9 @@ to invited addresses: two switches in the settings.
 
 5. **Work together at events.** A leader creates an event and invites other teams; each team
    accepts or declines. An administrator who organises a gathering can also create the event and
-   put the teams in it directly. From the start of the event to its end, a shared channel appears
-   on every device, then goes away, without anyone reconnecting.
+   put the teams in it directly, and create virtual teams for people who have no account: each
+   holds a single TAK access the administrator hands out. From the start of the event to its end,
+   a shared channel appears on every device, then goes away, without anyone reconnecting.
 
    ![Cross-team events: one under way that another team has joined, one coming later](docs/images/events.png)
 

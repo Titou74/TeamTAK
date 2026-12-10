@@ -6,6 +6,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  KeyRoundIcon,
   MailPlusIcon,
   PauseIcon,
   PlayIcon,
@@ -16,11 +17,11 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app-shell";
-import { ModeBadge, StatusBadge } from "@/components/badges";
+import { ModeBadge, StatusBadge, VirtualBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CreateEventDialog, EventListItem, useEventClock, type Reload } from "@/components/events-section";
 import { MapCatalogueTab } from "@/components/map-catalogue";
@@ -28,6 +29,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -37,6 +39,7 @@ import { currentLanguage } from "@/i18n";
 import { api } from "@/lib/api";
 import { formatDate, formatDateTime, formatNumber, formatRelative } from "@/lib/format";
 import { useErrorText, useNotifyError, usePublicConfig } from "@/lib/hooks";
+import { MAX_TEAM_SLUG_LEN, slugify } from "@/lib/names";
 import type { AdminAccount, AdminTeam, AdminTeams, Me, TeamEvent } from "@/lib/types";
 
 function RequestCard({ team, defaults, reload }: { team: AdminTeam; defaults: AdminTeams; reload: () => Promise<unknown> }) {
@@ -137,38 +140,47 @@ function TeamRow({ team, defaults, reload }: { team: AdminTeam; defaults: AdminT
         <Link to={`/teams/${team.id}`} className="font-medium hover:underline">
           {team.name}
         </Link>
-        <div className="text-xs text-muted-foreground">{team.requester_email}</div>
+        <div className="text-xs text-muted-foreground">{team.is_virtual ? t("admin.teams.virtual.noAccount") : team.requester_email}</div>
       </TableCell>
       <TableCell>
         <StatusBadge status={team.status} />
       </TableCell>
-      <TableCell>
-        <ModeBadge mode={team.mode} />
-      </TableCell>
+      <TableCell>{team.is_virtual ? <VirtualBadge /> : <ModeBadge mode={team.mode} />}</TableCell>
       <TableCell className="tabular-nums">
-        {formatNumber(team.members)}
-        {team.pending_invitations > 0 && (
-          <span className="text-muted-foreground"> {t("admin.teams.plusInvited", { count: team.pending_invitations })}</span>
+        {team.is_virtual ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          <>
+            {formatNumber(team.members)}
+            {team.pending_invitations > 0 && (
+              <span className="text-muted-foreground"> {t("admin.teams.plusInvited", { count: team.pending_invitations })}</span>
+            )}
+          </>
         )}
       </TableCell>
       <TableCell className="tabular-nums">{formatNumber(team.accesses)}</TableCell>
       <TableCell>
-        <div className="flex items-center gap-1">
-          <Input
-            type="number"
-            min={1}
-            max={defaults.max_member_cap}
-            value={cap}
-            onChange={(e) => setCap(e.target.value)}
-            className="h-7 w-16"
-            aria-label={t("admin.memberCapFor", { team: team.name })}
-          />
-          {capChanged && (
-            <Button size="icon-sm" aria-label={t("common.save")} onClick={() => void run(() => api.adminUpdateTeam(team.id, { member_cap: capNumber }), t("admin.teams.capSaved"))}>
-              <CheckIcon />
-            </Button>
-          )}
-        </div>
+        {/* A virtual team has no member to count. */}
+        {team.is_virtual ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          <div className="flex items-center gap-1">
+            <Input
+              type="number"
+              min={1}
+              max={defaults.max_member_cap}
+              value={cap}
+              onChange={(e) => setCap(e.target.value)}
+              className="h-7 w-16"
+              aria-label={t("admin.memberCapFor", { team: team.name })}
+            />
+            {capChanged && (
+              <Button size="icon-sm" aria-label={t("common.save")} onClick={() => void run(() => api.adminUpdateTeam(team.id, { member_cap: capNumber }), t("admin.teams.capSaved"))}>
+                <CheckIcon />
+              </Button>
+            )}
+          </div>
+        )}
       </TableCell>
       <TableCell className="text-right">
         {team.status === "active" && (
@@ -209,6 +221,66 @@ function TeamRow({ team, defaults, reload }: { team: AdminTeam; defaults: AdminT
   );
 }
 
+/**
+ * Creates a virtual team: a team without members, for people who have no account. It comes
+ * with its one shared access, and the administrator lands on its page to hand that out.
+ */
+function CreateVirtualTeamDialog({ open, onOpenChange, reload }: { open: boolean; onOpenChange: (open: boolean) => void; reload: () => Promise<unknown> }) {
+  const { t } = useTranslation();
+  const notifyError = useNotifyError();
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [pending, setPending] = useState(false);
+  // The name is also the team's TAK channel, as the server will make it.
+  const channel = slugify(name, MAX_TEAM_SLUG_LEN);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    try {
+      const created = await api.adminCreateVirtualTeam(name);
+      await reload();
+      if (created.synced) toast.success(t("admin.teams.virtual.created", { team: created.team.name }));
+      else toast.warning(t("team.access.pendingSync"));
+      setName("");
+      onOpenChange(false);
+      navigate(`/teams/${created.team.id}`);
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent closeLabel={t("common.close")}>
+        <form onSubmit={(e) => void submit(e)} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>{t("admin.teams.virtual.title")}</DialogTitle>
+            <DialogDescription>{t("admin.teams.virtual.description")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="virtual-team-name">{t("admin.teams.virtual.name")}</Label>
+            <Input id="virtual-team-name" required minLength={2} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+            <p className="text-xs text-muted-foreground">
+              {channel ? t("admin.teams.virtual.channel", { slug: channel }) : t("admin.teams.virtual.nameHelp")}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={pending || channel.length < 2}>
+              {pending ? t("common.working") : t("admin.teams.virtual.submit")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Who may sign up and whether new teams wait for approval, with the way to the settings. */
 function PolicySummary() {
   const { t } = useTranslation();
@@ -232,6 +304,7 @@ function TeamsTab() {
   const errorText = useErrorText();
   const query = useQuery({ queryKey: ["admin", "teams"], queryFn: api.adminTeams });
   const reload = () => queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
+  const [creatingVirtual, setCreatingVirtual] = useState(false);
 
   if (query.isPending) return <p className="text-sm text-muted-foreground">{t("common.loading")}</p>;
   if (query.isError) {
@@ -255,7 +328,14 @@ function TeamsTab() {
         )}
       </section>
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">{t("admin.teams.title")}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">{t("admin.teams.title")}</h2>
+          <Button variant="outline" onClick={() => setCreatingVirtual(true)}>
+            <KeyRoundIcon />
+            {t("admin.teams.virtual.open")}
+          </Button>
+        </div>
+        <p className="text-sm text-muted-foreground">{t("admin.teams.virtual.hint")}</p>
         {others.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("admin.teams.none")}</p>
         ) : (
@@ -283,6 +363,7 @@ function TeamsTab() {
           </Card>
         )}
       </section>
+      <CreateVirtualTeamDialog open={creatingVirtual} onOpenChange={setCreatingVirtual} reload={reload} />
     </div>
   );
 }
@@ -296,7 +377,7 @@ function EventsTab() {
   const query = useQuery({ queryKey: ["admin", "events"], queryFn: api.adminEvents, refetchInterval: 30_000 });
   // The teams an administrator can put in an event: the active ones.
   const teamsQuery = useQuery({ queryKey: ["admin", "teams"], queryFn: api.adminTeams });
-  const activeTeams = (teamsQuery.data?.teams ?? []).filter((team) => team.status === "active").map(({ id, name }) => ({ id, name }));
+  const activeTeams = (teamsQuery.data?.teams ?? []).filter((team) => team.status === "active").map(({ id, name, is_virtual }) => ({ id, name, is_virtual }));
   const reload: Reload = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin", "events"] }),

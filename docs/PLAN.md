@@ -284,8 +284,15 @@ do not see each other.
   its leaders get an e-mail. The administrator adds and removes teams, changes the dates, ends the
   event early or cancels it. A leader can still make their team leave; every administrator is
   then told by e-mail. The rules of the group, the dates and the schedule are those of any event.
+- **Virtual teams** (added in December 2026). So that an administrator alone can run an event
+  between several teams, they can create virtual teams from the administration area: a team
+  without members, never turned into an ordinary one, that holds a single shared access the
+  administrators hand out to people who have no account on the platform. A virtual team takes
+  part in the events the administrators organise and in no other. See "Virtual teams" in
+  `docs/architecture.md`.
 - **Finding a team to invite.** A leader of an active team can list the names of the other active
-  teams, for that purpose only. Nothing else about them is given out.
+  teams, for that purpose only. Nothing else about them is given out. Virtual teams are not among
+  them.
 - **The group** is named `evt-<slug of the event's name>-<YYMMDD>`, the day the event starts (events
   created before version 1.4 keep `evt-<slug of the event's name>`); the organiser may change the
   name part when creating the event, and the name then stays for good. It holds every TAK account

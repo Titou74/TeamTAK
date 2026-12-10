@@ -260,6 +260,8 @@ export const api = {
     json<Synced>("PUT", `/teams/${teamId}/events/${eventId}/maps`, { source_ids: sourceIds }),
 
   adminTeams: () => json<AdminTeams>("GET", "/admin/teams"),
+  /** A virtual team, for people who have no account: created active, with its one shared access. */
+  adminCreateVirtualTeam: (name: string) => json<Synced & { team: Team; access_id: string }>("POST", "/admin/teams", { name }),
   adminEvents: () => json<{ events: TeamEvent[] }>("GET", "/admin/events"),
   adminEvent: (eventId: string) => json<TeamEvent>("GET", `/admin/events/${eventId}`),
   adminCancelEvent: (eventId: string) => json<Synced>("POST", `/admin/events/${eventId}/cancel`),

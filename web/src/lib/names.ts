@@ -9,6 +9,8 @@
 export const EVENT_CHANNEL_PREFIX = "evt-";
 /** Longest part of an event's channel that comes from the event's name. */
 export const MAX_EVENT_PART_LEN = 24;
+/** Longest channel of a team: the slug of its name (`MAX_SLUG_LEN` on the server). */
+export const MAX_TEAM_SLUG_LEN = 32;
 /** Longest part of a channel that comes from the name of a group added to an event. */
 export const MAX_GROUP_PART_LEN = 12;
 

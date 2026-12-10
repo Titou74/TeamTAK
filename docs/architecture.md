@@ -55,6 +55,9 @@ reach it over the Docker network.
   outside the platform. Each access can be handed over as a QR code, as a username and password, or as a
   zip (with or without a client certificate). No zip ever holds a callsign, a team colour, a role
   or a group.
+- **Virtual teams.** An administrator can create a team for people who have no account on the
+  platform: it has no member and holds one shared access, which the administrators hand out. See
+  [Virtual teams](#virtual-teams).
 - **Certificates** are issued by TAK Server's own enrollment, including those shipped in zips: the
   platform submits the signing request with the access's account. *Regenerate* revokes every
   certificate of the access, changes its password and enrolls again. *Remove* revokes, then deletes
@@ -547,6 +550,35 @@ sign-ups are open and new teams wait for approval, which is how the platform alw
   waiting when approval is unchecked stay for an administrator to decide.
 
 The administration's **Teams** tab shows both settings with a link to change them.
+
+## Virtual teams
+
+An administrator who runs an event alone needs several teams to put in it, for people who have
+no account on the platform and no reason to get one. A virtual team is such a team.
+
+- **What it is.** A row of `teams` with `is_virtual` set (migration `0020_virtual_teams.sql`),
+  created by an administrator from **Administration, Teams** (`POST /api/admin/teams` with a
+  name; `virtual_team_created` in the audit log). It is active at once and is a TAK group like any
+  team: its name is its channel, taken for good and never given again. It is virtual from its
+  creation and for good: nothing turns it into an ordinary team, nor an ordinary team into a
+  virtual one.
+- **What it holds.** One shared access, created with the team, and nothing else: no member, no
+  invitation, no external or individual access, no connection mode to change, no event of its
+  own, no video stream, no map choice, no file. The access is handed out as any shared access is,
+  by QR code, by username and password or as a zip.
+- **Who holds it.** The administrators. Elsewhere an administrator never sees a team's TAK
+  credentials; here nobody else could, since the team has no member
+  (`teamtak_core::policy::can`, where a virtual team is the one exception to that rule). They
+  see the access, regenerate it, remove it and create it again, see the devices connected with
+  it, suspend the team and delete it. Whoever is not an administrator does not know the team
+  exists. Every viewing of the credentials and every zip is in the audit log, as for any access.
+- **In events.** An administrator puts a virtual team in the events they organise, with ordinary
+  teams or with other virtual teams, and places it in a group or among the observers. A team
+  cannot invite one to an event it hosts, and does not see it among the teams to invite: it has
+  nobody to answer. Only the administrator who organises takes it out of an event.
+- **E-mails.** A virtual team has no leader to write to: the e-mails about an event that go to a
+  team's leaders are not sent for it, and the notice of a zip certificate about to expire goes
+  to the administrators.
 
 ## Deleting an account
 
