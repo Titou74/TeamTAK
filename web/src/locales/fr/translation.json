@@ -436,7 +436,9 @@
       "observes": "Observateurs : les appareils de l'équipe reçoivent tous les canaux de l'événement.",
       "accesses": "Accès placés à part de l'équipe :",
       "accessGroup": "groupe « {{group}} », canal",
-      "accessObserver": "observateur : tous les canaux de l'événement"
+      "accessObserver": "observateur : tous les canaux de l'événement",
+      "observerChannel": "Canal des observateurs :",
+      "observerChannelHelp": "en lecture seule. Les data packages réservés aux observateurs y arrivent ; personne n'y est vu."
     },
     "observer": {
       "summary": "Pendant l'événement, un observateur voit tous les groupes de l'événement et reste invisible sur leur carte et dans leur chat. Sa propre équipe le voit toujours sur le canal de l'équipe, sauf si la personne coupe ce canal sur son appareil.",
@@ -445,6 +447,7 @@
       "limits": {
         "seen": "Pour être vue par un groupe de l'événement, la personne se connecte avec un autre accès, placé dans ce groupe.",
         "team": "Pour se cacher aussi de sa propre équipe, la personne coupe le canal de l'équipe sur son appareil : dans ATAK, outil Channels (Canaux), décocher le canal de l'équipe. Les canaux sont actifs par défaut : l'équipe voit donc un observateur jusque-là. Un canal coupé ne montre plus l'équipe non plus, et avec un accès partagé il est coupé pour tous les appareils de l'équipe à la fois.",
+        "own": "Un observateur a aussi le canal des observateurs de l'événement, en lecture seule : les data packages réservés aux observateurs y arrivent. Aucune position n'y passe : personne n'y est vu, les autres observateurs non plus.",
         "sends": "Sa position et ses messages de chat n'arrivent qu'à sa propre équipe, et à personne une fois le canal de l'équipe coupé.",
         "lastPosition": "Quand un accès devient observateur pendant l'événement, sa dernière position reste sur les appareils des groupes de l'événement jusqu'à ce qu'elle expire.",
         "mesh": "Des appareils sur le même réseau local peuvent encore se voir sans passer par le serveur (réseau maillé d'ATAK).",
@@ -577,34 +580,31 @@
       },
       "files": {
         "title": "Data packages",
-        "description": "Envoyez un data package à plusieurs groupes en une fois, au lieu de passer par chaque équipe : les équipes des groupes choisis le trouvent dans ATAK, parmi les data packages du serveur.",
-        "none": "Aucun data package envoyé aux groupes de cet événement.",
-        "everyGroup": "Tous les groupes",
-        "toEvery": "tous les groupes de l'événement",
-        "noGroupLeft": "Groupe supprimé",
-        "noGroupLeftHelp": "Les groupes auxquels il a été envoyé ont été supprimés : plus aucun appareil de l'événement ne le reçoit.",
-        "sentBy": "envoyé par {{name}}",
-        "sent": "{{name}} envoyé à {{groups}}",
-        "sentWrapped": "Envoyé à {{groups}} dans le data package {{name}}",
+        "description": "Chaque groupe a ses propres data packages : les équipes du groupe les trouvent dans ATAK, parmi les data packages du serveur. Les observateurs reçoivent ceux de tous les groupes, et ont les leurs.",
         "scheduledHelp": "L'événement n'a pas commencé : les appareils trouveront ces data packages à son début.",
-        "help": "Un groupe ajouté plus tard n'a pas les data packages déjà envoyés : envoyez-les-lui de nouveau. Les fichiers que les équipes envoient elles-mêmes à leur groupe ne sont pas listés ici.",
-        "deleteText": "Il quitte TAK Server pour tous les groupes à la fois. Les appareils qui l'ont téléchargé le gardent.",
-        "send": {
-          "action": "Envoyer un data package",
-          "title": "Envoyer un data package aux groupes de « {{event}} »",
-          "description": "Jusqu'à {{size}}. Un seul envoi pour tous les groupes cochés. Un fichier qui n'est pas un data package (PDF, KML, image) est emballé dans un data package pour qu'ATAK puisse l'importer.",
-          "file": "Fichier",
-          "pick": "Choisir un fichier",
-          "change": "Choisir un autre fichier",
-          "groups": "Groupes qui le reçoivent",
-          "noTeam": "Aucune équipe pour l'instant",
-          "noGroup": "Cochez au moins un groupe.",
-          "oneGroup": "L'événement n'a qu'un groupe : toutes ses équipes le reçoivent.",
-          "observers": "Les observateurs ont les canaux de tous les groupes : ils voient chaque data package, quel que soit le groupe choisi.",
-          "submitEvery": "Envoyer à tous les groupes",
-          "submit_one": "Envoyer à {{count}} groupe",
-          "submit_many": "Envoyer à {{count}} groupes",
-          "submit_other": "Envoyer à {{count}} groupes"
+        "help": "Un data package appartient à un seul groupe : pour le donner à un autre groupe, envoyez-le aussi à celui-là. Jusqu'à {{size}} ; un fichier qui n'est pas un data package (PDF, KML, image) est emballé dans un data package pour qu'ATAK puisse l'importer. Les fichiers que les équipes envoient elles-mêmes à leur groupe ne sont pas listés ici.",
+        "sentBy": "envoyé par {{name}}",
+        "sent": "{{name}} envoyé au groupe {{group}}",
+        "sentObservers": "{{name}} envoyé aux observateurs",
+        "shared": "Plusieurs groupes",
+        "sharedHelp": "Envoyé à plusieurs groupes à la fois avec la version 1.8.0 : le supprimer le retire de tous.",
+        "deleteText": "Il quitte TAK Server pour les appareils de ce groupe. Les appareils qui l'ont téléchargé le gardent.",
+        "deleteSharedText": "Il a été envoyé à plusieurs groupes à la fois : il quitte TAK Server pour tous ces groupes. Les appareils qui l'ont téléchargé le gardent.",
+        "group": {
+          "send": "Envoyer à {{group}}",
+          "none": "Aucun data package pour ce groupe.",
+          "noTeam": "aucune équipe pour l'instant"
+        },
+        "observers": {
+          "title": "Observateurs",
+          "send": "Envoyer aux observateurs",
+          "none": "Aucun data package réservé aux observateurs.",
+          "nobody": "personne n'observe pour l'instant",
+          "help": "Eux seuls les reçoivent, par le canal"
+        },
+        "orphaned": {
+          "title": "Groupes supprimés",
+          "help": "Envoyés à des groupes supprimés depuis : plus aucun appareil de l'événement ne les reçoit."
         }
       },
       "stop": {
@@ -640,7 +640,8 @@
         "teamObserves": "Observateurs : voit tous les groupes, sans être vue",
         "accessObserves": "Observateurs : voit tous les groupes, sans être vu",
         "withTeam": "Remettre avec {{team}}"
-      }
+      },
+      "observerChannel": "Canal de leurs data packages :"
     }
   },
   "video": {

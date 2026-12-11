@@ -28,7 +28,7 @@ function SenderText({ sender }: { sender: FileSender }) {
 }
 
 /** Picks a file and hands it over; one button, a hidden input. */
-function UploadButton({ label, busyLabel, onFile }: { label: string; busyLabel: string; onFile: (file: File) => Promise<void> }) {
+export function UploadButton({ label, busyLabel, onFile }: { label: string; busyLabel: string; onFile: (file: File) => Promise<void> }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   async function picked(event: ChangeEvent<HTMLInputElement>) {

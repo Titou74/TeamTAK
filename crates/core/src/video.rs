@@ -526,6 +526,7 @@ mod tests {
                 GroupChannel { id: red, channel: "evt-drill-red".into() },
                 GroupChannel { id: staff, channel: "evt-drill-staff".into() },
             ],
+            observer_channel: Some("evt-drill-observers".into()),
             teams: [alpha, bravo, charlie].into(),
             team_placements: [(bravo, Placement::Group(red)), (charlie, Placement::Observer)].into(),
             access_placements: Default::default(),

@@ -135,8 +135,9 @@ impl Reconciler {
         // and its placement, are never seen one without the other.
         let mut tx = self.db.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
-        let rows: Vec<(Uuid, OffsetDateTime, OffsetDateTime)> = sqlx::query_as(
-            "SELECT id, starts_at, ends_at FROM events WHERE cancelled_at IS NULL AND ends_at > $1 ORDER BY starts_at, id",
+        let rows: Vec<(Uuid, OffsetDateTime, OffsetDateTime, Option<String>)> = sqlx::query_as(
+            "SELECT id, starts_at, ends_at, observer_channel FROM events
+              WHERE cancelled_at IS NULL AND ends_at > $1 ORDER BY starts_at, id",
         )
         .bind(after)
         .fetch_all(&mut *tx)
@@ -165,12 +166,13 @@ impl Reconciler {
 
         let mut events: Vec<ScheduledEvent> = rows
             .iter()
-            .map(|(id, starts_at, ends_at)| ScheduledEvent {
+            .map(|(id, starts_at, ends_at, observer_channel)| ScheduledEvent {
                 id: *id,
                 starts_at: *starts_at,
                 ends_at: *ends_at,
                 cancelled_at: None,
                 groups: Vec::new(),
+                observer_channel: observer_channel.clone(),
                 teams: BTreeSet::new(),
                 team_placements: BTreeMap::new(),
                 access_placements: BTreeMap::new(),
@@ -607,6 +609,7 @@ mod tests {
                 GroupChannel { id: blue, channel: "evt-exercise-261205".into() },
                 GroupChannel { id: red, channel: "evt-exercise-261205-red".into() },
             ],
+            observer_channel: Some("evt-exercise-observers".into()),
             teams: [accesses[0].team_id, accesses[2].team_id].into(),
             team_placements: [(accesses[2].team_id, Placement::Group(red))].into(),
             access_placements: [(accesses[1].id, Placement::Observer)].into(),

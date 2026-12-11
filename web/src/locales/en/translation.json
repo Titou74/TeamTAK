@@ -426,7 +426,9 @@
       "observes": "Observers: the team's devices receive every channel of the event.",
       "accesses": "Accesses placed apart from the team:",
       "accessGroup": "group “{{group}}”, channel",
-      "accessObserver": "observer: every channel of the event"
+      "accessObserver": "observer: every channel of the event",
+      "observerChannel": "Observers' channel:",
+      "observerChannelHelp": "read-only. The data packages meant for the observers alone arrive there; nobody is seen through it."
     },
     "observer": {
       "summary": "While the event runs, an observer sees every group of the event and stays invisible on their maps and in their chat. Its own team still sees it on the team's channel, unless the person switches that channel off on the device.",
@@ -435,6 +437,7 @@
       "limits": {
         "seen": "To be seen by a group of the event, the person connects with another access, placed in that group.",
         "team": "To hide from its own team too, the person switches the team's channel off on the device: in ATAK, the Channels tool, untick the team's channel. Channels are on by default, so the team sees an observer until then. A channel switched off no longer shows the team either, and with a shared access it is off for every device of the team at once.",
+        "own": "An observer also has the observers' channel of the event, read-only: the data packages meant for the observers alone arrive there. No position passes through it: nobody is seen there, the other observers included.",
         "sends": "Its position and its chat messages reach its own team only, and nobody once the team's channel is off.",
         "lastPosition": "When an access is made an observer during the event, its last position stays on the devices of the event's groups until it goes stale.",
         "mesh": "Devices on the same local network can still see each other without the server (ATAK's mesh networking).",
@@ -561,33 +564,31 @@
       },
       "files": {
         "title": "Data packages",
-        "description": "Send one data package to several groups at once, instead of going through each team: the teams of the groups you pick find it in ATAK, among the server's data packages.",
-        "none": "No data package sent to the groups of this event.",
-        "everyGroup": "Every group",
-        "toEvery": "every group of the event",
-        "noGroupLeft": "Group deleted",
-        "noGroupLeftHelp": "The groups it was sent to were deleted: no device of the event gets it any more.",
-        "sentBy": "sent by {{name}}",
-        "sent": "{{name}} sent to {{groups}}",
-        "sentWrapped": "Sent to {{groups}} as the data package {{name}}",
+        "description": "Each group has its own data packages: the teams of the group find them in ATAK, among the server's data packages. The observers get those of every group, and have their own.",
         "scheduledHelp": "The event has not started: the devices will find these data packages when it does.",
-        "help": "A group added later has none of the data packages already sent: send them to it again. The files the teams send to their own group are not listed here.",
-        "deleteText": "It leaves TAK Server for every group at once. Devices that downloaded it keep it.",
-        "send": {
-          "action": "Send a data package",
-          "title": "Send a data package to the groups of “{{event}}”",
-          "description": "Up to {{size}}. One upload for every group ticked. A file that is not a data package (a PDF, a KML, a picture) is wrapped in one so that ATAK can import it.",
-          "file": "File",
-          "pick": "Choose a file",
-          "change": "Choose another file",
-          "groups": "Groups that get it",
-          "noTeam": "No team yet",
-          "noGroup": "Tick at least one group.",
-          "oneGroup": "The event has a single group: every team of it gets the package.",
-          "observers": "Observers have the channels of every group: they see each data package, whatever the group picked.",
-          "submitEvery": "Send to every group",
-          "submit_one": "Send to {{count}} group",
-          "submit_other": "Send to {{count}} groups"
+        "help": "A data package belongs to one group: to give it to another group, send it to that one too. Up to {{size}}; a file that is not a data package (a PDF, a KML, a picture) is wrapped in one so that ATAK can import it. The files the teams send to their own group are not listed here.",
+        "sentBy": "sent by {{name}}",
+        "sent": "{{name}} sent to the group {{group}}",
+        "sentObservers": "{{name}} sent to the observers",
+        "shared": "Several groups",
+        "sharedHelp": "Sent to several groups at once with version 1.8.0: removing it removes it from all of them.",
+        "deleteText": "It leaves TAK Server for the devices of this group. Devices that downloaded it keep it.",
+        "deleteSharedText": "It was sent to several groups at once: it leaves TAK Server for all of them. Devices that downloaded it keep it.",
+        "group": {
+          "send": "Send to {{group}}",
+          "none": "No data package for this group.",
+          "noTeam": "no team yet"
+        },
+        "observers": {
+          "title": "Observers",
+          "send": "Send to the observers",
+          "none": "No data package for the observers alone.",
+          "nobody": "nobody observes yet",
+          "help": "They alone get them, through the channel"
+        },
+        "orphaned": {
+          "title": "Deleted groups",
+          "help": "Sent to groups that were deleted since: no device of the event gets them any more."
         }
       },
       "stop": {
@@ -620,7 +621,8 @@
         "teamObserves": "Observers: sees every group, unseen",
         "accessObserves": "Observers: sees every group, unseen",
         "withTeam": "Back with {{team}}"
-      }
+      },
+      "observerChannel": "Channel of their data packages:"
     }
   },
   "video": {

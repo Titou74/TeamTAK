@@ -121,6 +121,14 @@ function YourPlace({ event, team, isMember }: { event: TeamEvent; team: Team; is
           </ul>
         </div>
       )}
+      {/* Those who run the event read it on the board: here it is said to whoever observes. */}
+      {event.observer_channel && (observes || apart.some((access) => access.placement?.role === "observer")) && (
+        <p className="text-xs text-muted-foreground">
+          {t("events.standing.observerChannel")} <span className="font-mono wrap-anywhere text-foreground">{event.observer_channel}</span>
+          {" · "}
+          {t("events.standing.observerChannelHelp")}
+        </p>
+      )}
       {team.mode === "shared" && isMember && <p className="text-xs text-muted-foreground">{t("events.sharedNote")}</p>}
     </div>
   );

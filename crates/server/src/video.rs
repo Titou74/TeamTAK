@@ -969,6 +969,7 @@ mod tests {
                 GroupChannel { id: blue, channel: "evt-exercise".into() },
                 GroupChannel { id: red, channel: "evt-exercise-red".into() },
             ],
+            observer_channel: Some("evt-exercise-observers".into()),
             teams: [s.team_id].into(),
             team_placements: Default::default(),
             access_placements: Default::default(),
