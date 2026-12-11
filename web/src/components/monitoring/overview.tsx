@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { BellIcon, CircleCheckIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
+import { BellIcon, CircleArrowUpIcon, CircleCheckIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -266,6 +266,7 @@ function ServicesCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
   const { t, i18n } = useTranslation();
   const notifyError = useNotifyError();
   const [restarting, setRestarting] = useState<Service | null>(null);
+  const [updating, setUpdating] = useState<Service | null>(null);
   const services = snapshot.services.services;
   if (snapshot.agent.status !== "ok") return null;
 
@@ -274,6 +275,19 @@ function ServicesCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
       const result = await api.restartService(service.service);
       if (result.restarted) toast.success(t("monitoring.services.restarted", { service: service.service }));
       else toast.info(t("monitoring.services.restartAccepted", { service: service.service }));
+      await reload();
+    } catch (e) {
+      notifyError(e);
+    }
+  }
+
+  // Answers when the image is pulled and the service runs again: a minute or more.
+  async function update(service: Service) {
+    try {
+      const result = await api.updateServiceImage(service.service);
+      if (result.updated) toast.success(t("monitoring.services.imageUpdated", { service: service.service }));
+      else if (service.service === "caddy") toast.info(t("monitoring.services.imageUpdateAccepted", { service: service.service }));
+      else toast.info(t("monitoring.services.imageUnchanged", { service: service.service }));
       await reload();
     } catch (e) {
       notifyError(e);
@@ -352,7 +366,13 @@ function ServicesCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-right whitespace-nowrap">
+                  {service.updatable && service.present && service.update.status === "update_available" && (
+                    <Button variant="ghost" size="sm" onClick={() => setUpdating(service)}>
+                      <CircleArrowUpIcon />
+                      {t("monitoring.services.updateImage")}
+                    </Button>
+                  )}
                   {service.restartable && service.present && (
                     <Button variant="ghost" size="sm" onClick={() => setRestarting(service)}>
                       <RotateCwIcon />
@@ -381,6 +401,20 @@ function ServicesCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
         confirmLabel={t("monitoring.services.restart")}
         destructive
         onConfirm={() => (restarting ? restart(restarting) : Promise.resolve())}
+      />
+      <ConfirmDialog
+        open={updating !== null}
+        onOpenChange={(open) => !open && setUpdating(null)}
+        title={t("monitoring.services.updateImageTitle", { service: updating?.service ?? "" })}
+        description={
+          <>
+            <p>{t("monitoring.services.updateImageText", { image: shortImage(updating?.image ?? "") })}</p>
+            <p>{restartWarning(updating?.service ?? "")}</p>
+          </>
+        }
+        confirmLabel={t("monitoring.services.updateImage")}
+        destructive
+        onConfirm={() => (updating ? update(updating) : Promise.resolve())}
       />
     </Card>
   );

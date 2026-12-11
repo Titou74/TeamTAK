@@ -6,11 +6,12 @@
 //! | `GET /v1/health` | Answers when the agent runs |
 //! | `GET /v1/report` | Host, containers, TAK Server processes, backups, Let's Encrypt |
 //! | `POST /v1/services/{service}/restart` | Restarts one service of this stack |
+//! | `POST /v1/services/{service}/update` | Moves one service to the image its registry now serves under its tag |
 //! | `POST /v1/backup` | Writes a backup archive |
 //! | `POST /v1/letsencrypt/sync` | Hands the Let's Encrypt certificate to TAK Server |
 //! | `POST /v1/logs/rotate` | Housekeeping of TAK Server's logs |
 //!
-//! There is nothing else: no command, no path and no container can be named.
+//! There is nothing else: no command, no path, no container and no image can be named.
 
 use std::sync::Arc;
 
@@ -83,6 +84,13 @@ async fn restart(State(agent): State<Arc<Agent>>, Path(service): Path<String>) -
     }
 }
 
+async fn update(State(agent): State<Arc<Agent>>, Path(service): Path<String>) -> Response {
+    match agent.update_image(&service).await {
+        Ok(done) => Json(done).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
 async fn backup(State(agent): State<Arc<Agent>>, bytes: Bytes) -> Response {
     let request: BackupRequest = match body(&bytes) {
         Ok(request) => request,
@@ -117,6 +125,7 @@ pub fn router(agent: Arc<Agent>) -> Router {
         .route("/v1/health", get(health))
         .route("/v1/report", get(report))
         .route("/v1/services/{service}/restart", post(restart))
+        .route("/v1/services/{service}/update", post(update))
         .route("/v1/backup", post(backup))
         .route("/v1/letsencrypt/sync", post(letsencrypt))
         .route("/v1/logs/rotate", post(rotate))
@@ -159,7 +168,13 @@ mod tests {
         let docker = Arc::new(FakeDocker::default());
         let (agent, root) = test_agent(docker.clone(), "api-auth");
         let token = agent.config.token.clone();
-        for (method, path) in [("GET", "/v1/health"), ("GET", "/v1/report"), ("POST", "/v1/services/caddy/restart"), ("POST", "/v1/backup")] {
+        for (method, path) in [
+            ("GET", "/v1/health"),
+            ("GET", "/v1/report"),
+            ("POST", "/v1/services/caddy/restart"),
+            ("POST", "/v1/services/caddy/update"),
+            ("POST", "/v1/backup"),
+        ] {
             let (status, body) = call(agent.clone(), method, path, None, "").await;
             assert_eq!((status, body["error"].as_str()), (401, Some("unauthorized")), "{method} {path} without the secret");
             let (status, _) = call(agent.clone(), method, path, Some("wrong"), "").await;
@@ -193,6 +208,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_api_updates_the_image_of_a_service_pulled_from_a_registry_and_refuses_the_rest() {
+        let docker = Arc::new(FakeDocker { leaky_filter: true, ..Default::default() });
+        let (agent, root) = test_agent(docker.clone(), "api-update");
+        let token = agent.config.token.clone();
+
+        for target in ["app", "agent", "takserver", "openldap", "mapping-db-1", FOREIGN_ID, "caddy%3A2.12", "caddy%20--pull", "%2E%2E"] {
+            let (status, body) = call(agent.clone(), "POST", &format!("/v1/services/{target}/update"), Some(&token), "").await;
+            assert_eq!((status, body["error"].as_str()), (403, Some("service_not_allowed")), "{target}");
+        }
+        assert!(docker.calls().is_empty());
+
+        // A body is not read: nothing in a request says which image.
+        let (status, body) = call(agent.clone(), "POST", "/v1/services/caddy/update", Some(&token), "{\"image\":\"evil/caddy:latest\"}").await;
+        assert_eq!((status, body["service"].as_str(), body["image"].as_str(), body["updated"].as_bool()), (200, Some("caddy"), Some("caddy:2.11-alpine"), Some(true)));
+        assert!(!docker.calls().iter().flatten().any(|argument| argument.contains("evil")));
+
+        let (status, body) = call(agent.clone(), "POST", "/v1/services/mailpit/update", Some(&token), "").await;
+        assert_eq!((status, body["error"].as_str()), (404, Some("service_not_found")));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn there_is_no_other_call() {
         let docker = Arc::new(FakeDocker::default());
         let (agent, root) = test_agent(docker.clone(), "api-closed");
@@ -201,6 +238,8 @@ mod tests {
             ("POST", "/v1/exec"),
             ("POST", "/v1/containers/mapping-db-1/stop"),
             ("POST", "/v1/services/caddy/stop"),
+            ("POST", "/v1/services/caddy/pull"),
+            ("POST", "/v1/images/caddy/update"),
             ("DELETE", "/v1/services/caddy"),
             ("GET", "/v1/files/etc/shadow"),
             ("POST", "/v1/updates/apply"),

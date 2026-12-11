@@ -339,6 +339,8 @@ export const api = {
   adminDevices: () => json<Devices>("GET", "/admin/devices"),
   teamDevices: (teamId: string) => json<Devices>("GET", `/teams/${teamId}/devices`),
   restartService: (service: string) => json<{ restarted: boolean; accepted: boolean }>("POST", `/admin/services/${service}/restart`),
+  /** Pulls the image of a service and re-creates it. `updated` is false when the registry served nothing newer, or when the update only started (the reverse proxy). */
+  updateServiceImage: (service: string) => json<{ updated: boolean; accepted: boolean }>("POST", `/admin/services/${service}/update`),
   runBackup: () => json<{ run: BackupRun }>("POST", "/admin/backups/run"),
   syncLetsEncrypt: () => json<{ outcome: string }>("POST", "/admin/letsencrypt/sync"),
   /** Asks GitHub for TeamTAK's latest release now. GitHub's refusal is in `release.error`. */

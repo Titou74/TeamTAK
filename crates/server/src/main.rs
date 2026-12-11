@@ -281,6 +281,7 @@ fn api_router(state: SharedState) -> Router {
         .route("/admin/alerts/summary", get(monitor::api::alerts_summary))
         .route("/admin/devices", get(monitor::devices::admin_devices))
         .route("/admin/services/{service}/restart", post(monitor::api::restart_service))
+        .route("/admin/services/{service}/update", post(monitor::api::update_service))
         .route("/admin/backups/run", post(monitor::api::run_backup))
         .route("/admin/letsencrypt/sync", post(monitor::api::letsencrypt_sync))
         .route("/admin/release/check", post(monitor::api::check_release))

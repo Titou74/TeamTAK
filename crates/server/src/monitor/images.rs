@@ -14,7 +14,8 @@
 //!
 //! The registry is asked for one header per image (`HEAD` on the manifest, which registries
 //! do not count as a pull), at most every twelve hours, and the answers are kept in the
-//! database so a restart does not ask again.
+//! database so a restart does not ask again. An image an administrator just had pulled is
+//! asked about again at once: the answer kept may be older than what was pulled.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -183,6 +184,23 @@ async fn refresh(monitor: &Monitor) -> anyhow::Result<()> {
     sqlx::query("UPDATE monitor_state SET image_checks = $1, image_checked_at = $2 WHERE id = 1")
         .bind(serde_json::json!(checks))
         .bind(now)
+        .execute(&monitor.db)
+        .await?;
+    Ok(())
+}
+
+/// Asks the registry about one image now and keeps the answer: after a pull, so the
+/// dashboard compares the image the service now runs with what the registry serves at this
+/// moment, not twelve hours ago. A registry that does not answer leaves the last answer.
+pub async fn check_again(monitor: &Monitor, image: &str) -> anyhow::Result<()> {
+    let Some(http) = &monitor.http else { return Ok(()) };
+    let Some(ImageSource::Tag { registry, repository, tag }) = parse_image(image) else { return Ok(()) };
+    let digest = registry_digest(http, &registry, &repository, &tag).await.map_err(|e| anyhow::anyhow!("{image}: {e}"))?;
+    let checked_at = OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339).unwrap_or_default();
+    tracing::info!(image, digest, "registry asked after a pull");
+    let check = Check { digest: Some(digest), checked_at, error: None };
+    sqlx::query("UPDATE monitor_state SET image_checks = image_checks || $1 WHERE id = 1")
+        .bind(serde_json::json!({ image: check }))
         .execute(&monitor.db)
         .await?;
     Ok(())

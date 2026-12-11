@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use teamtak_agent::report::{AgentError, BackupRequest, BackupResult, LetsEncryptResult, Report, RestartResult, RotateRequest, RotateResult};
+use teamtak_agent::report::{AgentError, BackupRequest, BackupResult, LetsEncryptResult, Report, RestartResult, RotateRequest, RotateResult, UpdateResult};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentCallError {
@@ -33,6 +33,8 @@ pub struct AgentClient {
 const REPORT_TIMEOUT: Duration = Duration::from_secs(20);
 /// A restart waits for the container to stop (30 s) and start again.
 const RESTART_TIMEOUT: Duration = Duration::from_secs(200);
+/// The agent gives the pull 15 minutes, then the new container 5 to run and be healthy.
+const UPDATE_TIMEOUT: Duration = Duration::from_secs(22 * 60);
 /// The agent gives its backup script 30 minutes.
 const BACKUP_TIMEOUT: Duration = Duration::from_secs(31 * 60);
 /// A certificate hand-over restarts TAK Server and waits for it to be healthy.
@@ -71,6 +73,12 @@ impl AgentClient {
         // The service was checked against the fixed list before coming here; the agent checks
         // again on its side.
         self.call::<(), _>(reqwest::Method::POST, &format!("/v1/services/{service}/restart"), None, RESTART_TIMEOUT).await
+    }
+
+    pub async fn update_image(&self, service: &str) -> Result<UpdateResult, AgentCallError> {
+        // Checked against the fixed list on both sides, like a restart. The request names
+        // the service only: the image is the one the Compose file gives it.
+        self.call::<(), _>(reqwest::Method::POST, &format!("/v1/services/{service}/update"), None, UPDATE_TIMEOUT).await
     }
 
     pub async fn backup(&self, request: &BackupRequest) -> Result<BackupResult, AgentCallError> {
@@ -126,6 +134,18 @@ mod tests {
         let request = received.await.unwrap();
         assert!(request.starts_with("POST /v1/services/caddy/restart HTTP/1.1"), "{request}");
         assert!(request.to_lowercase().contains("authorization: bearer the-shared-secret"));
+    }
+
+    #[tokio::test]
+    async fn an_image_update_names_the_service_and_nothing_else() {
+        let (url, received) = one_shot("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 62\r\nConnection: close\r\n\r\n{\"service\":\"caddy\",\"image\":\"caddy:2.11-alpine\",\"updated\":true}").await;
+        let agent = AgentClient::new(&url, "the-shared-secret").unwrap();
+        let done = agent.update_image("caddy").await.unwrap();
+        assert_eq!((done.service.as_str(), done.image.as_str(), done.updated), ("caddy", "caddy:2.11-alpine", true));
+        let request = received.await.unwrap();
+        assert!(request.starts_with("POST /v1/services/caddy/update HTTP/1.1"), "{request}");
+        assert!(request.to_lowercase().contains("authorization: bearer the-shared-secret"));
+        assert!(request.ends_with("\r\n\r\n"), "no body: {request}");
     }
 
     #[tokio::test]

@@ -94,6 +94,8 @@ pub struct ServiceView {
     pub image_created: Option<String>,
     /// An administrator may restart it from the web UI.
     pub restartable: bool,
+    /// An administrator may move it to a newer image from the web UI, when there is one.
+    pub updatable: bool,
     pub update: ImageUpdate,
     /// Share of the whole machine's processor since the previous look, 0 to 100.
     pub cpu_percent: Option<f32>,

@@ -227,6 +227,29 @@ pub fn compose_project(v: &Value) -> Option<&str> {
     text_at(v, &["Config", "Labels", "com.docker.compose.project"])
 }
 
+/// The folder of the machine Compose was run from when it created the container: the one
+/// its relative paths (`./data/…`) are resolved against.
+pub fn compose_working_dir(v: &Value) -> Option<&str> {
+    text_at(v, &["Config", "Labels", "com.docker.compose.project.working_dir"])
+}
+
+/// The Compose files `COMPOSE_FILE` of deploy/.env lists, as paths under deploy/. `None`
+/// when one of them is not a plain path under that folder.
+pub fn compose_files(env_text: &str) -> Option<Vec<String>> {
+    let listed = env_value(env_text, "COMPOSE_FILE").unwrap_or_default();
+    let files: Vec<String> = listed.split(':').map(str::trim).filter(|f| !f.is_empty()).map(str::to_string).collect();
+    if files.is_empty() {
+        return Some(vec!["docker-compose.yml".to_string()]);
+    }
+    let plain = |file: &String| {
+        !file.starts_with('/')
+            && !file.starts_with('-')
+            && file.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+            && file.chars().all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
+    };
+    files.iter().all(plain).then_some(files)
+}
+
 /// `(id, created, repo digests)` of one element of `docker image inspect`.
 pub fn image(v: &Value) -> Option<(String, Option<String>, Vec<String>)> {
     let id = text_at(v, &["Id"])?.to_string();

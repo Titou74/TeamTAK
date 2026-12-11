@@ -167,6 +167,8 @@ audit_actions! {
 
     // What the host agent did, on an administrator's request or on the daily schedule.
     ServiceRestarted => "service_restarted",
+    /// A service was moved to the image its registry now serves under its tag.
+    ServiceImageUpdated => "service_image_updated",
     BackupRun => "backup_run",
     LetsEncryptSynced => "letsencrypt_synced",
     LogsRotated => "logs_rotated",
