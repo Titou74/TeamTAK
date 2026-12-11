@@ -172,6 +172,33 @@ fn is_image_reference(reference: &str) -> bool {
         && reference.chars().all(|c| c.is_ascii_alphanumeric() || "._-/:@".contains(c))
 }
 
+/// Identifier of the image now held under `reference`, a name as a Compose file writes it.
+/// `None` when Docker has no image under that name, or the name is not one.
+pub async fn image_id(docker: &dyn Docker, reference: &str) -> Result<Option<String>, DockerError> {
+    if !is_image_reference(reference) {
+        return Ok(None);
+    }
+    let (_, text) = docker.run_partial(&["image", "inspect", reference], QUICK).await?;
+    Ok(serde_json::from_str::<Vec<Value>>(&text).unwrap_or_default().first().and_then(parse::image).map(|(id, _, _)| id))
+}
+
+/// Deletes the image a service ran before its update, when nothing names it any more: what
+/// `docker image prune` would do, for this one image. An image another name still points
+/// to, or another container still uses, stays.
+pub async fn remove_unnamed_image(docker: &dyn Docker, image_id: &str) {
+    if !image_id.starts_with("sha256:") || !is_image_reference(image_id) {
+        return;
+    }
+    let Ok((true, text)) = docker.run_partial(&["image", "inspect", image_id], QUICK).await else { return };
+    let named = serde_json::from_str::<Vec<Value>>(&text)
+        .ok()
+        .and_then(|images| images.first().map(|image| image.get("RepoTags").and_then(Value::as_array).is_some_and(|tags| !tags.is_empty())));
+    if named == Some(false) {
+        // Refused by Docker while a container still uses it: left for later.
+        let _ = docker.run(&["image", "rm", image_id], None, QUICK).await;
+    }
+}
+
 /// Identifier of the one container that runs `service` in the project. `None` when the
 /// project has no such container.
 pub async fn service_container(docker: &dyn Docker, project: &str, service: &str) -> Result<Option<String>, DockerError> {
@@ -207,13 +234,21 @@ pub mod fake {
         /// The image Caddy's container was started from is gone under its identifier, and
         /// still there under its name.
         pub image_gone_by_id: bool,
+        /// The registry serves, under Caddy's tag, the image its container already runs.
+        pub nothing_newer: bool,
+        /// The registry refuses the pull.
+        pub pull_refused: bool,
+        /// The image Caddy ran before its update is still held under another name.
+        pub old_image_named: bool,
     }
 
     fn inspected(id: &str, project: &str, service: &str, name: &str, image: &str) -> Value {
         json!({
             "Id": id, "Name": format!("/{name}"), "RestartCount": 0, "Image": format!("sha256:{service}"),
             "State": {"Status": "running", "ExitCode": 0, "StartedAt": "2026-11-19T17:13:02Z"},
-            "Config": {"Image": image, "Labels": {"com.docker.compose.project": project, "com.docker.compose.service": service}}
+            "Config": {"Image": image, "Labels": {
+                "com.docker.compose.project": project, "com.docker.compose.service": service,
+                "com.docker.compose.project.working_dir": format!("/srv/{project}/deploy")}}
         })
     }
 
@@ -224,7 +259,8 @@ pub mod fake {
 
         /// Calls that change something: everything but listing and describing.
         pub fn actions(&self) -> Vec<Vec<String>> {
-            self.calls().into_iter().filter(|c| !matches!(c[0].as_str(), "ps" | "inspect" | "image" | "top")).collect()
+            let reads = |c: &Vec<String>| matches!(c[0].as_str(), "ps" | "inspect" | "top") || (c[0] == "image" && c[1] == "inspect");
+            self.calls().into_iter().filter(|c| !reads(c)).collect()
         }
     }
 
@@ -261,12 +297,15 @@ pub mod fake {
                     let asked: Vec<Value> = all.into_iter().filter(|v| args[1..].contains(&v["Id"].as_str().unwrap())).collect();
                     Ok(serde_json::to_string(&asked).unwrap())
                 }
+                "image" if args[1] == "rm" => Ok(String::new()),
                 "image" => {
-                    let caddy = json!({"Id": "sha256:caddy", "Created": "2026-10-01T00:00:00Z", "RepoDigests": ["caddy@sha256:1234"]});
+                    let names: &[&str] = if self.old_image_named { &["caddy:2.11.2-alpine"] } else { &[] };
+                    let caddy = json!({"Id": "sha256:caddy", "Created": "2026-10-01T00:00:00Z", "RepoDigests": ["caddy@sha256:1234"], "RepoTags": names});
                     let takserver = json!({"Id": "sha256:takserver", "Created": "2026-11-19T16:00:00Z", "RepoDigests": []});
                     let by_name = args[2..] == ["caddy:2.11-alpine"];
                     if by_name {
-                        Ok(json!([{"Id": "sha256:caddy-again", "Created": "2026-10-01T00:00:00Z", "RepoDigests": ["caddy@sha256:1234"]}]).to_string())
+                        let id = if self.nothing_newer { "sha256:caddy" } else { "sha256:caddy-again" };
+                        Ok(json!([{"Id": id, "Created": "2026-10-01T00:00:00Z", "RepoDigests": ["caddy@sha256:1234"], "RepoTags": ["caddy:2.11-alpine"]}]).to_string())
                     } else if self.image_gone_by_id {
                         // What Docker does: prints what it found, then fails.
                         Err(DockerError::Failed(format!("PARTIAL{}", json!([takserver]))))
@@ -276,6 +315,10 @@ pub mod fake {
                 }
                 "top" => Ok("PID COMMAND\n1 java -jar -Dspring.profiles.active=api takserver.war\n".into()),
                 "restart" => Ok(String::new()),
+                "compose" if self.pull_refused && args.contains(&"pull") => {
+                    Err(DockerError::Failed("caddy Pulling\n\nError response from daemon: toomanyrequests: You have reached your unauthenticated pull rate limit.".into()))
+                }
+                "compose" => Ok(String::new()),
                 other => Err(DockerError::Failed(format!("unexpected docker {other}"))),
             }
         }

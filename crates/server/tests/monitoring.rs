@@ -178,6 +178,11 @@ async fn the_agent_reports_the_machine_and_this_stack_only() {
     assert_eq!(image_status("caddy"), "tag");
     assert_eq!(image_status("openldap"), "digest");
     assert!(listed.iter().find(|s| s["service"] == "agent").is_some_and(|s| s["restartable"] == false), "the agent does not offer to restart itself");
+    // Only the services pulled from a registry by their tag can be moved to a newer image.
+    for service in &listed {
+        let name = service["service"].as_str().unwrap();
+        assert_eq!(service["updatable"], ["caddy", "postgres", "mailpit", "mediamtx"].contains(&name), "{name}");
+    }
 
     // What each service uses, read in the host's control groups and on disk.
     let usage = |name: &str| listed.iter().find(|s| s["service"] == name).cloned().unwrap();
@@ -246,11 +251,21 @@ async fn the_agent_reports_the_machine_and_this_stack_only() {
         let (status, body) = agent_call("POST", &format!("/v1/services/{target}/restart"), None);
         assert_eq!((status, body["error"].as_str()), (403, Some("service_not_allowed")), "{target}");
     }
+    // The same for an image update, and for the services whose image is not pulled by its
+    // tag: built here, or pinned. An image cannot be named either.
+    for target in foreign.iter().copied().chain(["agent", "app", "takserver", "openldap", "teamtak-caddy-1", "caddy:2.12-alpine", "no-such-service"]) {
+        let (status, body) = agent_call("POST", &format!("/v1/services/{target}/update"), None);
+        assert_eq!((status, body["error"].as_str()), (403, Some("service_not_allowed")), "{target}");
+    }
     assert_eq!(agent_call("POST", "/v1/exec", None).0, 404, "there is no way to run a command");
     assert_eq!(agent_call("GET", "/v1/report", Some("not-the-secret")).0, 401);
     // And the platform refuses the same before even asking the agent.
     for target in ["agent", "mapping-db-1", "teamtak-caddy-1"] {
         admin.post(&format!("/admin/services/{target}/restart"), json!({})).await.expect_error(400, "service_not_allowed");
+    }
+
+    for target in ["agent", "app", "takserver", "openldap", "mapping-db-1", "teamtak-caddy-1"] {
+        admin.post(&format!("/admin/services/{target}/update"), json!({})).await.expect_error(400, "service_not_allowed");
     }
 
     // Monitoring is for administrators.
@@ -261,6 +276,7 @@ async fn the_agent_reports_the_machine_and_this_stack_only() {
     }
     leader.post("/admin/backups/run", json!({})).await.expect_error(403, "forbidden");
     leader.post("/admin/services/mailpit/restart", json!({})).await.expect_error(403, "forbidden");
+    leader.post("/admin/services/mailpit/update", json!({})).await.expect_error(403, "forbidden");
     leader.post("/admin/settings/mail-test", json!({})).await.expect_error(403, "forbidden");
 }
 
@@ -847,4 +863,38 @@ async fn an_administrator_restarts_a_service_of_this_stack_from_the_api() {
     admin.post("/admin/letsencrypt/sync", json!({})).await.expect_error(502, "action_failed");
     let log = audit(&admin, "action=letsencrypt_synced").await;
     assert!(log["entries"].as_array().unwrap().iter().any(|e| e["actor_email"] == admin.email.as_str() && e["details"]["outcome"] == "failed"));
+}
+
+#[tokio::test]
+#[ignore = "needs the running stack"]
+async fn an_administrator_moves_a_service_to_the_image_its_registry_now_serves() {
+    let admin = Session::admin().await;
+    let mail_catcher = |monitoring: &Value| -> Value { services(monitoring).iter().find(|s| s["service"] == "mailpit").map(|s| Value::clone(s)).unwrap() };
+    let before = mail_catcher(&fresh_look(&admin).await);
+    assert_eq!(before["updatable"], true);
+
+    // The mail catcher: the one service whose update disturbs nothing else here. Docker
+    // asks its registry for real: most days it serves the image the stack already runs,
+    // and the service is then left as it is. The day it serves a newer one, this test is
+    // the update.
+    let done = admin.post("/admin/services/mailpit/update", json!({})).await.ok();
+    assert_eq!(done["accepted"], true, "{done}");
+    let updated = done["updated"] == true;
+    // The registry was asked again after the pull, not left on an answer of the day before:
+    // the next look shows it.
+    let after = monitoring_until(&admin, "the mail catcher on the image its registry serves", Duration::from_secs(60), |m| {
+        let now = mail_catcher(m);
+        now["state"] == "running" && now["update"]["status"] == "up_to_date" && now["update"]["checked_at"] != before["update"]["checked_at"]
+    })
+    .await;
+    let after = mail_catcher(&after);
+    assert_eq!(after["image"], before["image"], "the tag is the Compose file's: {after}");
+    assert_eq!(after["started_at"] != before["started_at"], updated, "re-created only when the registry served a newer image: {after}");
+
+    let log = audit(&admin, "action=service_image_updated").await;
+    let entry = log["entries"].as_array().unwrap().iter().find(|e| e["actor_email"] == admin.email.as_str()).expect("the update is in the audit log");
+    assert_eq!((entry["object"].as_str(), entry["details"]["outcome"].as_str()), (Some("mailpit"), Some(if updated { "ok" } else { "unchanged" })));
+
+    // Wait until it takes e-mail again, so the tests that follow find it ready.
+    mail_catcher_ready().await;
 }

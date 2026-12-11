@@ -68,6 +68,8 @@ export interface Service {
   image: string;
   image_created: string | null;
   restartable: boolean;
+  /** Its image is pulled from a registry: an administrator can move it to a newer one from here. */
+  updatable: boolean;
   update: ImageUpdate;
   /** Share of the whole machine's processor since the previous look, 0 to 100. */
   cpu_percent: number | null;

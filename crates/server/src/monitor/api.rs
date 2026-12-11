@@ -8,7 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use teamtak_agent::report::RESTARTABLE_SERVICES;
+use teamtak_agent::report::{UpdateResult, RESTARTABLE_SERVICES, UPDATABLE_SERVICES};
 use teamtak_core::policy::Action;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -22,6 +22,7 @@ use crate::state::SharedState;
 use super::agent::AgentCallError;
 use super::alerting;
 use super::history;
+use super::images;
 use super::maintenance::{self, BackupError};
 use super::release;
 
@@ -202,6 +203,67 @@ pub async fn restart_service(State(state): State<SharedState>, AdminAccount(admi
             tracing::warn!(service, error = %e, "restart failed");
             Err(agent_error(&e))
         }
+    }
+}
+
+/// Has the agent pull the image of `service` and re-create it when the registry served a
+/// newer one, then asks the registry again so the dashboard compares with what was pulled.
+async fn update_image(state: &SharedState, service: &str) -> Result<UpdateResult, AgentCallError> {
+    let agent = state.monitor.agent().ok_or_else(|| AgentCallError::Unreachable("no host agent".into()))?;
+    let outcome = agent.update_image(service).await;
+    match &outcome {
+        Ok(done) => {
+            tracing::info!(service, image = %done.image, updated = done.updated, "image update done");
+            if let Err(e) = images::check_again(&state.monitor, &done.image).await {
+                tracing::warn!(error = %format!("{e:#}"), "image update check after a pull");
+            }
+        }
+        Err(e) => tracing::warn!(service, error = %e, "image update failed"),
+    }
+    state.monitor.refresh_soon();
+    outcome
+}
+
+/// `POST /api/admin/services/{service}/update`: moves one service to the image its registry
+/// now serves under the tag the Compose file names, what `docker compose pull` and `up` do
+/// over SSH. Only the services pulled from a registry by their tag; the request cannot say
+/// which image. Answers when the new container runs, with `updated: false` when the
+/// registry served nothing newer.
+///
+/// The reverse proxy carries the very request that asks for it: for it the answer is sent
+/// first and the update follows.
+pub async fn update_service(State(state): State<SharedState>, AdminAccount(admin): AdminAccount, Path(service): Path<String>) -> ApiResult<Json<Value>> {
+    admin.require_platform(Action::OperatePlatform)?;
+    if !UPDATABLE_SERVICES.contains(&service.as_str()) {
+        return Err(ApiError::ServiceNotAllowed);
+    }
+    if state.monitor.agent().is_none() {
+        return Err(ApiError::AgentUnavailable);
+    }
+    tracing::info!(service, by = %admin.email, "image update requested");
+    if service == "caddy" {
+        let details = Details::new().text(Detail::Outcome, "requested");
+        audit::record(&state.db, Actor::Account(&admin), AuditAction::ServiceImageUpdated, Target::object(&service), details).await;
+        let state = state.clone();
+        tokio::spawn(async move {
+            // Leave the answer the time to reach the browser.
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let _ = update_image(&state, &service).await;
+        });
+        return Ok(Json(json!({ "updated": false, "accepted": true })));
+    }
+    let outcome = update_image(&state, &service).await;
+    let result = match &outcome {
+        Ok(done) if done.updated => "ok",
+        Ok(_) => "unchanged",
+        Err(_) => "failed",
+    };
+    // After the update: when the service is the platform's own database, it is back by now.
+    let details = Details::new().text(Detail::Outcome, result);
+    audit::record(&state.db, Actor::Account(&admin), AuditAction::ServiceImageUpdated, Target::object(&service), details).await;
+    match outcome {
+        Ok(done) => Ok(Json(json!({ "updated": done.updated, "accepted": true }))),
+        Err(e) => Err(agent_error(&e)),
     }
 }
 

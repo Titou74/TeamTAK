@@ -30,7 +30,7 @@ use std::time::Duration;
 use anyhow::Result;
 use serde_json::Value;
 use sqlx::PgPool;
-use teamtak_agent::report::{Report, RESTARTABLE_SERVICES};
+use teamtak_agent::report::{Report, RESTARTABLE_SERVICES, UPDATABLE_SERVICES};
 use teamtak_core::alerts::{
     AgentState, BackupObservation, Boundary, CertificateObservation, MailObservation, Observations, OverdueEvent, ReconcileObservation,
     ServiceObservation, Streaks,
@@ -464,6 +464,7 @@ impl Monitor {
                         image: c.image.clone(),
                         image_created: c.image_created.clone(),
                         restartable: RESTARTABLE_SERVICES.contains(&name.as_str()),
+                        updatable: UPDATABLE_SERVICES.contains(&name.as_str()),
                         update: images::status(&c.image, &c.repo_digests, &image_checks),
                         cpu_percent: c.cpu_percent,
                         memory_bytes: c.memory_bytes,

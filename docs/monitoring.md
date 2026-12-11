@@ -103,7 +103,8 @@ within the ten years. To look for what makes the load rise:
 The API is `GET /api/admin/monitoring/history?hours=N`, or `?from=…&to=…` in seconds since 1970.
 
 **What the web UI does not do**, on purpose: it never installs system updates, never restarts the
-server and never pulls an image. It reports, and shows the command to run over SSH:
+server, never updates TeamTAK or TAK Server, and never pulls an image by itself. It reports, and
+shows the command to run over SSH:
 
 ```bash
 sudo apt update && sudo apt full-upgrade
@@ -112,6 +113,25 @@ sudo apt update && sudo apt full-upgrade
 ```bash
 cd deploy && docker compose pull && docker compose up -d && docker image prune -f
 ```
+
+**Updating one image from the page.** When a service pulled from a registry by its tag (Caddy,
+PostgreSQL, the mail catcher, the video server) says "Newer image available", an administrator
+can use **Update** next to it. The host agent then does for that one service what the command
+above does for all: it pulls the image the Compose file names, re-creates the service from it and
+waits until it runs (and is healthy, for PostgreSQL), then deletes the image it replaced unless
+something else still uses it. The data of the service stays in place. The service stops for a few
+seconds, as for a restart; a pull that fails changes nothing. When the registry serves nothing
+newer after all, the service is left running. The action is in the audit log
+(`service_image_updated`, with `ok`, `unchanged` or `failed`).
+
+It cannot change which image or version a service runs: that is the Compose file's, and a newer
+minor or major version comes with a TeamTAK release. The images built on the server (TeamTAK, TAK
+Server) and the directory's, pinned to one build, have no such button.
+
+The agent runs its own Compose, which may not be the version installed on the server. Two
+versions can describe the same service differently, so the next `docker compose up -d` or
+`./install.sh` over SSH may re-create a service updated from the page once more. Nothing is lost:
+it is a restart of that service.
 
 Pending updates are known on Debian and Ubuntu only (elsewhere the page says "unknown"). The agent
 simulates an upgrade against the package lists the server last downloaded; it does not download

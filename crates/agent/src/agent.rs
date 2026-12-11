@@ -1,6 +1,6 @@
-//! The agent itself: one report, and four actions. That list is closed. No request can
-//! name a command, a path or a container: a restart names one of this stack's services,
-//! and everything else takes no target at all.
+//! The agent itself: one report, and five actions. That list is closed. No request can
+//! name a command, a path, a container or an image: a restart and an image update name one
+//! of this stack's services, and everything else takes no target at all.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -73,7 +73,7 @@ pub struct Agent {
     container_cpu: Mutex<HashMap<String, CpuReading>>,
     updates: Mutex<Option<(Instant, UpdatesReport)>>,
     updates_refreshing: AtomicBool,
-    /// Restart, backup and certificate hand-over never run two at a time.
+    /// Restart, image update, backup and certificate hand-over never run two at a time.
     action: tokio::sync::Mutex<()>,
     backup_running: AtomicBool,
 }
@@ -323,6 +323,70 @@ impl Agent {
         Ok(RestartResult { service: service.to_string(), container: id })
     }
 
+    /// The start of a `docker compose` command that acts on this stack from inside the
+    /// agent's container: the project, and the Compose files and deploy/.env where the
+    /// repository is mounted. Relative paths (`./data/…`) are resolved against the folder of
+    /// the machine, which `described`, a container of the stack, carries: Docker is the one
+    /// that mounts them, and it knows nothing of where the agent sees the repository.
+    fn compose_command(&self, described: &Value) -> Result<Vec<String>, ActionError> {
+        let machine_dir = parse::compose_working_dir(described)
+            .filter(|dir| dir.starts_with('/') && !dir.chars().any(char::is_control))
+            .ok_or_else(|| ActionError::Failed("the container does not say which folder of the machine Compose created it from".into()))?;
+        let files = parse::compose_files(&self.env_text()).ok_or_else(|| ActionError::Failed("COMPOSE_FILE of deploy/.env names a file outside deploy/".into()))?;
+        let deploy = self.config.deploy_dir();
+        let mut command: Vec<String> = ["compose", "--project-name", self.config.project.as_str(), "--project-directory", machine_dir].map(str::to_string).into();
+        command.extend(["--env-file".to_string(), deploy.join(".env").display().to_string()]);
+        for file in files {
+            command.extend(["--file".to_string(), deploy.join(file).display().to_string()]);
+        }
+        Ok(command)
+    }
+
+    async fn compose(&self, command: &[String], action: &[&str], timeout: Duration) -> Result<String, ActionError> {
+        let args: Vec<&str> = command.iter().map(String::as_str).chain(action.iter().copied()).collect();
+        self.docker.run(&args, None, timeout).await.map_err(|e| match e {
+            // Compose prints its progress before the reason: the end is what matters.
+            DockerError::Failed(message) => ActionError::Failed(tail(&message, 8)),
+            unavailable => unavailable.into(),
+        })
+    }
+
+    /// Moves one service to the image its registry now serves under the tag the Compose
+    /// file names: `docker compose pull` then `up` for that service alone, as an
+    /// administrator would over SSH. The data of the service stays where it is. When the
+    /// registry serves nothing newer, the container is left as it is.
+    pub async fn update_image(&self, service: &str) -> Result<UpdateResult, ActionError> {
+        // As for a restart: a fixed list first, and Compose is given the name from that
+        // list. Which image to pull is the Compose file's business, never the request's.
+        let Some(service) = UPDATABLE_SERVICES.iter().copied().find(|known| *known == service) else {
+            return Err(ActionError::NotAllowed);
+        };
+        let _guard = self.action.try_lock().map_err(|_| ActionError::Busy)?;
+        let docker = self.docker.as_ref();
+        let containers = docker::project_containers(docker, &self.config.project).await?;
+        let (described, container) = containers
+            .iter()
+            .filter_map(|item| Some((item, parse::container(item)?)))
+            .find(|(_, container)| container.service == service)
+            .ok_or(ActionError::NotFound)?;
+        let command = self.compose_command(described)?;
+        let unchanged = UpdateResult { service: service.to_string(), image: container.image.clone(), updated: false };
+
+        tracing::info!(service, image = %container.image, "pulling the image of a service");
+        self.compose(&command, &["pull", "--quiet", service], Duration::from_secs(15 * 60)).await?;
+        let pulled = docker::image_id(docker, &container.image).await?;
+        if pulled.is_some_and(|id| id == container.image_id) {
+            tracing::info!(service, "the registry serves the image the service already runs");
+            return Ok(unchanged);
+        }
+        // `--wait`: back when the new container runs, and is healthy when it says so.
+        tracing::info!(service, "re-creating a service from its new image");
+        let up = ["up", "--detach", "--no-deps", "--no-build", "--wait", "--wait-timeout", "300", service];
+        self.compose(&command, &up, Duration::from_secs(6 * 60)).await?;
+        docker::remove_unnamed_image(docker, &container.image_id).await;
+        Ok(UpdateResult { updated: true, ..unchanged })
+    }
+
     async fn script(&self, name: &str, envs: &[(&str, String)], timeout: Duration) -> Result<(bool, String), ActionError> {
         let deploy = self.config.deploy_dir();
         let path = deploy.join("scripts").join(name);
@@ -492,6 +556,110 @@ pub mod tests {
         // An allowed service this stack does not run (the mail catcher in production).
         assert_eq!(agent.restart("mailpit").await, Err(ActionError::NotFound));
         assert_eq!(docker.actions().len(), 1, "nothing else was restarted");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// What Compose was asked, without the arguments every call starts with.
+    fn compose_actions(docker: &FakeDocker) -> Vec<String> {
+        docker.actions().iter().filter(|call| call[0] == "compose").map(|call| call[call.iter().position(|a| a == "pull" || a == "up").unwrap()..].join(" ")).collect()
+    }
+
+    #[tokio::test]
+    async fn an_image_update_is_refused_for_anything_but_a_service_pulled_from_a_registry() {
+        let docker = Arc::new(FakeDocker { leaky_filter: true, ..Default::default() });
+        let (agent, root) = test_agent(docker.clone(), "update-refuse");
+        for target in [
+            "app",                   // built on this machine: a release moves it, not a pull
+            "agent",
+            "takserver",
+            "takserver-db",
+            "openldap",              // pinned to one exact build
+            "mapping-db-1",          // a container of another project
+            "teamtak-caddy-1",       // a container name instead of a service
+            FOREIGN_ID,
+            "caddy:2.12-alpine",     // an image
+            "caddy --pull always",
+            "--all",
+            "",
+        ] {
+            assert_eq!(agent.update_image(target).await, Err(ActionError::NotAllowed), "{target:?}");
+        }
+        assert!(docker.calls().is_empty(), "Docker was not even asked: {:?}", docker.calls());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_image_update_pulls_and_recreates_that_service_alone() {
+        let docker = Arc::new(FakeDocker { leaky_filter: true, ..Default::default() });
+        let (agent, root) = test_agent(docker.clone(), "update");
+        std::fs::write(root.join("repo/deploy/.env"), "MODE=production\nCOMPOSE_FILE=docker-compose.yml:docker-compose.production.yml:data/docker-compose.ports.yml\n").unwrap();
+        let done = agent.update_image("caddy").await.unwrap();
+        assert_eq!(done, UpdateResult { service: "caddy".into(), image: "caddy:2.11-alpine".into(), updated: true });
+
+        let deploy = root.join("repo/deploy").display().to_string();
+        let calls = docker.actions();
+        let expected_start: Vec<String> = [
+            "compose", "--project-name", "teamtak",
+            // Where the machine has the installation, not where the agent sees it.
+            "--project-directory", "/srv/teamtak/deploy",
+            "--env-file", &format!("{deploy}/.env"),
+            "--file", &format!("{deploy}/docker-compose.yml"),
+            "--file", &format!("{deploy}/docker-compose.production.yml"),
+            "--file", &format!("{deploy}/data/docker-compose.ports.yml"),
+        ]
+        .map(str::to_string)
+        .into();
+        assert_eq!(calls[0][..expected_start.len()], expected_start[..]);
+        assert_eq!(compose_actions(&docker), vec!["pull --quiet caddy", "up --detach --no-deps --no-build --wait --wait-timeout 300 caddy"]);
+        assert_eq!(calls.last().unwrap(), &vec!["image".to_string(), "rm".into(), "sha256:caddy".into()], "the image it ran before, which nothing names any more");
+        assert_eq!(calls.len(), 3, "nothing else: {calls:?}");
+
+        // An allowed service this stack does not run (the mail catcher in production).
+        assert_eq!(agent.update_image("mailpit").await, Err(ActionError::NotFound));
+        assert_eq!(docker.actions().len(), 3);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_image_the_registry_did_not_change_leaves_the_service_running() {
+        let docker = Arc::new(FakeDocker { nothing_newer: true, ..Default::default() });
+        let (agent, root) = test_agent(docker.clone(), "update-same");
+        let done = agent.update_image("caddy").await.unwrap();
+        assert!(!done.updated);
+        assert_eq!(compose_actions(&docker), vec!["pull --quiet caddy"], "pulled, found the same, not re-created");
+        assert_eq!(docker.actions().len(), 1, "and no image removed");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_refused_pull_changes_nothing_and_says_why() {
+        let docker = Arc::new(FakeDocker { pull_refused: true, ..Default::default() });
+        let (agent, root) = test_agent(docker.clone(), "update-refused");
+        let Err(ActionError::Failed(why)) = agent.update_image("caddy").await else { panic!("the update must fail") };
+        assert!(why.contains("pull rate limit"), "{why}");
+        assert_eq!(compose_actions(&docker), vec!["pull --quiet caddy"], "the service was not touched");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_previous_image_stays_while_another_name_points_to_it() {
+        let docker = Arc::new(FakeDocker { old_image_named: true, ..Default::default() });
+        let (agent, root) = test_agent(docker.clone(), "update-named");
+        assert!(agent.update_image("caddy").await.unwrap().updated);
+        assert!(!docker.actions().iter().any(|call| call[0] == "image"), "{:?}", docker.actions());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn compose_is_never_given_a_file_outside_the_installation() {
+        let docker = Arc::new(FakeDocker::default());
+        let (agent, root) = test_agent(docker.clone(), "update-files");
+        for listed in ["docker-compose.yml:../other/docker-compose.yml", "/etc/passwd", "docker-compose.yml:--help", "a b.yml"] {
+            std::fs::write(root.join("repo/deploy/.env"), format!("COMPOSE_FILE={listed}\n")).unwrap();
+            assert!(matches!(agent.update_image("caddy").await, Err(ActionError::Failed(_))), "{listed}");
+        }
+        assert!(docker.actions().is_empty(), "{:?}", docker.actions());
+        assert_eq!(parse::compose_files("MODE=local\n"), Some(vec!["docker-compose.yml".to_string()]), "Compose's own default");
         std::fs::remove_dir_all(root).unwrap();
     }
 

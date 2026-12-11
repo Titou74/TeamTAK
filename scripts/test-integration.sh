@@ -14,8 +14,9 @@
 # audit log, backups), tests/tak_admin.rs (TAK Server's administration pages) and, when
 # VIDEO=on, tests/video.rs (the video server, with ffmpeg devices in containers). One of
 # the event tests stops and restarts the platform's container; the monitoring tests stop
-# the reverse proxy for a minute, stop and restart the mail catcher, and write (then delete)
-# two small backup archives in deploy/backups/.
+# the reverse proxy for a minute, stop and restart the mail catcher, ask its registry for its
+# image (and move to it, the day a newer one is served), and write (then delete) two small
+# backup archives in deploy/backups/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v cargo > /dev/null || export PATH="/opt/homebrew/opt/rustup/bin:$PATH"

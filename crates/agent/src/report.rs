@@ -22,6 +22,12 @@ pub const VIDEO_SERVICES: &[&str] = &["mediamtx"];
 pub const RESTARTABLE_SERVICES: &[&str] =
     &["caddy", "app", "postgres", "openldap", "takserver", "takserver-db", "mailpit", "mediamtx"];
 
+/// Services an administrator may move to a newer image from the web UI: those whose image
+/// is pulled by its tag from a registry. The images built on this machine (the platform,
+/// the agent, TAK Server and its database) follow a release and are not in it, nor is the
+/// directory, pinned to one exact build on purpose.
+pub const UPDATABLE_SERVICES: &[&str] = &["caddy", "postgres", "mailpit", "mediamtx"];
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Report {
     pub agent_version: String,
@@ -268,6 +274,16 @@ pub struct RestartResult {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct UpdateResult {
+    pub service: String,
+    /// The image as the Compose file names it.
+    pub image: String,
+    /// False when the registry serves nothing newer under that tag: the container was left
+    /// as it was.
+    pub updated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct LetsEncryptResult {
     /// `unchanged`, `updated` (TAK Server was restarted) or `failed`.
     pub outcome: String,
@@ -310,6 +326,17 @@ mod tests {
                 CORE_SERVICES.contains(service) || LOCAL_SERVICES.contains(service) || VIDEO_SERVICES.contains(service),
                 "{service}"
             );
+        }
+    }
+
+    #[test]
+    fn only_services_pulled_from_a_registry_can_be_updated() {
+        for service in UPDATABLE_SERVICES {
+            assert!(RESTARTABLE_SERVICES.contains(service), "{service}");
+        }
+        // Built on this machine, or pinned to one exact build.
+        for service in ["app", "agent", "takserver", "takserver-db", "openldap"] {
+            assert!(!UPDATABLE_SERVICES.contains(&service), "{service}");
         }
     }
 

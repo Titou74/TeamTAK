@@ -30,7 +30,9 @@ reading its whole installation guide, and keeping it healthy and current afterwa
   database can follow before changing anything, restarts and checks that TAK Server answers.
 - **Told when an update is waiting.** The monitoring page lists what can be updated (TeamTAK, TAK
   Server, the other images, the server's packages) with the command for each, and an e-mail goes
-  out when a new TeamTAK release is out. Nothing is updated from the web UI, on purpose.
+  out when a new TeamTAK release is out. One thing is updated from the web UI, when an
+  administrator asks for it: the image of a service pulled from a registry (Caddy, PostgreSQL,
+  the mail catcher, the video server). Everything else is a command, on purpose.
 - **Monitoring and alerts**: the machine, the services, TAK Server, the certificates and the
   connected devices, with e-mail alerts and an optional webhook.
 - **Daily backups**, optionally encrypted, and a tested restore.
@@ -283,12 +285,13 @@ cd deploy && docker compose exec app teamtak grant-admin you@example.org
 ## Updating
 
 There are five things to keep up to date. The monitoring page tells when each of them has
-something waiting; nothing is ever updated from the web UI, on purpose.
+something waiting. Nothing is updated by itself, and only the second line of this table can be
+done from the web UI, by an administrator; the rest is a command, on purpose.
 
 | What | How | Said by the monitoring page |
 |---|---|---|
 | TeamTAK itself | `sudo ./install.sh`, which gets the latest release ([below](#updating-teamtak)) | "TeamTAK … is available", and an alert e-mail |
-| Caddy, PostgreSQL, the mail catcher, the video server | `cd deploy && docker compose pull && docker compose up -d && docker image prune -f` (the last command removes the images the pull replaced) | "Newer image available" |
+| Caddy, PostgreSQL, the mail catcher, the video server | On the monitoring page, **Update** next to the service: it pulls the image and re-creates that service alone, its data kept. Or all of them at once: `cd deploy && docker compose pull && docker compose up -d && docker image prune -f` (the last command removes the images the pull replaced) | "Newer image available" |
 | The directory (OpenLDAP) | Pinned by digest in `deploy/docker-compose.yml`: change the digest, test, then `./install.sh` | "Pinned; a newer build exists" |
 | The server's packages | `sudo apt update && sudo apt full-upgrade`, then `sudo reboot` if asked | pending updates, security updates, restart required |
 | TAK Server | [Upgrading TAK Server](#upgrading-tak-server) | "TAK Server … is available", or a ZIP of a newer version at the repository root |
