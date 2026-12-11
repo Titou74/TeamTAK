@@ -24,8 +24,9 @@
 //! - an upload always names its group: without one, a file sent with the administrator's
 //!   certificate would be stored for every group. A team sends to the channels it plays in,
 //!   never to those it only observes;
-//! - the organisers of an event send one data package to several of its groups at once
-//!   ([`event_file_channels`]): one upload stored for the channels of the groups they pick.
+//! - the organisers of an event give each of its groups its own data packages, and its
+//!   observers theirs ([`event_file_channel`]): a package is stored for the channel of the
+//!   group it is for, or for the observers' channel, which only the observers have.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
@@ -220,18 +221,24 @@ pub fn may_remove(file: FileRef) -> bool {
     file.sent_by_caller || (file.caller_is_leader && file.sent_by_team)
 }
 
-/// The channels a data package of an event's organisers is stored for: those of the groups
-/// they picked, in the order of the event's groups, or of every group when they picked
-/// none. One upload names them all, so TAK Server lists the package once to a device that
-/// has several of them (an observer). `None` when a picked group is not one of the event's,
-/// or when the event has no group: a file is never sent without naming its groups.
-pub fn event_file_channels(groups: &[GroupChannel], picked: &[Uuid]) -> Option<Vec<String>> {
-    if picked.iter().any(|id| !groups.iter().any(|g| g.id == *id)) {
-        return None;
+/// Who a data package of an event's organisers is for: one group of the event, or its
+/// observers alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventFileTarget {
+    Group(Uuid),
+    Observers,
+}
+
+/// The channel a data package of an event's organisers is stored for: the one of the group
+/// it is for, or the observers' channel of the event. A package belongs to one of them: what
+/// every group must have is sent to each. `None` when the group is not one of the event's,
+/// or when the event has no observers' channel: a file is never sent without naming its
+/// group.
+pub fn event_file_channel(groups: &[GroupChannel], observer_channel: Option<&str>, target: EventFileTarget) -> Option<String> {
+    match target {
+        EventFileTarget::Group(id) => groups.iter().find(|g| g.id == id).map(|g| g.channel.clone()),
+        EventFileTarget::Observers => observer_channel.map(str::to_string),
     }
-    let channels: Vec<String> =
-        groups.iter().filter(|g| picked.is_empty() || picked.contains(&g.id)).map(|g| g.channel.clone()).collect();
-    (!channels.is_empty()).then_some(channels)
 }
 
 /// A file name kept as sent, without directories or control characters, and not too long;
@@ -428,23 +435,17 @@ mod tests {
     }
 
     #[test]
-    fn the_organisers_of_an_event_send_to_every_group_or_to_those_they_pick() {
+    fn a_package_of_the_organisers_is_for_one_group_or_for_the_observers() {
         let group = |n: u128, channel: &str| GroupChannel { id: Uuid::from_u128(n), channel: channel.into() };
-        let event = [group(1, "evt-drill-261210"), group(2, "evt-drill-261210-red"), group(3, "evt-drill-261210-staff")];
-        let id = Uuid::from_u128;
-        assert_eq!(
-            event_file_channels(&event, &[]).unwrap(),
-            ["evt-drill-261210", "evt-drill-261210-red", "evt-drill-261210-staff"],
-            "nothing picked: every group"
-        );
-        assert_eq!(
-            event_file_channels(&event, &[id(3), id(1), id(3)]).unwrap(),
-            ["evt-drill-261210", "evt-drill-261210-staff"],
-            "in the order of the event's groups, each once"
-        );
-        assert_eq!(event_file_channels(&event, &[id(2)]).unwrap(), ["evt-drill-261210-red"]);
-        assert_eq!(event_file_channels(&event, &[id(2), id(9)]), None, "a group of another event, or one deleted since");
-        assert_eq!(event_file_channels(&[], &[]), None, "never a file without groups: it would go to everyone");
+        let event = [group(1, "evt-drill-261210"), group(2, "evt-drill-261210-red")];
+        let observers = Some("evt-drill-261210-observers");
+        let to = |target| event_file_channel(&event, observers, target);
+        assert_eq!(to(EventFileTarget::Group(Uuid::from_u128(1))).as_deref(), Some("evt-drill-261210"));
+        assert_eq!(to(EventFileTarget::Group(Uuid::from_u128(2))).as_deref(), Some("evt-drill-261210-red"));
+        assert_eq!(to(EventFileTarget::Observers).as_deref(), Some("evt-drill-261210-observers"));
+        assert_eq!(to(EventFileTarget::Group(Uuid::from_u128(9))), None, "a group of another event, or one deleted since");
+        // An event that was over before its observers had a channel: never to everyone instead.
+        assert_eq!(event_file_channel(&event, None, EventFileTarget::Observers), None);
     }
 
     #[test]

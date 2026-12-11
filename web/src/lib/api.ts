@@ -153,15 +153,15 @@ function eventGroupsApi(event: string) {
 /** The calls that change the groups and placements of one event. */
 export type EventGroupsApi = ReturnType<typeof eventGroupsApi>;
 
-/** The data packages the organisers of an event send to its groups, under the same two paths. */
+/** The data packages of each group of an event, and of its observers, under the same two paths. */
 function eventFilesApi(event: string) {
   return {
     list: () => json<EventFiles>("GET", `${event}/files`),
-    /** `groupIds`: the groups it goes to; every group of the event without them. */
-    send: (file: File, groupIds?: string[]) =>
-      json<{ key: number | null; name: string; wrapped: boolean; every_group: boolean; group_ids: string[] }>(
+    /** `group`: the identifier of the group it is for, or `observers`. */
+    send: (file: File, group: string) =>
+      json<{ key: number | null; name: string; wrapped: boolean; channel: string }>(
         "POST",
-        `${event}/files?${new URLSearchParams({ name: file.name, ...(groupIds ? { groups: groupIds.join(",") } : {}) }).toString()}`,
+        `${event}/files?${new URLSearchParams({ name: file.name, group }).toString()}`,
         file,
       ),
     content: (key: number) => download(`${event}/files/${key}/content`, "file"),

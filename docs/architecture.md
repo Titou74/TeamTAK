@@ -226,8 +226,9 @@ sees it any more.
 - **A player** of a group is in `cn=<channel>` of that group, besides its team's group: it sees
   the members of its group and they see it, and it has nothing of the other groups.
 - **An observer**, while the event runs, is in `cn=<channel>_READ` for the channel of every group
-  of the event, and stays in `cn=<team>` like any access of its team: it receives every group of
-  the event and none of them receives it. To be seen by a group, the person connects with
+  of the event and for the observers' channel of the event (where the data packages meant for
+  the observers alone are stored, see [Team files](#team-files)), and stays in `cn=<team>` like
+  any access of its team: it receives every group of the event and none of them receives it. To be seen by a group, the person connects with
   another access, placed as a player. Before and after the event the access is an ordinary
   access of its team. An access is never in a group and in its read-only form at once.
 - **Its own team still sees an observer**, on the team's channel, and a whole team that observes
@@ -293,8 +294,10 @@ sees it any more.
   first group, whose channel `events.group_name` also holds) and `event_placements` (a team or an
   access, as a player of a group or as an observer). A placement of a team that left the event is
   forgotten with its participation. `events.observer_channel` (migration 0018, TeamTAK 1.7.0)
-  held an observers' channel per event; migration 0019 drops it, and the names of those that
-  were live stay in `channel_names`.
+  held an observers' channel per event, in which the observers saw each other; migration 0019
+  dropped it, and the names of those that were live stay in `channel_names`. Migration 0022
+  brings the column back for another use: the channel of the data packages meant for the
+  observers alone, which they hold read-only ([Team files](#team-files)).
 - **In the reconciliation.** The groups of each access at a given time are computed by one pure
   function (`teamtak_core::events::access_groups`) from the events, their groups and the
   placements, read in one database snapshot. TAK Server lists a session's groups with their
@@ -521,30 +524,40 @@ credentials).
   team that sent it removes it, for everyone at once. The page reminds a team that observes, or
   whoever may use an access that does, to send nothing from that device.
 - **The data packages of an event.** A team reaches an event through the group it plays in, so
-  a package for the whole event would have to be sent once per group, by a member of a team of
-  each. Those who run the event (the leaders of the team that hosts it, or the administrators
-  for an event they organise) send it once, from the event's page, to every group or to the
-  groups they tick: one upload, stored for the channels of those groups
-  (`/api/teams/{id}/events/{event_id}/files`, `/api/admin/events/{id}/files`). Every team of
-  those groups finds it in ATAK among the server's data packages, the observers too, who have
-  every channel; a device that has several of the channels lists it once. A plain file is wrapped
-  as from a team's page.
+  giving a group its package meant going through a member of a team of that group. Those who
+  run the event (the leaders of the team that hosts it, or the administrators for an event they
+  organise) manage the packages group by group, from the event's page: each group has its own
+  list, and a package sent to a group is stored for the channel of that group
+  (`/api/teams/{id}/events/{event_id}/files`, `/api/admin/events/{id}/files`, with `group=` the
+  group's identifier). Every team that plays in the group finds it in ATAK among the server's
+  data packages. A package belongs to one group: what two groups must have is sent to each. A
+  plain file is wrapped as from a team's page.
+  - **The observers** hold the channel of every group read-only, so they get the packages of
+    every group. What is meant for them alone (`group=observers`) is stored for the observers'
+    channel of the event, `<event's channel>-observers` (`events.observer_channel`, migration
+    0022): the observers hold it read-only (`cn=<channel>_READ`) and no group has it. Nobody
+    holds it the other way, so no position passes through it and nobody is seen there, the
+    other observers included: it carries files. Its name is taken for good when the event is
+    created; an observer's device lists it among its channels, and the event's page names it
+    to those who run the event and to those who observe.
   - **Before the start too.** TAK Server stores a file for groups it does not know yet (checked
     on 5.8: it creates them), and the devices list it from the start, when their accounts get the
     channels. That is why a channel a package was sent to is not given back when its group is
     deleted before the start.
   - **What the organisers see** is what was sent from the event's page (the table `event_files`
-    says which event an upload belongs to and who sent it), with the groups each package is
-    stored for now. What the teams and their devices store for the event's channels is each
-    group's own, and is not listed there.
-  - **What a team sees.** On its page the package is listed with the channel the team has,
-    marked as sent by the organisers of the event, without the mark that tells of other
-    channels: a team knows of its own group only. It does not remove it, even the host's leaders
-    from their team's page: the organisers remove it from the event's page, for every group at
-    once, also once the event is over (TAK Server keeps what was sent).
-  - **Limits.** A group added later has none of the packages sent before it existed: they are
-    sent again. A package sent only to groups that were deleted since reaches no device of the
-    event.
+    says which event an upload belongs to and who sent it), under the group it is stored for.
+    What the teams and their devices store for the event's channels is each group's own, and is
+    not listed there.
+  - **What a team sees.** On its page the package of its group is listed with the channel the
+    team has, marked as sent by the organisers of the event. It does not remove it, even the
+    host's leaders from their team's page: the organisers remove it from the event's page, also
+    once the event is over (TAK Server keeps what was sent). A team that observes sees the
+    packages of every group and those of the observers.
+  - **Limits.** A group added later has nothing until a package is sent to it. The package of a
+    group that was deleted reaches no device of the event; the event's page lists it apart,
+    under the deleted groups, so that it can still be removed. Version 1.8.0 sent one package
+    to several groups at once: such a package is listed under each group that has it, marked,
+    and removing it removes it from all of them.
 - **Size.** A file sent from a team page or an event's is limited by a setting (**Monitoring,
   Settings**, 100 MB by default, at most TAK Server's own 400 MB, `enterpriseSyncSizeLimitMB`).
   The platform reads the request whole before sending it on: a large file uses that much memory
