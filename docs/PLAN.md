@@ -338,15 +338,18 @@ do not see each other.
   the organisers can show it to every group. A file sent from TeamTAK for the event goes to the
   channel of the sender's group; a team that observes sees the files of every group and sends
   none to the event. Observers get the video, the maps and the files of the groups they watch.
-- **Data packages of an event** (added on 2026-12-10, the user's request: send one complete
-  package to the teams of an event instead of team by team). Those who run the event send a
-  data package from the event's page to every group, or to the groups they tick, in one upload
-  stored for the channels of those groups; they list what they sent, download it and remove
-  it, also once the event is over. Choices made while building it, open to change: only what
-  was sent from the event's page is listed there, not what the teams send to their own group;
-  a package can be sent before the start (TAK Server keeps it for groups it does not know
-  yet, checked on 5.8), so a channel a package went to is never given back; a group added
-  later has none of the earlier packages; a team sees such a package as sent by the
+- **Data packages of an event, group by group** (the user's request of 2026-12-10, built wrong
+  at first and corrected on 2026-12-11: "le datapackage doit être par groupe dans l'événement
+  (bluefor, redfor, observers) et pas global à l'événement"). Those who run the event manage
+  the data packages of each group from the event's page: a package sent to a group is stored
+  for that group's channel, and its teams find it in ATAK. The observers have their own too,
+  stored for a channel only they hold, read-only (the user's choice of 2026-12-11, over "no
+  package for the observers"): nobody is seen through it. They also get every group's
+  packages, since they watch every group. Version 1.8.0 had one list for the whole event and
+  sent a package to several groups at once. Choices made while building it, open to change:
+  only what was sent from the event's page is listed there; a package can be sent before the
+  start (TAK Server keeps it for groups it does not know yet, checked on 5.8), so a channel a
+  package went to is never given back; a team sees its group's package as sent by the
   organisers and does not remove it. See "Team files" in `docs/architecture.md`.
 - **Dates** are stored in UTC and entered and shown in the browser's time zone. An event may start
   at once, lasts between one minute and 366 days, and once it runs only its end can move.

@@ -758,6 +758,9 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     let supervisor_place = on(&format!("/placements/accesses/{supervisor_access}"));
     assert_eq!(alpha.leader.put(&supervisor_place, json!({ "role": "observer" })).await.ok()["synced"], true);
     let (read_blue, read_red, read_alpha) = (format!("{blue}_READ"), format!("{red}_READ"), format!("{}_READ", alpha.slug));
+    // The channel of the observers' own files is named after the event, and held read-only.
+    let observers = format!("{blue}-observers");
+    let read_observers = format!("{observers}_READ");
     let in_alpha = {
         let mut members = vec![format!("{}-shared", alpha.slug), supervisor_username.clone()];
         members.sort();
@@ -766,21 +769,33 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     let start = instant_of(event.starts_at);
     assert!(Instant::now() + Duration::from_secs(1) < start, "this test ran too slowly to observe the start");
     assert!(ldap_group_members(&blue).is_empty() && ldap_group_members(&read_blue).is_empty(), "nothing exists before the start");
+    assert!(ldap_group_members(&read_observers).is_empty(), "nor the observers' channel");
 
     // The start, with nobody doing anything.
     let first = a1.wait_first_seen(&c1, start - Duration::from_secs(2), Duration::from_secs(70)).await;
     assert!(first.expect("alpha never received charlie after the scheduled start") >= start, "nothing happens early");
     assert!(c1.sees(&a1, SEES).await, "the teams of the first group see each other");
     // The directory: each team in the channel of its group, the observer in the read-only
-    // form of every channel of the event, and still in the group of its own team.
+    // form of every channel of the event and of the observers' own, and still in the group
+    // of its own team.
     let shared = |team: &TeamFixture| format!("{}-shared", team.slug);
     let mut in_blue = vec![shared(&alpha), shared(&charlie)];
     in_blue.sort();
     assert_eq!(ldap_group_members(&blue), in_blue);
     assert_eq!(ldap_group_members(&red), vec![shared(&bravo)]);
-    let mut observer_groups = vec![alpha.slug.clone(), read_blue.clone(), read_red.clone()];
+    let mut observer_groups = vec![alpha.slug.clone(), read_observers.clone(), read_blue.clone(), read_red.clone()];
     observer_groups.sort();
     assert_eq!(ldap_member_of(&supervisor_username), observer_groups, "never a channel and its read-only form at once");
+    assert_eq!(ldap_group_members(&read_observers), vec![supervisor_username.clone()], "the observers, and no player");
+    assert!(
+        ldap_search("ou=Group", &format!("(cn={observers})"), &["cn"]).trim().is_empty(),
+        "nobody holds the observers' channel both ways: nobody is seen through it"
+    );
+    // Its name is told to those who run the event and to those who observe, not to a team
+    // that plays.
+    assert_eq!(event_seen_by(&alpha.leader, &alpha.id, &event.id).await["observer_channel"], observers.as_str());
+    assert!(event_seen_by(&charlie.leader, &charlie.id, &event.id).await["observer_channel"].is_null(), "a team that plays");
+    assert_eq!(alpha.leader.get(&on("/placements")).await.ok()["observer_channel"], observers.as_str());
     assert_eq!(ldap_group_members(&alpha.slug), in_alpha, "an observer stays in its team's own group");
     assert!(
         ldap_search("ou=Group", &format!("(cn={read_alpha})"), &["cn"]).trim().is_empty(),
@@ -952,14 +967,14 @@ async fn the_groups_of_an_event_keep_teams_apart_and_an_observer_sees_them_all()
     );
     assert_eq!(ldap_member_of(&supervisor_username), vec![alpha.slug.clone()]);
     let read_staff = format!("{staff}_READ");
-    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha] {
+    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha, &read_observers] {
         assert!(ldap_search("ou=Group", &format!("(cn={group})"), &["cn"]).trim().is_empty(), "{group} is left in the directory");
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
     let crossed = crossings(&[("alpha", &a1), ("supervisor", &supervisor)], &[("bravo", &b1), ("charlie", &c1)], SILENCE).await;
     assert!(crossed.is_empty(), "after the end: {crossed:?}");
     open_connections(&everyone);
-    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha, &alpha.slug] {
+    for group in [&blue, &red, &staff, &read_blue, &read_red, &read_staff, &read_alpha, &read_observers, &alpha.slug] {
         let journal = journal_of_group(&admin, group).await;
         assert!(journal.iter().all(|e| e["is_drift"] == false), "{group}: {journal:?}");
     }

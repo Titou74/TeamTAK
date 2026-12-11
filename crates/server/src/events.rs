@@ -40,7 +40,8 @@ use teamtak_core::events::{
     TakAccess, MAX_EVENT_GROUPS,
 };
 use teamtak_core::names::{
-    channel_date_fits, event_channel, event_channel_of_part, group_channel, group_channel_of_part, parse_channel_date, AccessKind,
+    channel_date_fits, event_channel, event_channel_of_part, group_channel, group_channel_of_part, observer_channel, parse_channel_date,
+    AccessKind,
 };
 use teamtak_core::policy::{can, AccessRef, Action, Actor};
 use time::format_description::well_known::Rfc3339;
@@ -68,6 +69,9 @@ pub struct EventRow {
     pub id: Uuid,
     pub name: String,
     pub group_name: String,
+    /// The channel of the files meant for its observers alone; `None` for an event that was
+    /// over before they had one.
+    pub observer_channel: Option<String>,
     /// `team`: a team hosts it; `admin`: the administrators organise it, and it has no host.
     pub organizer: String,
     pub host_team_id: Option<Uuid>,
@@ -82,7 +86,7 @@ pub struct EventRow {
 /// Columns of [`EventRow`]. A macro, because sqlx only accepts SQL known at compile time.
 macro_rules! event_columns {
     () => {
-        "e.id, e.name, e.group_name, e.organizer, e.host_team_id, e.host_team_name, e.starts_at, e.ends_at, e.cancelled_at, \
+        "e.id, e.name, e.group_name, e.observer_channel, e.organizer, e.host_team_id, e.host_team_name, e.starts_at, e.ends_at, e.cancelled_at, \
          e.cancel_reason"
     };
 }
@@ -280,6 +284,7 @@ impl Composition {
             ends_at: event.ends_at,
             cancelled_at: event.cancelled_at,
             groups: self.groups.iter().map(|g| GroupChannel { id: g.id, channel: g.channel.clone() }).collect(),
+            observer_channel: event.observer_channel.clone(),
             teams: teams.into_iter().collect(),
             team_placements: self.team_placements.clone(),
             access_placements: self.placed.iter().map(|(access, placement)| (access.id, *placement)).collect(),
@@ -487,7 +492,9 @@ struct Viewer {
 ///
 /// A participating team sees where it stands itself: its own group, by name and channel,
 /// the teams that play in that same group, and the placement of its own accesses (a member,
-/// of the accesses they may use). It learns nothing of the other groups, nor of who
+/// of the accesses they may use). The channel of the observers' files is named to those
+/// who observe: a team that does, and whoever may use an access of the team that does. It
+/// learns nothing of the other groups, nor of who
 /// observes: with a single group, that is every team that takes part, as before groups
 /// existed. The page of a team shows what that team is given, whoever reads it: an
 /// administrator who looks at an event from a team that takes part in it, or is invited to
@@ -566,10 +573,16 @@ fn event_view(event: &EventRow, links: &[&TeamLink], composition: &Composition, 
         .map(|(index, group)| composition.group_json(group, manage && group_deletion(phase, index == 0).is_ok()))
         .collect();
 
+    // The channel of the observers' files, for those who hold it and those who see everything.
+    let observes =
+        own == Some(Placement::Observer) || own_accesses.iter().any(|(_, placement)| *placement == Placement::Observer);
+    let observer_channel = event.observer_channel.as_deref().filter(|_| everything || observes);
+
     json!({
         "id": event.id,
         "name": event.name,
         "group_name": event.group_name,
+        "observer_channel": observer_channel,
         "starts_at": rfc3339(event.starts_at),
         "ends_at": rfc3339(event.ends_at),
         "cancelled_at": event.cancelled_at.map(rfc3339),
@@ -777,7 +790,7 @@ pub async fn create_event(
     let NewEventNames { name, channel: group_name, taken } = event_names(&body.name, starts_at, &body.channel)?;
 
     let mut tx = state.db.begin().await?;
-    take_channel(&mut tx, &group_name, taken).await?;
+    let observer_channel = take_channels(&mut tx, &group_name, taken).await?;
     let (hosted,): (i64,) =
         sqlx::query_as("SELECT count(*) FROM events WHERE host_team_id = $1 AND cancelled_at IS NULL AND ends_at > $2")
             .bind(team_id)
@@ -789,12 +802,13 @@ pub async fn create_event(
     }
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO events (id, name, group_name, host_team_id, host_team_name, starts_at, ends_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO events (id, name, group_name, observer_channel, host_team_id, host_team_name, starts_at, ends_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(id)
     .bind(&name)
     .bind(&group_name)
+    .bind(&observer_channel)
     .bind(team_id)
     .bind(&ctx.team.name)
     .bind(starts_at)
@@ -871,6 +885,16 @@ async fn take_channel(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, channel: &
     } else {
         Err(taken)
     }
+}
+
+/// Takes the two channels of a new event for good: its own, which is its first group's, and
+/// the one of its observers' files, which it returns. Both are refused with `taken` when
+/// given before (see [`take_channel`]).
+async fn take_channels(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, channel: &str, taken: ApiError) -> ApiResult<String> {
+    let observers = observer_channel(channel).ok_or(ApiError::InvalidChannelName)?;
+    take_channel(tx, channel, taken).await?;
+    take_channel(tx, &observers, taken).await?;
+    Ok(observers)
 }
 
 /// Creates the first group of a new event: it bears the event's name and its channel is the
@@ -1463,7 +1487,7 @@ pub async fn admin_create_event(
     team_ids.dedup();
 
     let mut tx = state.db.begin().await?;
-    take_channel(&mut tx, &group_name, taken).await?;
+    let observer_channel = take_channels(&mut tx, &group_name, taken).await?;
     // Every team named must be active, and stays so until the commit.
     let teams: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT id, name FROM teams WHERE id = ANY($1) AND status = 'active' ORDER BY lower(name), id FOR SHARE")
@@ -1475,12 +1499,13 @@ pub async fn admin_create_event(
     }
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO events (id, name, group_name, organizer, starts_at, ends_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO events (id, name, group_name, observer_channel, organizer, starts_at, ends_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(&name)
     .bind(&group_name)
+    .bind(&observer_channel)
     .bind(ORGANIZED_BY_ADMIN)
     .bind(starts_at)
     .bind(ends_at)
@@ -2005,6 +2030,8 @@ async fn composition_view(state: &SharedState, event: &EventRow, manage: bool) -
         if state.video.is_some() { video::event_streams_view(&state.db, event.id, &standing).await? } else { Vec::new() };
     Ok(json!({
         "groups": groups,
+        // The channel only the observers have, read-only: their own data packages are there.
+        "observer_channel": event.observer_channel,
         "teams": teams,
         "streams": streams,
         "permissions": {
@@ -2577,6 +2604,7 @@ mod tests {
             id: Uuid::from_u128(1),
             name: "Exercise".into(),
             group_name: "evt-exercise".into(),
+            observer_channel: Some("evt-exercise-observers".into()),
             organizer: "team".into(),
             host_team_id: Some(Uuid::from_u128(10)),
             host_team_name: Some("Alpha".into()),
@@ -2831,6 +2859,7 @@ mod tests {
             assert_eq!(red["placement"], player(RED));
             assert_eq!(names(&red), ["Bravo:accepted"], "nothing about the teams of the other group");
             assert_eq!(red["host_team_name"], "Alpha", "who organises the event is no secret");
+            assert!(red["observer_channel"].is_null(), "a player is not told the channel of the observers' files");
             assert!(red["teams"][0]["team_id"].is_null());
             assert!(red["groups"].as_array().unwrap().iter().all(|g| g["deletable"] == false));
         }
@@ -2857,6 +2886,14 @@ mod tests {
         assert_eq!(observing["placement"], observer());
         assert_eq!(names(&observing), ["Bravo:accepted"], "the web UI tells an observer nothing of who plays where");
         assert!(groups(&observing).is_empty());
+        assert_eq!(observing["observer_channel"], "evt-exercise-observers", "where the observers' own files are");
+        // Those who see everything are told it, with or without observers.
+        for (relation, actor) in [(Some(Relation::Host), LEADER), (None, ADMIN)] {
+            assert_eq!(view_of(&event(-1, 2), &two_groups(), relation, actor)["observer_channel"], "evt-exercise-observers");
+        }
+        // An event that was over before observers had a channel has none to name.
+        let old = EventRow { observer_channel: None, ..event(-3, -1) };
+        assert!(view_of(&old, &composition, Some(Relation::Accepted), LEADER)["observer_channel"].is_null());
         // The players do not learn that a team observes them.
         let playing = view_of(&event(-1, 2), &composition, Some(Relation::Host), MEMBER);
         assert_eq!(names(&playing), ["Alpha:host"]);

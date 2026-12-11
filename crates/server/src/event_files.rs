@@ -1,13 +1,18 @@
-//! The data packages of an event: what its organisers send to its groups from the event's
-//! page, instead of team by team.
+//! The data packages of an event: each of its groups has its own, and its observers theirs,
+//! managed from the event's page by those who run it.
 //!
-//! A team sends a file to the channel of the group it plays in (`crate::files`). The
-//! organisers of an event (the leaders of the team that hosts it, or the administrators for
-//! an event they organise) send one data package to every group, or to the groups they
-//! pick: a single upload in TAK Server's Enterprise Sync, stored for the channel of each
-//! group picked (`teamtak_core::files::event_file_channels`). Every team of those groups
-//! gets it, and the observers too, who have every channel; a device that has several of
-//! the channels lists it once.
+//! A team sends a file to the channel of the group it plays in (`crate::files`), so giving a
+//! group its package meant going through a team of that group. The organisers of an event
+//! (the leaders of the team that hosts it, or the administrators for an event they
+//! organise) send a data package to a group from the event's page: it is stored in TAK
+//! Server's Enterprise Sync for the channel of that group, and every team that plays in it
+//! finds it in ATAK. A package belongs to one group: what two groups must have is sent to
+//! each (`teamtak_core::files::event_file_channel`).
+//!
+//! The observers are not a group and hold the channel of every group read-only: they get
+//! the packages of every group. What is meant for them alone is stored for the observers'
+//! channel of the event (`events.observer_channel`), which they hold read-only and no group
+//! has.
 //!
 //! A package can be sent before the event starts: TAK Server keeps it for channels it does
 //! not know yet (checked on 5.8: it creates the groups), and the devices list it from the
@@ -16,9 +21,10 @@
 //!
 //! The organisers are shown the packages sent from the event's page, not what the teams or
 //! their devices store for the event's channels: that is each group's own, and whoever
-//! organises sees no more of it than its own team does. A group added later has none of the
-//! packages sent before it existed. The packages stay in TAK Server once the event is over;
-//! the organisers can still download and remove them.
+//! organises sees no more of it than its own team does. The packages stay in TAK Server once
+//! the event is over; the organisers can still download and remove them. Version 1.8.0 sent
+//! one package to several groups at once: such a package is listed under each group that has
+//! it, and removing it removes it from all of them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,7 +36,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgConnection;
 use teamtak_core::events::{clock_now, GroupChannel};
-use teamtak_core::files::{clean_file_name, event_file_channels, EnterpriseFile, DATA_PACKAGE_KEYWORD};
+use teamtak_core::files::{clean_file_name, event_file_channel, EnterpriseFile, EventFileTarget, DATA_PACKAGE_KEYWORD};
 use teamtak_core::tak::FileUpload;
 use uuid::Uuid;
 
@@ -120,37 +126,52 @@ async fn listed(state: &SharedState, event: &EventRow) -> ApiResult<Vec<(Record,
     Ok(packages)
 }
 
-/// The groups of the event a package is stored for now, in their order. A group deleted
-/// since is no longer one: its channel stays on the file in TAK Server, seen by no device
-/// of the event.
-fn groups_holding<'a>(groups: &'a [Group], file: &EnterpriseFile) -> Vec<&'a Group> {
-    groups.iter().filter(|g| file.groups.contains(&g.channel)).collect()
+/// A package as the event's page lists it under one of its channels. `shared`: stored for
+/// another channel of the event as well (what 1.8.0 sent to several groups at once), so
+/// removing it here removes it there.
+fn package_json(record: &Record, file: &EnterpriseFile, channel: &str, channels: &[&str]) -> Option<Value> {
+    Some(json!({
+        "key": record.primary_key?,
+        "name": file.name,
+        "size": file.size,
+        "submitted_at": rfc3339(file.submitted_at),
+        "sender": record.sender,
+        "shared": channels.iter().any(|other| *other != channel && file.groups.contains(*other)),
+    }))
 }
 
-/// The packages the organisers sent, the groups to pick from, and whether one can be sent.
+/// The packages the organisers sent, group by group, then those of the observers, and
+/// whether one can be sent.
 async fn view(state: &SharedState, event: &EventRow) -> ApiResult<Value> {
     let groups = groups_of(state, event.id).await?;
     let mut packages = listed(state, event).await?;
     packages.sort_by_key(|(_, file)| std::cmp::Reverse(file.submitted_at));
-    let packages: Vec<Value> = packages
+    let observers = event.observer_channel.as_deref();
+    let channels: Vec<&str> = groups.iter().map(|g| g.channel.as_str()).chain(observers).collect();
+    let stored_for = |channel: &str| -> Vec<Value> {
+        packages
+            .iter()
+            .filter(|(_, file)| file.groups.contains(channel))
+            .filter_map(|(record, file)| package_json(record, file, channel, &channels))
+            .collect()
+    };
+    let by_group: Vec<Value> = groups
         .iter()
-        .filter_map(|(record, file)| {
-            let holding = groups_holding(&groups, file);
-            Some(json!({
-                "key": record.primary_key?,
-                "name": file.name,
-                "size": file.size,
-                "submitted_at": rfc3339(file.submitted_at),
-                "group_ids": holding.iter().map(|g| g.id).collect::<Vec<_>>(),
-                "every_group": !groups.is_empty() && holding.len() == groups.len(),
-                "sender": record.sender,
-            }))
-        })
+        .map(|g| json!({ "id": g.id, "name": g.name, "channel": g.channel, "packages": stored_for(&g.channel) }))
+        .collect();
+    // Sent to groups that were all deleted since: no device of the event gets them any
+    // more, and they are still the organisers' to remove.
+    let orphaned: Vec<Value> = packages
+        .iter()
+        .filter(|(_, file)| !channels.iter().any(|channel| file.groups.contains(*channel)))
+        .filter_map(|(record, file)| package_json(record, file, "", &[]))
         .collect();
     let max_mb = settings::load(&state.db).await?.values.file_upload_max_mb;
     Ok(json!({
-        "groups": groups.iter().map(|g| json!({ "id": g.id, "name": g.name, "channel": g.channel })).collect::<Vec<_>>(),
-        "packages": packages,
+        "groups": by_group,
+        // `null` for an event that was over before its observers had a channel.
+        "observers": observers.map(|channel| json!({ "channel": channel, "packages": stored_for(channel) })),
+        "orphaned": orphaned,
         // Until the event is over; before its start too, for the devices to find them at the start.
         "can_send": event.phase(clock_now()).is_open(),
         "max_bytes": u64::from(max_mb) * 1_000_000,
@@ -158,42 +179,48 @@ async fn view(state: &SharedState, event: &EventRow) -> ApiResult<Value> {
     }))
 }
 
+/// What names the observers in the `group` parameter, where a group has its identifier.
+const OBSERVERS: &str = "observers";
+
 #[derive(Deserialize)]
 pub struct SendQuery {
     /// The file's name, as picked.
     name: String,
-    /// The groups to send to, their identifiers separated by commas; every group without it.
+    /// Who it is for: the identifier of a group of the event, or `observers`.
     #[serde(default)]
-    groups: Option<String>,
+    group: Option<String>,
 }
 
 impl SendQuery {
-    fn picked(&self) -> ApiResult<Vec<Uuid>> {
-        let raw = self.groups.as_deref().unwrap_or_default();
-        raw.split(',')
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(|id| Uuid::parse_str(id).map_err(|_| ApiError::InvalidInput))
-            .collect()
+    /// A package is for one group or for the observers: never for nobody named, which
+    /// would be everyone.
+    fn target(&self) -> ApiResult<EventFileTarget> {
+        match self.group.as_deref().map(str::trim) {
+            Some(OBSERVERS) => Ok(EventFileTarget::Observers),
+            Some(id) => Uuid::parse_str(id).map(EventFileTarget::Group).map_err(|_| ApiError::InvalidInput),
+            None => Err(ApiError::InvalidInput),
+        }
     }
 }
 
-/// Sends a file to the groups picked, or to every group: a data package goes as it is, any
-/// other file wrapped in one, as from a team's page. One upload, stored for the channels of
-/// those groups and nothing else.
+/// Sends a file to a group of the event, or to its observers: a data package goes as it is,
+/// any other file wrapped in one, as from a team's page. It is stored for that group's
+/// channel, or for the observers', and nothing else.
 async fn send(state: &SharedState, event: &EventRow, query: &SendQuery, body: Bytes, by: &Account) -> ApiResult<Value> {
     if !event.phase(clock_now()).is_open() {
         return Err(ApiError::EventClosed);
     }
     check_size(state, &body).await?;
     let picked_name = clean_file_name(&query.name).ok_or(ApiError::InvalidInput)?;
+    let target = query.target()?;
     let groups = groups_of(state, event.id).await?;
-    let channels: Vec<GroupChannel> = groups.iter().map(|g| GroupChannel { id: g.id, channel: g.channel.clone() }).collect();
+    let of_groups: Vec<GroupChannel> = groups.iter().map(|g| GroupChannel { id: g.id, channel: g.channel.clone() }).collect();
     // A group that is not the event's, or that was deleted since the page was loaded.
-    let channels = event_file_channels(&channels, &query.picked()?).ok_or(ApiError::InvalidInput)?;
+    let channel = event_file_channel(&of_groups, event.observer_channel.as_deref(), target).ok_or(ApiError::InvalidInput)?;
     let (name, data) = as_data_package(&picked_name, &body).await?;
     let size = data.len() as i64;
     let creator = creator_uid(event);
+    let channels = vec![channel.clone()];
     let upload = FileUpload {
         name: &name,
         mime_type: "application/x-zip-compressed",
@@ -218,18 +245,15 @@ async fn send(state: &SharedState, event: &EventRow, query: &SendQuery, body: By
     .bind(&channels)
     .execute(&state.db)
     .await?;
-    let said = channels.join(", ");
-    tracing::info!(event = %event.group_name, channels = %said, name, size, by = %by.email, "data package sent to an event's groups");
-    let details = Details::new().text(Detail::File, &name).text(Detail::Channel, &said).number(Detail::SizeBytes, size);
+    tracing::info!(event = %event.group_name, channel = %channel, name, size, by = %by.email, "data package sent to a group of an event");
+    let details = Details::new().text(Detail::File, &name).text(Detail::Channel, &channel).number(Detail::SizeBytes, size);
     audit::record(&state.db, audit::Actor::Account(by), AuditAction::FileUploaded, events::event_target(event), details).await;
-    let sent_to: Vec<Uuid> = groups.iter().filter(|g| channels.contains(&g.channel)).map(|g| g.id).collect();
     Ok(json!({
         "key": key,
         "name": name,
         "hash": hash,
         "wrapped": name != picked_name,
-        "every_group": sent_to.len() == groups.len(),
-        "group_ids": sent_to,
+        "channel": channel,
     }))
 }
 
@@ -243,8 +267,8 @@ async fn content(state: &SharedState, event: &EventRow, key: i64, by: &Account) 
     Ok(attachment(&file.name, content))
 }
 
-/// Removes a package of the event from TAK Server, for every group at once. Also once the
-/// event is over: what it left there is the organisers' to clear.
+/// Removes a package of the event from TAK Server. Also once the event is over: what it
+/// left there is the organisers' to clear.
 async fn remove(state: &SharedState, event: &EventRow, key: i64, by: &Account) -> ApiResult<Value> {
     let record: Option<(Uuid, String, i64)> =
         sqlx::query_as("SELECT id, name, size FROM event_files WHERE event_id = $1 AND primary_key = $2")
@@ -288,8 +312,8 @@ pub async fn channel_holds_files(conn: &mut PgConnection, channel: &str) -> sqlx
 
 // ------------------------------------------------------------------------------- routes
 
-/// `GET /api/teams/{id}/events/{event_id}/files`: the packages sent to the groups of an
-/// event the team hosts, for its leaders.
+/// `GET /api/teams/{id}/events/{event_id}/files`: the packages of each group of an event
+/// the team hosts, and of its observers, for its leaders.
 pub async fn event_files(
     State(state): State<SharedState>,
     CurrentAccount(account): CurrentAccount,
@@ -299,8 +323,8 @@ pub async fn event_files(
     view(&state, &event).await.map(Json)
 }
 
-/// `POST /api/teams/{id}/events/{event_id}/files?name=&groups=`: a leader of the host sends
-/// a file to every group of the event, or to those named.
+/// `POST /api/teams/{id}/events/{event_id}/files?name=&group=`: a leader of the host sends
+/// a file to a group of the event (its identifier), or to its observers (`observers`).
 pub async fn send_event_file(
     State(state): State<SharedState>,
     CurrentAccount(account): CurrentAccount,
@@ -343,8 +367,8 @@ pub async fn admin_event_files(
     view(&state, &event).await.map(Json)
 }
 
-/// `POST /api/admin/events/{id}/files?name=&groups=`: an administrator sends a file to the
-/// groups of an event they organise.
+/// `POST /api/admin/events/{id}/files?name=&group=`: an administrator sends a file to a
+/// group of an event they organise, or to its observers.
 pub async fn admin_send_event_file(
     State(state): State<SharedState>,
     AdminAccount(admin): AdminAccount,
@@ -381,12 +405,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_groups_to_send_to_are_read_from_the_query() {
-        let query = |groups: Option<&str>| SendQuery { name: "plan.pdf".into(), groups: groups.map(str::to_string) };
-        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        assert!(query(None).picked().unwrap().is_empty(), "none named: every group");
-        assert!(query(Some("")).picked().unwrap().is_empty());
-        assert_eq!(query(Some(&format!("{a}, {b},"))).picked().unwrap(), [a, b]);
-        assert!(matches!(query(Some("red")).picked(), Err(ApiError::InvalidInput)), "a name is not an identifier");
+    fn a_package_names_the_group_it_is_for() {
+        let query = |group: Option<&str>| SendQuery { name: "plan.pdf".into(), group: group.map(str::to_string) };
+        let red = Uuid::from_u128(2);
+        assert_eq!(query(Some(&red.to_string())).target().unwrap(), EventFileTarget::Group(red));
+        assert_eq!(query(Some("observers")).target().unwrap(), EventFileTarget::Observers);
+        for refused in [None, Some(""), Some("red"), Some("Observers,")] {
+            assert!(matches!(query(refused).target(), Err(ApiError::InvalidInput)), "{refused:?}: one group, by its identifier");
+        }
     }
 }

@@ -193,6 +193,13 @@ export interface TeamEvent {
   name: string;
   /** Name of the TAK group: the channel shown in ATAK and iTAK while the event runs. */
   group_name: string;
+  /**
+   * The channel only the observers of the event have, read-only: the data packages meant for
+   * them alone are there, and nobody is seen through it. Given to those who see the whole
+   * event and to a team that observes or has an access the viewer may use that does; null for
+   * everyone else, and for an event that was over before it existed.
+   */
+  observer_channel: string | null;
   starts_at: string;
   ends_at: string;
   cancelled_at: string | null;
@@ -259,6 +266,8 @@ export interface EventStream {
 
 export interface EventComposition {
   groups: EventGroup[];
+  /** The channel only the observers have, for their own data packages; null for an event that was over before it existed. */
+  observer_channel: string | null;
   teams: CompositionTeam[];
   /** Empty while the video server is off. */
   streams: EventStream[];
@@ -605,24 +614,26 @@ export interface TeamMission {
   files: TeamMissionFile[] | null;
 }
 
-/** A data package the organisers of an event sent to its groups from the event's page. */
+/** A data package the organisers of an event sent to one of its groups, or to its observers, from the event's page. */
 export interface EventDataPackage {
   /** TAK Server's key of this upload. */
   key: number;
   name: string;
   size: number;
   submitted_at: string | null;
-  /** The groups of the event it is stored for now; one deleted since is no longer among them. */
-  group_ids: string[];
-  /** Stored for every group the event has now. */
-  every_group: boolean;
   /** Who sent it; null once that account is gone. */
   sender: string | null;
+  /** Stored for another group of the event as well (sent with 1.8.0): removing it removes it there too. */
+  shared: boolean;
 }
 
 export interface EventFiles {
-  groups: { id: string; name: string; channel: string }[];
-  packages: EventDataPackage[];
+  /** Each group of the event with its own data packages. */
+  groups: { id: string; name: string; channel: string; packages: EventDataPackage[] }[];
+  /** The data packages meant for the observers alone, and the channel only they have; null for an event that was over before it existed. */
+  observers: { channel: string; packages: EventDataPackage[] } | null;
+  /** Sent to groups that were all deleted since: no device of the event gets them any more. */
+  orphaned: EventDataPackage[];
   /** Until the event is over, before its start too. */
   can_send: boolean;
   max_bytes: number;
