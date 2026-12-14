@@ -9,6 +9,7 @@ import {
   KeyRoundIcon,
   PencilIcon,
   PlusIcon,
+  TriangleAlertIcon,
   Trash2Icon,
   Undo2Icon,
   UserMinusIcon,
@@ -19,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -91,12 +93,95 @@ export function ObserverLimits({ className = "" }: { className?: string }) {
           <li>{t("events.observer.limits.team")}</li>
           <li>{t("events.observer.limits.own")}</li>
           <li>{t("events.observer.limits.sends")}</li>
+          <li>{t("events.observer.limits.writes")}</li>
+          <li>{t("events.observer.limits.packages")}</li>
+          <li>{t("events.observer.limits.named")}</li>
           <li>{t("events.observer.limits.lastPosition")}</li>
           <li>{t("events.observer.limits.mesh")}</li>
           <li>{t("events.observer.limits.api")}</li>
-          <li>{t("events.observer.limits.files")}</li>
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * What can go wrong when an observer sends a data package, and what to do about it: from the
+ * device it goes to every channel that is on there, so to every group at once.
+ */
+function ObserverPackageRisk() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <p>{t("events.observerWrites.risk.text")}</p>
+      <p className="font-medium text-foreground">{t("events.observerWrites.risk.solution")}</p>
+      <ul className="list-disc space-y-1 pl-4">
+        <li>{t("events.observerWrites.risk.device")}</li>
+        <li>{t("events.observerWrites.risk.teamtak")}</li>
+      </ul>
+    </>
+  );
+}
+
+/**
+ * Whether the observers of the event may send data to its groups: a box for those who run the
+ * event, a sentence for the observers and whoever else is told. Ticking it asks first, with the
+ * risk and how to avoid it; the same stays on the page as long as it is on. TAK Server has no
+ * such setting: the text says what the box does not stop.
+ */
+function ObserverWrites({ allowed, change, busy }: { allowed: boolean; /** Absent where nothing can be changed. */ change?: (allowed: boolean) => Promise<void>; busy: boolean }) {
+  const { t } = useTranslation();
+  const [asking, setAsking] = useState(false);
+  const id = useId();
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      {change ? (
+        <div className="flex items-start gap-2">
+          <input
+            id={id}
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0 accent-primary"
+            checked={allowed}
+            disabled={busy}
+            aria-describedby={`${id}-help`}
+            onChange={(e) => (e.target.checked ? setAsking(true) : void change(false))}
+          />
+          <div className="min-w-0 space-y-1">
+            <Label htmlFor={id} className="leading-5">
+              {t("events.observerWrites.label")}
+            </Label>
+            <p id={`${id}-help`} className="text-xs text-muted-foreground">
+              {t("events.observerWrites.help")} {!allowed && t("events.observerWrites.off")}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm">{allowed ? t("events.observerWrites.allowed") : `${t("events.observerWrites.notAllowed")} ${t("events.observerWrites.notAllowedDevice")}`}</p>
+      )}
+      {allowed && (
+        <Alert variant="warning" role="note">
+          <TriangleAlertIcon />
+          <AlertTitle>{t("events.observerWrites.risk.title")}</AlertTitle>
+          <AlertDescription className="space-y-1.5 [&_p:not(:last-child)]:mb-0">
+            <ObserverPackageRisk />
+          </AlertDescription>
+        </Alert>
+      )}
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t("events.observerWrites.confirm.title")}
+        description={
+          <>
+            <p>{t("events.observerWrites.confirm.text")}</p>
+            <p className="font-medium text-foreground">{t("events.observerWrites.risk.title")}</p>
+            <ObserverPackageRisk />
+            <p>{t("events.observerWrites.confirm.told")}</p>
+          </>
+        }
+        confirmLabel={t("events.observerWrites.confirm.submit")}
+        onConfirm={() => (change ? change(true) : Promise.resolve())}
+      />
     </div>
   );
 }
@@ -885,8 +970,23 @@ export function EventBoard({
           {!canAddGroup && <p className="text-xs text-muted-foreground">{t("errors.too_many_event_groups")}</p>}
         </div>
       )}
-      {/* What an observer is matters while the event can still run. */}
-      {(event.phase === "scheduled" || event.phase === "running") && (editable || observers.length > 0) && <ObserverLimits />}
+      {/* What an observer is and may do matters while the event can still run. */}
+      {(event.phase === "scheduled" || event.phase === "running") && (editable || observers.length > 0) && (
+        <>
+          {event.observers_may_write !== null && (
+            <ObserverWrites
+              allowed={event.observers_may_write}
+              busy={busy}
+              change={
+                editable
+                  ? (allowed) => change(() => groupsApi.allowObserverWrites(allowed), allowed ? t("events.observerWrites.done.allowed") : t("events.observerWrites.done.stopped"))
+                  : undefined
+              }
+            />
+          )}
+          <ObserverLimits />
+        </>
+      )}
 
       {adding && groupsApi && <AddGroupDialog event={event} groupsApi={groupsApi} onClose={() => setAdding(false)} refresh={refresh} />}
       {renaming && groupsApi && <RenameGroupDialog group={renaming} groupsApi={groupsApi} onClose={() => setRenaming(null)} refresh={refresh} />}

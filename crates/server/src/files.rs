@@ -3,9 +3,12 @@
 //!
 //! The channels of a team are its own and, for each running event it takes part in, the
 //! channel of the group it plays in, or every channel of the event when it observes. It
-//! sends to the channels it plays in, never to those it only watches. A file can be stored
-//! for several channels at once (a device that observes sends to all the groups it
-//! watches): the team is shown those it has, and told when there are others.
+//! sends to one of them at a time: its group's, or the one it picks when it observes, if the
+//! organisers of the event let its observers write (`events.observers_may_write`). That is
+//! TeamTAK's own rule: TAK Server has no such setting and takes what a device that observes
+//! sends either way. A file can be stored for several channels at once (a device that
+//! observes sends to all the groups it watches): the team is shown those it has, and told
+//! when there are others.
 //!
 //! The organisers of an event send to several of its groups at once, from the event's page
 //! (`crate::event_files`): a team is shown such a package as theirs, and does not remove it.
@@ -26,7 +29,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use teamtak_core::events::{clock_now, Placement, TakAccess};
 use teamtak_core::files::{
-    clean_file_name, is_data_package, may_remove, shares_group, visible_data_packages, visible_missions, wrap_in_data_package,
+    clean_file_name, is_data_package, may_remove, open_to_team, visible_data_packages, visible_missions, wrap_in_data_package,
     EnterpriseFile, FileRef, Mission, MissionFile, DATA_PACKAGE_KEYWORD, MISSION_FILE_KEYWORD,
 };
 use teamtak_core::names::AccessKind;
@@ -57,26 +60,24 @@ pub(crate) fn tak_error(e: TakError) -> ApiError {
 /// A channel of the team now: its own, or a running event it takes part in.
 #[derive(Debug, Clone)]
 struct Channel {
-    /// The TAK group a file sent to it is stored for: the team's, or in an event the channel
-    /// of the group the team plays in. For a team that observes, the event's first channel:
-    /// it names the event, and nothing is sent to it.
+    /// The team's TAK group, or in an event the channel of the group the team plays in. For a
+    /// team that observes, the event's first channel: it names the event.
     group: String,
     /// Every TAK group the team's devices have through it: that one, or every channel of
     /// the event and the one of the observers' files for a team that observes.
     groups: Vec<String>,
+    /// The TAK groups a file can be sent to, one at a time: `group`, or for a team that
+    /// observes the channel of any group of the event, none when its organisers do not let
+    /// the observers write. Never the one of the observers' files, which the organisers fill.
+    send_to: Vec<String>,
     kind: &'static str,
     name: String,
     event_id: Option<Uuid>,
-    /// The team observes the event: it sees the files of every group and sends none from
-    /// TeamTAK, where its name would show to the groups it watches.
+    /// The team observes the event: it sees the files of every group.
     observes: bool,
 }
 
 impl Channel {
-    fn can_send(&self) -> bool {
-        !self.observes
-    }
-
     fn json(&self) -> Value {
         json!({
             "group": self.group,
@@ -85,7 +86,7 @@ impl Channel {
             "kind": self.kind,
             "name": self.name,
             "event_id": self.event_id,
-            "can_send": self.can_send(),
+            "send_to": self.send_to,
         })
     }
 }
@@ -97,6 +98,9 @@ struct Scope {
     /// Every TAK group the team's devices have now, whatever the direction: TAK Server hands
     /// a group's files to the accounts that watch it as to those that play in it.
     groups: BTreeSet<String>,
+    /// Those of the events the team observes and whose organisers do not let the observers
+    /// write: the team sees what is there and sends nothing.
+    closed: BTreeSet<String>,
     /// The TAK usernames of the team's accesses: what its devices send is the team's.
     usernames: BTreeSet<String>,
     /// The team observes a running event, or an access the caller may use does: what such a
@@ -108,11 +112,6 @@ impl Scope {
     fn is_leader(&self) -> bool {
         self.ctx.actor.team_role == Some(TeamRole::Leader)
     }
-
-    /// The groups the team sends to from TeamTAK: those it plays in, and its own.
-    fn sendable(&self) -> BTreeSet<String> {
-        self.channels.iter().filter(|c| c.can_send()).flat_map(|c| c.groups.iter().cloned()).collect()
-    }
 }
 
 /// Loads the team for a request about its files: an active team, and a caller in it.
@@ -123,15 +122,29 @@ async fn scope(state: &SharedState, team_id: Uuid, account: &Account) -> ApiResu
     let now = clock_now();
     let events: Vec<_> = events::open_events_of(&state.db, team_id, now).await?.into_iter().filter(|e| e.is_running()).collect();
     let slug = ctx.team.slug.clone();
-    let mut channels =
-        vec![Channel { group: slug.clone(), groups: vec![slug.clone()], kind: "team", name: ctx.team.name.clone(), event_id: None, observes: false }];
+    let mut channels = vec![Channel {
+        group: slug.clone(),
+        groups: vec![slug.clone()],
+        send_to: vec![slug.clone()],
+        kind: "team",
+        name: ctx.team.name.clone(),
+        event_id: None,
+        observes: false,
+    }];
+    let mut closed = BTreeSet::new();
     for event in &events {
         // A team that observes also has the channel of the observers' files: what the
         // organisers send the observers is the team's to see.
         let observers = event.standing.observer_channel.clone().filter(|_| event.observes);
+        let groups: Vec<String> = event.channels.iter().cloned().chain(observers).collect();
+        let may_write = !event.observes || event.observers_may_write;
+        if !may_write {
+            closed.extend(groups.iter().cloned());
+        }
         channels.push(Channel {
             group: event.channels.first().unwrap_or(&event.channel).clone(),
-            groups: event.channels.iter().cloned().chain(observers).collect(),
+            groups,
+            send_to: if may_write { event.channels.clone() } else { Vec::new() },
             kind: "event",
             name: event.name.clone(),
             event_id: Some(event.id),
@@ -150,7 +163,7 @@ async fn scope(state: &SharedState, team_id: Uuid, account: &Account) -> ApiResu
     });
     let observing = an_access_observes || events.iter().any(|e| e.observes);
     let usernames = accesses.into_iter().map(|(_, _, username, _)| username).collect();
-    Ok(Scope { ctx, channels, groups, usernames, observing })
+    Ok(Scope { ctx, channels, groups, closed, usernames, observing })
 }
 
 /// An upload made through TeamTAK.
@@ -239,7 +252,6 @@ pub async fn team_files(
     // well is not the team's to learn: it knows of its own group only.
     let by_organisers = event_files::sent_by_organisers(&state).await?;
 
-    let sendable = scope.sendable();
     let mut packages: Vec<&EnterpriseFile> = seen.packages.iter().collect();
     packages.sort_by_key(|f| std::cmp::Reverse(f.submitted_at));
     let packages: Vec<Value> = packages
@@ -291,8 +303,7 @@ pub async fn team_files(
                 "channels": in_team(&mission.groups),
                 "locked": mission.locked(),
                 "writable": mission.writable,
-                // Read-only for a team that only watches the mission's channels.
-                "can_add": mission.writable && !mission.locked() && shares_group(&mission.groups, &sendable),
+                "can_add": mission.writable && !mission.locked() && open_to_team(&mission.groups, &scope.closed),
                 "created_at": rfc3339(mission.created_at),
                 "files": files,
             })
@@ -380,7 +391,8 @@ pub struct UploadQuery {
     /// The file's name, as picked.
     name: String,
     /// The TAK group to store it for: the team's, or in a running event the channel of the
-    /// group the team plays in (data packages only).
+    /// group the team plays in, of any group when it observes and may write (data packages
+    /// only).
     #[serde(default)]
     channel: Option<String>,
 }
@@ -442,10 +454,10 @@ pub(crate) async fn as_data_package(picked: &str, body: &Bytes) -> ApiResult<(St
 }
 
 /// `POST /api/teams/{id}/files?name=&channel=`: a member sends a file to one of the team's
-/// channels: its own, or in a running event the channel of the group it plays in. A data
-/// package goes as it is; any other file is wrapped in one, so that ATAK imports it. It is
-/// stored for that channel's group only. A team that observes an event sends nothing to it:
-/// the file would name the team to every group it watches.
+/// channels: its own, or in a running event the channel of the group it plays in, the one it
+/// picks when it observes and the organisers let the observers write. A data package goes as it is; any other file is wrapped in one, so
+/// that ATAK imports it. It is stored for that channel's group only. The group reads who sent
+/// it, an observer included: observers are hidden on the map, not in what they send.
 pub async fn upload(
     State(state): State<SharedState>,
     CurrentAccount(account): CurrentAccount,
@@ -457,16 +469,14 @@ pub async fn upload(
     check_size(&state, &body).await?;
     let picked = clean_file_name(&query.name).ok_or(ApiError::InvalidInput)?;
     let channel = query.channel.as_deref().unwrap_or(&scope.ctx.team.slug);
-    // Any channel the team has names its event; a file only ever goes to `group`.
-    let channel = scope.channels.iter().find(|c| c.group == channel || c.groups.iter().any(|g| g == channel));
-    let channel = channel.ok_or(ApiError::InvalidInput)?.clone();
-    if !channel.can_send() {
-        return Err(ApiError::ObserversSendNothing);
+    if scope.closed.contains(channel) {
+        return Err(ApiError::ObserversMayNotWrite);
     }
+    let channel = scope.channels.iter().flat_map(|c| &c.send_to).find(|g| *g == channel).ok_or(ApiError::InvalidInput)?.clone();
     let (name, data) = as_data_package(&picked, &body).await?;
     let size = data.len() as i64;
     let creator = creator_uid(&scope);
-    let groups = vec![channel.group.clone()];
+    let groups = vec![channel.clone()];
     let upload = FileUpload {
         name: &name,
         mime_type: "application/x-zip-compressed",
@@ -488,18 +498,18 @@ pub async fn upload(
     .bind(key)
     .bind(&name)
     .bind(size)
-    .bind(&channel.group)
+    .bind(&channel)
     .execute(&state.db)
     .await?;
-    tracing::info!(team = %scope.ctx.team.slug, channel = %channel.group, name, size, by = %account.email, "file sent to TAK Server");
-    let details = Details::new().text(Detail::File, &name).text(Detail::Channel, &channel.group).number(Detail::SizeBytes, size);
+    tracing::info!(team = %scope.ctx.team.slug, channel = %channel, name, size, by = %account.email, "file sent to TAK Server");
+    let details = Details::new().text(Detail::File, &name).text(Detail::Channel, &channel).number(Detail::SizeBytes, size);
     audit::record(&state.db, audit::Actor::Account(&account), AuditAction::FileUploaded, Target::team(&scope.ctx.team), details).await;
     Ok(Json(json!({ "key": key, "name": name, "hash": hash, "wrapped": name != picked })))
 }
 
 /// `POST /api/teams/{id}/missions/{name}/files?name=`: a member adds a file to a mission the
-/// team sees, unless it is locked or read-only, or a mission of channels the team only
-/// observes. The file goes as it is, stored for the mission's groups.
+/// team sees, unless it is locked or read-only. The missions of the groups it observes
+/// included, when the organisers of the event let its observers write. The file goes as it is, stored for the mission's groups.
 pub async fn upload_to_mission(
     State(state): State<SharedState>,
     CurrentAccount(account): CurrentAccount,
@@ -514,9 +524,8 @@ pub async fn upload_to_mission(
     if !mission.writable {
         return Err(ApiError::MissionReadOnly);
     }
-    // A mission of channels the team only watches: adding to it would name the team there.
-    if !shares_group(&mission.groups, &scope.sendable()) {
-        return Err(ApiError::ObserversSendNothing);
+    if !open_to_team(&mission.groups, &scope.closed) {
+        return Err(ApiError::ObserversMayNotWrite);
     }
     let size = body.len() as i64;
     let creator = creator_uid(&scope);

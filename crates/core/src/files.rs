@@ -206,6 +206,14 @@ pub fn visible_missions<'a>(missions: &'a [Mission], team_groups: &BTreeSet<Stri
     missions.iter().filter(|m| !m.invite_only && shares_group(&m.groups, team_groups)).collect()
 }
 
+/// Whether a team may add a file to a mission it sees, as far as the events it observes go:
+/// `closed` are the channels of those whose organisers do not let the observers write. A
+/// mission that one of these channels has is closed to the team, also when another of its
+/// channels has it too: the file would reach them all.
+pub fn open_to_team(mission_groups: &BTreeSet<String>, closed: &BTreeSet<String>) -> bool {
+    !shares_group(mission_groups, closed)
+}
+
 /// How the caller relates to a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileRef {
@@ -330,6 +338,17 @@ mod tests {
             keywords: vec!["missionpackage".into()],
             mime_type: "application/zip".into(),
         }
+    }
+
+    #[test]
+    fn a_mission_is_closed_to_observers_who_may_not_write_to_one_of_its_channels() {
+        let closed = groups(&["evt-drill", "evt-drill-red", "evt-drill-observers"]);
+        assert!(open_to_team(&groups(&["alpha"]), &closed), "the team's own missions stay open to it");
+        assert!(!open_to_team(&groups(&["evt-drill-red"]), &closed));
+        // What a device that observes creates without naming a channel is in all of them.
+        assert!(!open_to_team(&groups(&["alpha", "evt-drill"]), &closed), "the file would reach the group");
+        // Nothing is closed: the team plays, or the organisers let the observers write.
+        assert!(open_to_team(&groups(&["evt-drill", "evt-drill-red"]), &BTreeSet::new()));
     }
 
     #[test]

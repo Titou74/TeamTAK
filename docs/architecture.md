@@ -239,10 +239,45 @@ sees it any more.
   observer is seen by its team until the person acts; a channel switched off no longer shows the
   team to the observer either; with a shared access the choice applies to every device of the
   team at once.
-- **What an observer is not.** Its position and its chat messages reach no group of the event,
-  since TAK Server has no IN group there to route them to; they reach its own team while the
-  team's channel is on. Four limits are stated wherever an observer is chosen and on the page of
-  the team whose access observes:
+- **What an observer writes.** Its position and its messages to everyone or to a contact reach no
+  group of the event, since TAK Server has no IN group there to route them to; they reach its own
+  team while the team's channel is on. What it sends to the server on purpose does reach the
+  groups, under its name:
+  - a **data package** it uploads (`POST /Marti/sync/missionupload`) is stored for every group
+    its account has switched on, directions ignored. With one channel left on in ATAK's Channels
+    tool, it goes to that group alone. A package sent to a contact rather than to the server
+    does not arrive: ATAK announces it with a message on the stream, which is routed like the
+    chat;
+  - in a **Data Sync mission** of a group it watches, it adds and removes files (HTTP, directions
+    ignored) and places, edits and removes map items. ATAK sends a map item on the stream,
+    addressed to the mission by its name. By default TAK Server gives it the groups its sender
+    sends to: for an observer none of the mission's, and the item was dropped without a word.
+    `MissionUseGroupsForContents="true"` (`<network>` of `CoreConfig.xml`, not set up to 1.9.0)
+    gives it the mission's groups instead, provided the sender has one of them in either
+    direction. The same holds for the mission's chat, with one consequence the pages state: ATAK
+    writes the sender's position in the `<point>` of every chat message (`GeoChatService`), so a
+    message written in a mission's chat hands it to the devices that follow the mission. ATAK
+    does not show it on the map. An item addressed to a mission by its `mission-guid` is not
+    covered by the setting (5.8); ATAK uses the name.
+
+  `spike/tests/t10_observer_writes.py` checks all of it with the setting off and on.
+- **Whether the observers may write to the groups** is the organisers' choice, a box on the
+  event's page (`events.observers_may_write`, migration 0023, off by default;
+  `PUT /api/teams/{id}/events/{event_id}/observer-writes` and
+  `PUT /api/admin/events/{id}/observer-writes`, `{"allowed": …}`, while the event is open). It is
+  **TeamTAK's rule only**: without it, a team that observes sends no file to a group and adds none
+  to a mission one of the event's channels has (`403 observers_may_not_write`). Nothing of it is
+  written to TAK Server, where nothing could enforce it: an upload takes the sender's groups
+  whatever their direction, `MissionUseGroupsForContents` is one setting for the whole server read
+  at its start, and a mission's role cannot be set below the mission's default one for an account
+  (`validateRoleAssignment`). Receiving a group's channel is therefore enough to write to it from a
+  device, and the page says so next to the box. Ticking it asks for a confirmation that states the
+  risk (a data package sent from the device goes to every channel switched on there, so to every
+  group) and the solution (leave only the channel of the intended group on while sending, or send
+  from the team's Files tab, where the group is picked); the same stays on the page, for the
+  organisers and the observers, as long as it is on.
+- **What an observer is not.** Four limits are stated wherever an observer is chosen and on the
+  page of the team whose access observes:
   - the last position of an access made an observer during the event stays on the devices of the
     event's groups until it goes stale: TAK Server tells them nothing;
   - devices on the same local network still see each other without the server (ATAK's mesh
@@ -252,10 +287,9 @@ sees it any more.
     (`/Marti/api/subscriptions/all`, `/Marti/api/contacts/all`: callsign, TAK username, IP
     address, groups), though not read its position. No setting of TAK Server closes this, and
     ATAK needs 8443;
-  - what an observer's device sends to the server over HTTP is neither hidden nor kept to one
-    group: a data package it uploads is stored for every group it watches, under its TAK
-    username, and it appears among the subscribers of a mission it joins. An observer sends
-    nothing from the device.
+  - what an observer writes says who wrote it: a data package carries its TAK username, a map
+    item or a message in a mission its callsign, and it appears among the subscribers of a
+    mission it joins.
 - **What TAK Server hands by group, whatever the direction**: video feeds, device profiles, files
   of Enterprise Sync and Data Sync missions go to every account that has the group, OUT only
   included. An observer gets the video, the maps and the files of every group it watches, with
@@ -504,13 +538,14 @@ credentials).
 - **Sending.** Any member of an active team sends a file to the team's channel or, for an event
   running, to the channel of the group the team plays in: it is stored for that group only
   (`Groups=` on `POST /Marti/sync/missionupload`: without it, an upload with the administrator's
-  certificate would be stored for every group). A team that observes an event sends nothing to
-  it from TeamTAK, neither a file nor a file added to a mission of a channel it only watches
-  (`observers_send_nothing`): TAK Server would show the team's name to every group it watches.
+  certificate would be stored for every group). A team that observes an event whose organisers let
+  the observers write picks the group the file is for (`send_to` of the channel in
+  `GET /api/teams/{id}/files`, empty when they do not; never the observers' own channel, which the
+  organisers fill), and that group alone gets it. Up to 1.9.0 such a team sent nothing from TeamTAK.
   A file that is not a data package (a PDF, a KML, a picture) is wrapped in one, a manifest and
-  the file, so that ATAK imports it. A member also adds a file to a mission the team sees, unless
-  it is protected or read-only (its default role does not write): the file is stored for the
-  mission's groups and linked to it. The platform never creates a mission.
+  the file, so that ATAK imports it. A member also adds a file to a mission the team sees, one of
+  a group it observes included when the observers may write, unless it is protected or read-only (its default role does not
+  write): the file is stored for the mission's groups and linked to it. The platform never creates a mission.
 - **Removing.** TAK Server lets anyone who shares a group delete a file, without any notion of an
   owner; the platform is stricter. A member removes what they sent through TeamTAK, a leader what
   the team sent (through TeamTAK, or with one of its TAK accesses), and never another team's
@@ -518,11 +553,11 @@ credentials).
   Taking a file out of a mission only unlinks it. The table `team_files` records who of which team
   sent what through the platform, since TAK Server records the platform's own account.
 - **A file stored for several channels.** A device sends a data package without naming a group,
-  and TAK Server stores it for every group of its account, directions ignored: what a device that
-  observes sends goes to every group it watches and to its team. Each team is shown the file with
-  the channels it has itself, and a mark when there are others, without their names; only the
-  team that sent it removes it, for everyone at once. The page reminds a team that observes, or
-  whoever may use an access that does, to send nothing from that device.
+  and TAK Server stores it for every group its account has switched on, directions ignored: what a
+  device that observes sends goes to every group it watches and to its team, unless it leaves one
+  channel on. Each team is shown the file with the channels it has itself, and a mark when there
+  are others, without their names; only the team that sent it removes it, for everyone at once. The page reminds a team that observes, or
+  whoever may use an access that does, of where that device sends.
 - **The data packages of an event.** A team reaches an event through the group it plays in, so
   giving a group its package meant going through a member of a team of that group. Those who
   run the event (the leaders of the team that hosts it, or the administrators for an event they

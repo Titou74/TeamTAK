@@ -141,7 +141,6 @@ function MissionBlock({
         ))}
         {mission.locked && <Badge variant="secondary">{t("files.missions.locked")}</Badge>}
         {!mission.locked && !mission.writable && <Badge variant="secondary">{t("files.missions.readOnly")}</Badge>}
-        {!mission.locked && mission.writable && !mission.can_add && <Badge variant="secondary">{t("files.missions.observed")}</Badge>}
         {mission.can_add && (
           <span className="ml-auto">
             <UploadButton label={t("files.missions.add")} busyLabel={t("files.sending")} onFile={add} />
@@ -207,9 +206,11 @@ export function FilesSection({ team }: { team: Team }) {
   }
   const data: TeamFiles = query.data;
   const reload = () => queryClient.invalidateQueries({ queryKey: ["files", team.id] });
-  // A file goes to a channel the team plays in: its own, or its group's in an event.
-  const sendable = data.channels.filter((c) => c.can_send);
+  // A file goes to one channel: the team's, its group's in an event, or any group's when it observes and may write.
+  const sendable = data.channels.flatMap((c) => c.send_to.map((group) => ({ group, kind: c.kind, name: c.name })));
   const observed = data.channels.filter((c) => c.observes);
+  // Events whose organisers do not let the observers send to the groups.
+  const closed = observed.filter((c) => c.send_to.length === 0);
   const target = sendable.some((c) => c.group === channel) ? channel : (sendable[0]?.group ?? "");
 
   async function send(file: File) {
@@ -290,7 +291,7 @@ export function FilesSection({ team }: { team: Team }) {
             <p className="text-xs text-muted-foreground">{t("files.packages.help", { size: formatMegabytes(data.max_mb) })}</p>
             {observed.map((c) => (
               <p key={c.event_id ?? c.group} className="text-xs text-muted-foreground">
-                {t("files.packages.observes", { name: c.name })}
+                {t("files.packages.observes", { name: c.name })} {c.send_to.length > 0 ? t("files.packages.observesPick") : t("files.observersMayNotWrite")}
               </p>
             ))}
             {data.data_packages.length === 0 ? (
@@ -305,6 +306,11 @@ export function FilesSection({ team }: { team: Team }) {
           </TabsContent>
           <TabsContent value="missions" className="space-y-3 pt-3">
             <p className="text-xs text-muted-foreground">{t("files.missions.help")}</p>
+            {closed.map((c) => (
+              <p key={c.event_id ?? c.group} className="text-xs text-muted-foreground">
+                {t("files.missions.observes", { name: c.name })} {t("files.observersMayNotWrite")}
+              </p>
+            ))}
             {data.missions.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("files.missions.none")}</p>
             ) : (
