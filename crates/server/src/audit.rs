@@ -124,6 +124,10 @@ audit_actions! {
     EventTeamPlaced => "event_team_placed",
     /// The organisers placed a single access apart from its team, or put it back with it.
     EventAccessPlaced => "event_access_placed",
+    /// The organisers let the observers of an event write to its groups.
+    EventObserverWritesAllowed => "event_observer_writes_allowed",
+    /// The organisers no longer let the observers of an event write to its groups.
+    EventObserverWritesStopped => "event_observer_writes_stopped",
 
     /// A video stream was declared, for the team's channel or an event's.
     VideoStreamCreated => "video_stream_created",

@@ -448,11 +448,38 @@
         "seen": "Pour être vue par un groupe de l'événement, la personne se connecte avec un autre accès, placé dans ce groupe.",
         "team": "Pour se cacher aussi de sa propre équipe, la personne coupe le canal de l'équipe sur son appareil : dans ATAK, outil Channels (Canaux), décocher le canal de l'équipe. Les canaux sont actifs par défaut : l'équipe voit donc un observateur jusque-là. Un canal coupé ne montre plus l'équipe non plus, et avec un accès partagé il est coupé pour tous les appareils de l'équipe à la fois.",
         "own": "Un observateur a aussi le canal des observateurs de l'événement, en lecture seule : les data packages réservés aux observateurs y arrivent. Aucune position n'y passe : personne n'y est vu, les autres observateurs non plus.",
-        "sends": "Sa position et ses messages de chat n'arrivent qu'à sa propre équipe, et à personne une fois le canal de l'équipe coupé.",
+        "sends": "Sa position et ses messages à tous ou à un contact n'arrivent qu'à sa propre équipe, et à personne une fois le canal de l'équipe coupé.",
         "lastPosition": "Quand un accès devient observateur pendant l'événement, sa dernière position reste sur les appareils des groupes de l'événement jusqu'à ce qu'elle expire.",
         "mesh": "Des appareils sur le même réseau local peuvent encore se voir sans passer par le serveur (réseau maillé d'ATAK).",
         "api": "Quelqu'un qui interroge directement l'API de TAK Server peut lister sa session : il est caché sur la carte et dans le chat, pas ailleurs.",
-        "files": "N'envoyez rien depuis l'appareil (fichiers, paquets de données, missions) : cela révélerait l'observateur et arriverait à tous les groupes qu'il observe."
+        "writes": "Si les organisateurs l'autorisent, il écrit aux groupes sans être vu sur la carte : il complète leurs missions Data Sync (objets de la carte, fichiers) et leur envoie des data packages. TeamTAK applique ce choix ; TAK Server laisse passer ce qui part de l'appareil dans tous les cas.",
+        "packages": "Un data package envoyé depuis l'appareil va à tous les groupes dont le canal y est actif : pour n'en viser qu'un, ne laissez que son canal actif le temps de l'envoi. Dans ATAK, choisissez le serveur TAK comme destinataire : un data package envoyé à un contact n'arrive pas.",
+        "named": "Ce qu'il envoie dit de qui cela vient : les groupes lisent le nom de son accès ou son indicatif, pas l'endroit où il est. Une exception : ATAK met la position de l'expéditeur dans chaque message de chat. Rien ne l'affiche sur la carte, mais un message écrit dans le chat d'une mission la transmet à ceux qui suivent la mission."
+      }
+    },
+    "observerWrites": {
+      "label": "Autoriser les observateurs à envoyer des données aux groupes",
+      "help": "Data packages, et fichiers ou objets ajoutés aux missions Data Sync des groupes. Les observateurs restent invisibles sur la carte.",
+      "off": "Tant que la case est décochée, une équipe qui observe n'envoie rien aux groupes depuis TeamTAK. TAK Server n'a pas ce réglage : ce qu'un observateur envoie depuis son appareil arrive quand même aux groupes.",
+      "allowed": "Les organisateurs autorisent les observateurs à envoyer des données aux groupes.",
+      "notAllowed": "Les organisateurs n'autorisent pas les observateurs à envoyer des données aux groupes.",
+      "notAllowedDevice": "TAK Server ne le bloque pas sur l'appareil : pour envoyer un data package à sa propre équipe, un observateur ne laisse actif que le canal de l'équipe.",
+      "risk": {
+        "title": "Risque : un data package peut arriver au mauvais groupe",
+        "text": "Quand un observateur envoie un data package depuis son appareil, il part vers tous les canaux actifs, donc vers tous les groupes à la fois. ATAK ne demande pas à quel canal l'envoyer : des informations d'un groupe peuvent arriver à un autre.",
+        "solution": "La solution : choisir le bon canal avant d'envoyer",
+        "device": "Sur l'appareil : dans ATAK, outil Channels (Canaux), ne laisser actif que le canal du groupe visé, envoyer le data package au serveur TAK, puis réactiver les autres canaux.",
+        "teamtak": "Ou dans TeamTAK, si toute l'équipe observe : onglet Fichiers de l'équipe, choisir le canal du groupe, puis envoyer. Lui seul reçoit le fichier."
+      },
+      "confirm": {
+        "title": "Autoriser les observateurs à envoyer des données aux groupes ?",
+        "text": "Les observateurs pourront envoyer des data packages aux groupes et compléter leurs missions Data Sync. Ils restent invisibles sur la carte.",
+        "told": "Les observateurs retrouvent ce rappel sur la page de l'événement.",
+        "submit": "Autoriser"
+      },
+      "done": {
+        "allowed": "Les observateurs peuvent envoyer des données aux groupes.",
+        "stopped": "Les équipes qui observent n'envoient plus rien aux groupes depuis TeamTAK."
       }
     },
     "groups": {
@@ -884,7 +911,8 @@
     "sending": "Envoi…",
     "download": "Télécharger {{name}}",
     "tooLarge": "Ce fichier dépasse {{size}}, le maximum accepté par ce serveur.",
-    "observerReminder": "L'équipe, ou l'un de ses accès, observe un événement. N'envoyez rien depuis un appareil qui observe (fichiers, data packages, missions) : ce serait enregistré pour tous les groupes qu'il observe, sous son nom.",
+    "observerReminder": "L'équipe, ou l'un de ses accès, observe un événement. Un data package envoyé depuis un appareil qui observe va à tous les groupes dont le canal y est actif, sous le nom de son accès : avant l'envoi, n'y laissez actif que le canal voulu.",
+    "observersMayNotWrite": "Les organisateurs n'autorisent pas les observateurs à envoyer des données aux groupes.",
     "elsewhere": "+ d'autres canaux",
     "elsewhereHelp": "Aussi enregistré pour des canaux que votre équipe n'a pas : un appareil qui observe l'a envoyé à tous les groupes qu'il observe.",
     "sender": {
@@ -901,7 +929,8 @@
       "eventChannel": "Événement « {{name}} »",
       "send": "Envoyer un fichier",
       "help": "Jusqu'à {{size}}. ATAK le liste parmi les data packages du serveur pour les appareils du canal. Un fichier qui n'est pas un data package (PDF, KML, image) est emballé dans un data package pour qu'ATAK puisse l'importer.",
-      "observes": "Votre équipe observe « {{name}} » : les fichiers de tous les groupes de l'événement sont listés ici, et elle n'envoie rien à l'événement depuis TeamTAK.",
+      "observes": "Votre équipe observe « {{name}} » : les fichiers de tous les groupes de l'événement sont listés ici.",
+      "observesPick": "Choisissez le canal du groupe à qui le fichier est destiné : lui seul le reçoit, et il lit qui l'a envoyé.",
       "none": "Aucun data package sur les canaux de l'équipe.",
       "sent": "{{name}} envoyé à TAK Server",
       "sentWrapped": "Envoyé à TAK Server dans le data package {{name}}"
@@ -911,12 +940,12 @@
       "tab_many": "Missions ({{count}})",
       "tab_other": "Missions ({{count}})",
       "help": "Les missions Data Sync des canaux de l'équipe, créées dans ATAK. TeamTAK n'en crée aucune. Une mission protégée par mot de passe n'affiche rien ici : ouvrez-la dans ATAK.",
+      "observes": "Votre équipe observe « {{name}} » : les missions de tous les groupes de l'événement sont listées ici.",
       "none": "Aucune mission sur les canaux de l'équipe.",
       "empty": "Aucun fichier dans cette mission.",
       "locked": "Mot de passe",
       "lockedHelp": "Protégée par un mot de passe : ses fichiers ne s'affichent que dans ATAK, pour qui a le mot de passe.",
       "readOnly": "Lecture seule",
-      "observed": "En observation",
       "add": "Ajouter un fichier",
       "added": "{{name}} ajouté à {{mission}}",
       "remove": {
@@ -1696,6 +1725,8 @@
       "event_group_deleted": "Groupe d'un événement supprimé",
       "event_team_placed": "Équipe placée dans un événement",
       "event_access_placed": "Accès placé dans un événement",
+      "event_observer_writes_allowed": "Observateurs d'un événement autorisés à envoyer aux groupes",
+      "event_observer_writes_stopped": "Observateurs d'un événement : envois aux groupes arrêtés",
       "video_stream_created": "Flux vidéo déclaré",
       "video_stream_keys_viewed": "Adresses et clés d'un flux vidéo affichées",
       "video_stream_regenerated": "Clés d'un flux vidéo changées",
@@ -1889,7 +1920,7 @@
     "too_many_event_groups": "Cet événement a déjà le nombre maximal de groupes.",
     "first_event_group": "Le premier groupe d'un événement ne peut pas être supprimé.",
     "shared_access_follows_team": "Un accès partagé, c'est toute l'équipe : il ne peut pas être placé à part. Placez plutôt l'équipe.",
-    "observers_send_nothing": "Votre équipe observe cet événement : elle n'y envoie rien depuis TeamTAK, où son nom apparaîtrait à tous les groupes qu'elle observe.",
+    "observers_may_not_write": "Les organisateurs de l'événement n'autorisent pas les observateurs à envoyer des données aux groupes.",
     "internal": "Le serveur a rencontré un problème inattendu. Veuillez réessayer.",
     "agent_unavailable": "L'agent de l'hôte ne répond pas : rien n'a été fait. Vérifiez-le sur le serveur (docker compose ps agent).",
     "agent_busy": "L'agent de l'hôte est occupé par une autre action (une sauvegarde, un redémarrage ou la mise à jour d'une image). Réessayez dans un instant.",

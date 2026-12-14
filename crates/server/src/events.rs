@@ -81,13 +81,16 @@ pub struct EventRow {
     pub ends_at: OffsetDateTime,
     pub cancelled_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
+    /// The organisers let the observers write to the groups: what TeamTAK accepts from a
+    /// team that observes. TAK Server knows nothing of it (`crate::files`).
+    pub observers_may_write: bool,
 }
 
 /// Columns of [`EventRow`]. A macro, because sqlx only accepts SQL known at compile time.
 macro_rules! event_columns {
     () => {
         "e.id, e.name, e.group_name, e.observer_channel, e.organizer, e.host_team_id, e.host_team_name, e.starts_at, e.ends_at, e.cancelled_at, \
-         e.cancel_reason"
+         e.cancel_reason, e.observers_may_write"
     };
 }
 
@@ -411,6 +414,8 @@ pub struct TeamEvent {
     pub channels: Vec<String>,
     /// The team takes part as an observer.
     pub observes: bool,
+    /// The organisers let the observers write to the groups of the event.
+    pub observers_may_write: bool,
 }
 
 impl TeamEvent {
@@ -463,6 +468,7 @@ pub async fn open_events_of(db: &sqlx::PgPool, team_id: Uuid, now: OffsetDateTim
                 phase: event.phase(now),
                 channels: standing.team_channels(team_id),
                 observes: standing.team_is_observer(team_id),
+                observers_may_write: event.observers_may_write,
                 name: event.name,
                 channel: event.group_name,
                 host_team_id: event.host_team_id,
@@ -492,9 +498,9 @@ struct Viewer {
 ///
 /// A participating team sees where it stands itself: its own group, by name and channel,
 /// the teams that play in that same group, and the placement of its own accesses (a member,
-/// of the accesses they may use). The channel of the observers' files is named to those
-/// who observe: a team that does, and whoever may use an access of the team that does. It
-/// learns nothing of the other groups, nor of who
+/// of the accesses they may use). The channel of the observers' files, and whether the
+/// observers may write to the groups, are told to those who observe: a team that does, and
+/// whoever may use an access of the team that does. It learns nothing of the other groups, nor of who
 /// observes: with a single group, that is every team that takes part, as before groups
 /// existed. The page of a team shows what that team is given, whoever reads it: an
 /// administrator who looks at an event from a team that takes part in it, or is invited to
@@ -583,6 +589,7 @@ fn event_view(event: &EventRow, links: &[&TeamLink], composition: &Composition, 
         "name": event.name,
         "group_name": event.group_name,
         "observer_channel": observer_channel,
+        "observers_may_write": (everything || observes).then_some(event.observers_may_write),
         "starts_at": rfc3339(event.starts_at),
         "ends_at": rfc3339(event.ends_at),
         "cancelled_at": event.cancelled_at.map(rfc3339),
@@ -1851,6 +1858,31 @@ struct PutBack {
     team_name: String,
 }
 
+#[derive(Deserialize)]
+pub struct ObserverWritesBody {
+    allowed: bool,
+}
+
+/// Lets the observers of an event that is not over write to its groups, or stops it. It is
+/// what TeamTAK accepts from a team that observes (`crate::files`): nothing of it is written
+/// to TAK Server, which stores what a device sends for every channel switched on there.
+async fn change_observer_writes(state: &SharedState, event_id: Uuid, body: ObserverWritesBody, by: &Account) -> ApiResult<Value> {
+    let ObserverWritesBody { allowed } = body;
+    let mut tx = state.db.begin().await?;
+    let (event, _) = lock_open_event(&mut tx, event_id).await?;
+    let changed = event.observers_may_write != allowed;
+    if changed {
+        sqlx::query("UPDATE events SET observers_may_write = $2 WHERE id = $1").bind(event_id).bind(allowed).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    if changed {
+        tracing::info!(event = %event.group_name, allowed, by = %by.email, "writes of the observers of an event changed");
+        let action = if allowed { AuditAction::EventObserverWritesAllowed } else { AuditAction::EventObserverWritesStopped };
+        audit::record(&state.db, audit::Actor::Account(by), action, event_target(&event), Details::new()).await;
+    }
+    Ok(json!({ "observers_may_write": allowed, "synced": true }))
+}
+
 /// Places a team that takes part in an event, or that is invited to it, in a group or
 /// among the observers. The host is placed like any other team.
 async fn place_team(state: &SharedState, event_id: Uuid, team_id: Uuid, body: PlacementBody, by: &Account) -> ApiResult<Value> {
@@ -2256,6 +2288,30 @@ pub async fn admin_clear_access_placement(
 
 // ------------------------------------------------------------------- video of an event
 
+/// `PUT /api/teams/{id}/events/{event_id}/observer-writes`: a leader of the host lets the
+/// observers write to the groups of the event, or stops it.
+pub async fn set_observer_writes(
+    State(state): State<SharedState>,
+    CurrentAccount(account): CurrentAccount,
+    Path((team_id, event_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<ObserverWritesBody>,
+) -> ApiResult<Json<Value>> {
+    require_host_leader(&state, team_id, event_id, &account).await?;
+    change_observer_writes(&state, event_id, body, &account).await.map(Json)
+}
+
+/// `PUT /api/admin/events/{id}/observer-writes`: the same, by an administrator, in an event
+/// they organise.
+pub async fn admin_set_observer_writes(
+    State(state): State<SharedState>,
+    AdminAccount(admin): AdminAccount,
+    Path(event_id): Path<Uuid>,
+    Json(body): Json<ObserverWritesBody>,
+) -> ApiResult<Json<Value>> {
+    require_organized(&state, event_id).await?;
+    change_observer_writes(&state, event_id, body, &admin).await.map(Json)
+}
+
 /// `PUT /api/teams/{id}/events/{event_id}/streams/{stream_id}`: a leader of the host shows a
 /// video stream declared for the event to every group, or to the group of its team only.
 pub async fn set_stream_audience(
@@ -2612,6 +2668,7 @@ mod tests {
             ends_at: NOW + time::Duration::hours(end_hours),
             cancelled_at: None,
             cancel_reason: None,
+            observers_may_write: false,
         }
     }
 
@@ -2860,6 +2917,7 @@ mod tests {
             assert_eq!(names(&red), ["Bravo:accepted"], "nothing about the teams of the other group");
             assert_eq!(red["host_team_name"], "Alpha", "who organises the event is no secret");
             assert!(red["observer_channel"].is_null(), "a player is not told the channel of the observers' files");
+            assert!(red["observers_may_write"].is_null(), "nor what the observers may do");
             assert!(red["teams"][0]["team_id"].is_null());
             assert!(red["groups"].as_array().unwrap().iter().all(|g| g["deletable"] == false));
         }
@@ -2890,6 +2948,13 @@ mod tests {
         // Those who see everything are told it, with or without observers.
         for (relation, actor) in [(Some(Relation::Host), LEADER), (None, ADMIN)] {
             assert_eq!(view_of(&event(-1, 2), &two_groups(), relation, actor)["observer_channel"], "evt-exercise-observers");
+        }
+        // Both are told whether the observers may write to the groups.
+        for allowed in [false, true] {
+            let event = EventRow { observers_may_write: allowed, ..event(-1, 2) };
+            for (relation, actor) in [(Some(Relation::Accepted), LEADER), (Some(Relation::Host), LEADER), (None, ADMIN)] {
+                assert_eq!(view_of(&event, &composition, relation, actor)["observers_may_write"], allowed);
+            }
         }
         // An event that was over before observers had a channel has none to name.
         let old = EventRow { observer_channel: None, ..event(-3, -1) };

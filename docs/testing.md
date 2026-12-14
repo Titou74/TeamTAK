@@ -126,10 +126,14 @@ sent; that the size setting applies; that a mission's files are listed and can b
 taken out, but nothing of a password-protected mission, and nothing goes into a read-only one.
 In an event with several groups they prove that a file sent from TeamTAK goes to the channel of
 the sender's group and to no other, on the devices as on the pages; that a team that observes
-sees and downloads the files of every group and sends nothing to the event, nor to a mission of
-a group it watches; that what a device that observes sends is stored for every channel it
-watches, shown to each team with the channel it has and a mark that there are others, and
-removed by its own team only, for everyone; and that a team moved to another group sees the files
+sees and downloads the files of every group, sends nothing to them until the organisers let the
+observers write, then sends a file to the group it picks and to no other and adds one to a mission
+of a group it watches; that what a device that observes sends, allowed or not, is stored
+for every channel it watches, shown to each team with the channel it has and a mark that there are
+others, and removed by its own team only, for everyone, and for one group alone when the device
+left only that channel on; that a map item such a device places in the group's mission reaches
+the devices that follow it and enters the mission, while a player of another group writes nothing
+there and nobody receives the observer's position; and that a team moved to another group sees the files
 of its new group. For the data packages of an event they prove that its organisers, and nobody
 else, send a package to one group, which the devices of that group and of the observers list and
 those of the other groups do not; that a package sent to the observers is listed by them alone;
@@ -173,6 +177,10 @@ file and a mission, what a player can learn of an observer through the API, a 48
 name, and an observer that stays in its team's group and switches the team's channel off and on
 as ATAK's Channels tool does). Run it again on a new version of TAK Server: a check that fails
 says what changed.
+`spike/tests/t10_observer_writes.py` is the one behind what an observer writes: 24 checks of the
+data packages it uploads and of the Data Sync missions it writes in, and that nobody receives its
+position meanwhile. It reads `MissionUseGroupsForContents` in `spike/work/tak/CoreConfig.xml` and
+expects what goes with it: run it with the setting off, then on.
 `python3 tests/t9_group_directions.py --phone 1` keeps a scene running for a real ATAK (its
 header says how).
 

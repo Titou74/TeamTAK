@@ -200,6 +200,12 @@ export interface TeamEvent {
    * everyone else, and for an event that was over before it existed.
    */
   observer_channel: string | null;
+  /**
+   * The organisers let the observers write to the groups: what TeamTAK accepts from a team that
+   * observes. TAK Server takes what a device sends either way. Null for whoever is not given
+   * `observer_channel`.
+   */
+  observers_may_write: boolean | null;
   starts_at: string;
   ends_at: string;
   cancelled_at: string | null;
@@ -607,7 +613,7 @@ export interface TeamMission {
   locked: boolean;
   /** Files can be added and taken out. */
   writable: boolean;
-  /** The team may add a file from TeamTAK: not to a mission of channels it only observes. */
+  /** The team may add a file from TeamTAK: not to a mission of an event it observes whose organisers do not let the observers write. */
   can_add: boolean;
   created_at: string | null;
   /** Null for a locked mission. */
@@ -641,8 +647,12 @@ export interface EventFiles {
 }
 
 export interface TeamFiles {
-  /** The team's channel and what it has of the events running; a file is sent where `can_send`. */
-  channels: (TeamChannel & { can_send: boolean })[];
+  /**
+   * The team's channel and what it has of the events running. `send_to`: the groups a file can
+   * be sent to, one at a time (several for an event the team observes, none when its organisers
+   * do not let the observers write).
+   */
+  channels: (TeamChannel & { send_to: string[] })[];
   /** The team, or an access the viewer may use, observes a running event. */
   observing: boolean;
   data_packages: TeamDataPackage[];

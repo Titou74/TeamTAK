@@ -7,7 +7,14 @@
 <Configuration xmlns="http://bbn.com/marti/xml/config"
                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                xsi:schemaLocation="CoreConfig.xsd">
-    <network tomcatMaxPool="300" esyncEnableCache="1" multicastTTL="5">
+    <!--
+      MissionUseGroupsForContents   a map item sent to a Data Sync mission takes the groups of
+                                    the mission, not those its sender sends to. An observer of
+                                    an event receives its groups and sends to none: without
+                                    this, TAK Server drops what it adds to a mission, silently.
+                                    Its position, sent to no mission, still reaches no group.
+    -->
+    <network tomcatMaxPool="300" esyncEnableCache="1" multicastTTL="5" MissionUseGroupsForContents="true">
         <!-- TAK clients: mutual TLS, groups looked up from the certificate CN (auth="x509") -->
         <input _name="stdssl" protocol="tls" port="8089" coreVersion="2" auth="x509"/>
 

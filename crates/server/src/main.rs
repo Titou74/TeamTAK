@@ -222,6 +222,7 @@ fn api_router(state: SharedState) -> Router {
             "/teams/{id}/events/{event_id}/placements/accesses/{access_id}",
             put(events::set_access_placement).delete(events::clear_access_placement),
         )
+        .route("/teams/{id}/events/{event_id}/observer-writes", put(events::set_observer_writes))
         .route("/teams/{id}/events/{event_id}/streams/{stream_id}", put(events::set_stream_audience))
         .route("/teams/{id}/events/{event_id}/answer", post(events::answer_event))
         .route("/teams/{id}/events/{event_id}/leave", post(events::leave_event))
@@ -264,6 +265,7 @@ fn api_router(state: SharedState) -> Router {
             "/admin/events/{id}/placements/accesses/{access_id}",
             put(events::admin_set_access_placement).delete(events::admin_clear_access_placement),
         )
+        .route("/admin/events/{id}/observer-writes", put(events::admin_set_observer_writes))
         .route("/admin/events/{id}/streams/{stream_id}", put(events::admin_set_stream_audience))
         .route("/admin/events/{id}/maps", get(events::admin_event_maps).put(events::admin_set_event_maps))
         .route("/admin/events/{id}/files", get(event_files::admin_event_files).post(event_files::admin_send_event_file))

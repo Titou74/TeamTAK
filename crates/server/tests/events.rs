@@ -1510,6 +1510,22 @@ async fn groups_and_placements_follow_their_rules() {
         .put(&path(&format!("/placements/accesses/{alpha_shared}")), json!({ "role": "observer" }))
         .await
         .expect_error(409, "shared_access_follows_team");
+    // The administrators let the observers of their event write to its groups, not a team that
+    // takes part in it; the audit log keeps each change, once.
+    let writes = |allowed: bool| json!({ "allowed": allowed });
+    alpha.leader.put(&path("/observer-writes"), writes(true)).await.expect_error(403, "forbidden");
+    let by_team = format!("/teams/{}/events/{gathering_id}/observer-writes", alpha.id);
+    alpha.leader.put(&by_team, writes(true)).await.expect_error(403, "forbidden");
+    assert_eq!(event_seen_by(&alpha.leader, &alpha.id, &gathering_id).await["observers_may_write"], false, "off until chosen");
+    for allowed in [true, true, false] {
+        assert_eq!(admin.put(&path("/observer-writes"), writes(allowed)).await.ok()["observers_may_write"], allowed);
+        assert_eq!(event_seen_by(&alpha.leader, &alpha.id, &gathering_id).await["observers_may_write"], allowed);
+        assert_eq!(admin.get(&path("")).await.ok()["observers_may_write"], allowed);
+    }
+    for action in ["event_observer_writes_allowed", "event_observer_writes_stopped"] {
+        let entries = audit_entries(&admin, &format!("action={action}")).await;
+        assert_eq!(entries.iter().filter(|e| e["object"] == gathering.as_str()).count(), 1, "{action}: {entries:?}");
+    }
     // An administrator places an access: the leaders of its team are told who did.
     admin.put(&path(&format!("/placements/accesses/{supervisor}")), json!({ "role": "observer" })).await.ok();
     let mail = mail_about(&bravo.leader.email, &format!("{gathering}: the place of")).await;

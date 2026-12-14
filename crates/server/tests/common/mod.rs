@@ -1207,6 +1207,8 @@ pub fn package_files(zip_bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
 /// keeps talking XML, as it does with ATAK until negotiation.
 pub struct TakClient {
     pub uid: String,
+    /// Events to write besides the positions, taken by the writer at its next turn.
+    outbox: Arc<Mutex<Vec<String>>>,
     seen: Arc<Mutex<Vec<(Instant, String)>>>,
     closed: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
@@ -1267,10 +1269,13 @@ impl TakClient {
         let stop = Arc::new(AtomicBool::new(false));
         let (mut reader, mut writer) = tokio::io::split(stream);
 
-        let (uid_w, closed_w, stop_w) = (uid.clone(), closed.clone(), stop.clone());
+        let outbox: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (uid_w, closed_w, stop_w, outbox_w) = (uid.clone(), closed.clone(), stop.clone(), outbox.clone());
         tokio::spawn(async move {
             while !stop_w.load(Ordering::SeqCst) && !closed_w.load(Ordering::SeqCst) {
-                if writer.write_all(position_event(&uid_w).as_bytes()).await.is_err() || writer.flush().await.is_err() {
+                let mut events = position_event(&uid_w);
+                events.extend(outbox_w.lock().unwrap().drain(..));
+                if writer.write_all(events.as_bytes()).await.is_err() || writer.flush().await.is_err() {
                     closed_w.store(true, Ordering::SeqCst);
                     break;
                 }
@@ -1303,7 +1308,39 @@ impl TakClient {
                 }
             }
         });
-        Ok(Self { uid, seen, closed, stop })
+        Ok(Self { uid, outbox, seen, closed, stop })
+    }
+
+    /// Places a map item in a Data Sync mission, as ATAK does: on the stream, addressed to the
+    /// mission by its name. Returns the item's uid.
+    pub fn place_in_mission(&self, mission: &str) -> String {
+        let uid = unique("E2E-item-");
+        let now = time::OffsetDateTime::now_utc();
+        self.outbox.lock().unwrap().push(format!(
+            "<event version=\"2.0\" uid=\"{uid}\" type=\"a-u-G\" how=\"h-g-i-g-o\" time=\"{t}\" start=\"{t}\" stale=\"{s}\">\
+             <point lat=\"45.91\" lon=\"6.11\" hae=\"450\" ce=\"10\" le=\"10\"/>\
+             <detail><contact callsign=\"{uid}\"/><archive/><marti><dest mission=\"{mission}\"/></marti></detail></event>",
+            t = cot_time(now),
+            s = cot_time(now + time::Duration::days(1)),
+        ));
+        uid
+    }
+
+    /// Waits until an event with this uid arrives; false after `timeout`.
+    pub async fn receives(&self, uid: &str, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            if self.received(uid) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    }
+
+    /// True when an event with this uid has arrived since the connection was opened.
+    pub fn received(&self, uid: &str) -> bool {
+        self.seen.lock().unwrap().iter().any(|(_, seen)| seen == uid)
     }
 
     pub fn is_closed(&self) -> bool {

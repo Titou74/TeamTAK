@@ -97,6 +97,7 @@ About ten minutes. Full output goes to `work/results/`. Each script also runs on
 | `t7_ldap_ui.py` | 7 — API behind the "Manage LDAP Users" UI (restarts TAK Server twice) |
 | `t8_monitoring.py` | 8 — monitoring APIs |
 | `t9_group_directions.py` | Event groups and observers, step A (`docs/PLAN.md`) — `_READ` and `_WRITE` LDAP groups: who sees whom, a direction changed on an open session, what the API and Enterprise Sync give by direction, a 48-character group name. `--phone 1`, `--phone 2`, `--phone off`: the scene for the check on a real ATAK |
+| `t10_observer_writes.py` | What an observer (an OUT-only account) can write: data packages, Data Sync missions, with `MissionUseGroupsForContents` off and on (`docs/architecture.md`, "Event groups and observers") |
 
 ATAK and iTAK clients are simulated by `tests/taklib.py`: a TLS connection to 8089 with a client
 certificate, one position sent per second, every received message recorded.

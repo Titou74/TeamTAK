@@ -325,8 +325,21 @@ do not see each other.
   are stated wherever an observer is
   chosen: its last position stays on the devices of the event's groups until it goes stale;
   devices on the same local network still see each other without the server; someone who queries
-  TAK Server's API can list its session; what its device sends to the server (files, missions)
-  reaches every group it watches under its name.
+  TAK Server's API can list its session; what it writes carries its name.
+- **An observer writes to the groups without being seen on the map** (the user's request of
+  2026-12-14: the rule of visibility stays for the map, "mais qu'un observateur puisse écrire des
+  data packages et des data sync pour les différents groupes"). From the device it adds to the
+  Data Sync missions of every group, map items included, and sends data packages to the server,
+  for every group whose channel is on there. From TeamTAK a team that observes picks the group a
+  file is for, and adds files to the missions of the groups. This replaces "an observer sends
+  nothing" of 2026-11-30, a choice made while building, not the user's.
+- **The organisers decide whether the observers may write** (the user's request of 2026-12-14, the
+  same day: a box on the event's page, "afin d'éviter des problèmes"). It is off until they tick
+  it, and ticking it states the risk and the solution: a data package an observer sends from its
+  device goes to every channel that is on there, so information can reach the wrong group; the
+  observer chooses the right channel first. The box governs what goes through TeamTAK. TAK Server
+  has no such setting, so what an observer sends from its device reaches the groups either way,
+  which the page says too.
 - **Who sees what of the composition.** The organisers and the administrators see every group,
   team and placement; a participating team sees its own group and channel, the teams of that
   group, and where its own accesses stand. Since 2026-12-03 the administrators see the whole of
@@ -336,8 +349,8 @@ do not see each other.
   stream a team declares for the event is listed to the group the team plays in (every group for
   a team that observes), follows the team to another group without its addresses changing, and
   the organisers can show it to every group. A file sent from TeamTAK for the event goes to the
-  channel of the sender's group; a team that observes sees the files of every group and sends
-  none to the event. Observers get the video, the maps and the files of the groups they watch.
+  channel of the sender's group; a team that observes sees the files of every group and, when the
+  organisers allow it, sends to the one it picks. Observers get the video, the maps and the files of the groups they watch.
 - **Data packages of an event, group by group** (the user's request of 2026-12-10, built wrong
   at first and corrected on 2026-12-11: "le datapackage doit être par groupe dans l'événement
   (bluefor, redfor, observers) et pas global à l'événement"). Those who run the event manage
@@ -1337,7 +1350,8 @@ nothing of them has been tried on a real ATAK yet (the list that ends this repor
     409): neither a file to one of its channels, nor a file added to a mission of channels it only
     watches. The plan was silent; TAK Server would show the team's name (`teamtak-<team>` as the
     device, in every group it watches). It still sends to its own channel. If the organisers must
-    be able to hand a file to every group, that is a new rule to decide.
+    be able to hand a file to every group, that is a new rule to decide. (Reversed on 2026-12-14,
+    on the user's request: see "An observer writes to the groups" in section 4.)
   - **The path of an event's stream starts with the event's channel, not with the channel of the
     team's group.** The plan only asked that it never change; taking the group's channel would
     leave a path that names a group the team has left, and would show the channel of one group to
