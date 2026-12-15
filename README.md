@@ -269,7 +269,8 @@ The settings are asked, or read from the options, on the **first run only**. Aft
 in `deploy/.env` ([configuration](docs/configuration.md)): edit that file and run `./install.sh`
 again to apply a change (in production, that run also moves TeamTAK to its latest release; add
 `--release current` to apply the change alone). The script is safe to run again; it asks nothing
-and keeps existing settings, certificates and images. The ZIP is only read again when the TAK Server images have to
+and keeps existing settings, certificates and images. The platform and agent images are
+only built again when the code changed. The ZIP is only read again when the TAK Server images have to
 be rebuilt.
 
 ### If the install stops
@@ -332,7 +333,8 @@ introduces, rebuilds the platform and agent images, tagged with the new version 
 (`teamtak/app:<version>`), and restarts the services that changed. At the end, once everything is
 healthy, it removes the images the stack no longer runs: the platform and agent of the previous
 version, and those of Caddy, PostgreSQL or the video server that the new version no longer names.
-The images of the previous TAK Server version are kept ([Upgrading TAK Server](#upgrading-tak-server)). The
+The images of the previous TAK Server version are kept ([Upgrading TAK Server](#upgrading-tak-server)).
+In production it also empties Docker's build cache ([Disk space](docs/operations.md#disk-space)). The
 platform applies its database migrations by itself when it starts. The script then runs the same
 checks as a first install and stops with an error if the platform cannot reach the directory or
 TAK Server.

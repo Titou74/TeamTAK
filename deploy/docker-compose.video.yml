@@ -16,6 +16,12 @@ services:
     # platform asks its control API instead.
     image: bluenviron/mediamtx:1.21.4
     restart: unless-stopped
+    # As the services of docker-compose.yml
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     depends_on:
       - app
     volumes:

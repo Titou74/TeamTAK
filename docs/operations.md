@@ -27,6 +27,35 @@ docker compose up -d
 `docker compose down` keeps the data (Docker volumes and `deploy/data/`). After `up -d`, TAK Server
 takes about a minute to become healthy.
 
+## Disk space
+
+```bash
+docker system df
+```
+
+What grows on the server, and what limits it:
+
+| What | Limit |
+|---|---|
+| Images of previous versions | Removed by `install.sh` at the end of an update. TAK Server's previous version is kept, to go back to it (about 6 GB) |
+| Docker's build cache: TeamTAK is compiled on the server, which leaves several GB | In production, emptied by `install.sh` once the stack is healthy. The images are not built again until the code changes |
+| What the containers print (`docker compose logs`) | 5 files of 20 MB per container, the oldest dropped first (`logging` in the Compose files) |
+| TAK Server's own logs, `deploy/data/tak/logs` | Tidied every day; the number of days kept is a setting (30 by default) |
+| Backup archives, `deploy/backups/` | The number kept is a setting ([backups](backups.md)) |
+| TAK Server ZIPs at the root of the repository (about 650 MB each) | None: delete those of versions you no longer need |
+
+Docker has one build cache for the whole machine. On a server that also builds other projects, theirs
+is emptied too: their next build takes longer, nothing else. In local mode the cache is kept, for the
+next build of the code being developed; to empty it by hand:
+
+```bash
+docker builder prune
+```
+
+Do not use `docker system prune -a` or `docker volume prune -a`: the first removes the TAK Server images
+kept to go back, and all of them when the stack is stopped; the second deletes the databases after a
+`docker compose down`.
+
 ## Commands of the platform
 
 ```bash
