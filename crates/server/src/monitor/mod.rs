@@ -108,6 +108,12 @@ fn published_to_takserver(report: &Report) -> Option<Vec<(u16, u16)>> {
     Some(published.iter().filter(|p| p.protocol == "tcp").map(|p| (p.container_port, p.host_port)).collect())
 }
 
+/// TAK Server runs and Docker has not seen it answer since it started, as the agent reports:
+/// its container is `starting` until its healthcheck passes once, or fails for too long.
+fn takserver_starting(services: &[ServiceView]) -> bool {
+    services.iter().any(|s| s.service == "takserver" && s.state.as_deref() == Some("running") && s.health.as_deref() == Some("starting"))
+}
+
 /// Ports of the machine published to a port of TAK Server's container.
 fn published_to(published: &[(u16, u16)], container_port: u16) -> Vec<u16> {
     let mut ports: Vec<u16> = published.iter().filter(|(inside, _)| *inside == container_port).map(|(_, host)| *host).collect();
@@ -154,6 +160,8 @@ pub struct Monitor {
     /// What Docker publishes to TAK Server (see [`published_to_takserver`]), last time the
     /// agent told.
     published: Mutex<Option<Vec<(u16, u16)>>>,
+    /// When TAK Server was last seen starting (see [`takserver_starting`]).
+    tak_starting_at: Mutex<Option<OffsetDateTime>>,
     last_sample: Mutex<Option<OffsetDateTime>>,
     /// One look at a time.
     cycle: tokio::sync::Mutex<()>,
@@ -261,6 +269,7 @@ impl Monitor {
             restarts: Mutex::new(RestartHistory::default()),
             presented: Mutex::new(BTreeMap::new()),
             published: Mutex::new(None),
+            tak_starting_at: Mutex::new(None),
             last_sample: Mutex::new(None),
             cycle: tokio::sync::Mutex::new(()),
             kick: Notify::new(),
@@ -499,6 +508,13 @@ impl Monitor {
         }
 
         // ----- TAK Server
+        obs.tak_starting_at = {
+            let mut last = self.tak_starting_at.lock().unwrap();
+            if takserver_starting(&services.services) {
+                *last = Some(now);
+            }
+            *last
+        };
         // Each port of TAK_CLIENT_PORTS answers when TAK Server's input does and Docker
         // publishes that port to it. Connecting to the ports of the machine from a container
         // would depend on the address they are bound to and on the machine's firewall, which
@@ -934,6 +950,24 @@ mod tests {
         assert!(sample_due(Some(at(0)), at(58)), "a look that comes a little early is still the next minute's");
         assert!(!sample_due(Some(at(0)), at(20)), "an administrator's refresh in between");
         assert!(sample_due(Some(at(0)), at(300)), "after a pause");
+    }
+
+    #[test]
+    fn tak_server_is_starting_until_its_healthcheck_says_something() {
+        let service = |name: &str, state: &str, health: Option<&str>| ServiceView {
+            service: name.into(),
+            present: true,
+            state: Some(state.into()),
+            health: health.map(str::to_string),
+            ..Default::default()
+        };
+        let app = service("app", "running", Some("starting"));
+        assert!(takserver_starting(&[app.clone(), service("takserver", "running", Some("starting"))]));
+        for (state, health) in [("running", Some("healthy")), ("running", Some("unhealthy")), ("running", None), ("exited", Some("starting"))] {
+            assert!(!takserver_starting(&[app.clone(), service("takserver", state, health)]), "{state} {health:?}");
+        }
+        assert!(!takserver_starting(&[app]), "another service that starts changes nothing");
+        assert!(!takserver_starting(&[]), "no agent: nobody can tell");
     }
 
     #[test]
