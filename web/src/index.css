@@ -20,6 +20,7 @@
     --color-warning-foreground: var(--warning-foreground);
     --color-warning: var(--warning);
     --color-success: var(--success);
+    --color-observer: var(--observer);
     --color-destructive-foreground: var(--destructive-foreground);
     --color-destructive: var(--destructive);
     --color-accent-foreground: var(--accent-foreground);
@@ -50,7 +51,9 @@
  * - primary (green): an action or a selection, never a state;
  * - success: a state that is fine (active, running, resolved);
  * - warning: needs attention, nothing is broken yet;
- * - destructive: broken, refused, or an action that cannot be undone.
+ * - destructive: broken, refused, or an action that cannot be undone;
+ * - observer (blue): what belongs to the observers of an event, apart from its groups. A role,
+ *   neither a state nor an action: it tints a surface, an edge or an icon.
  * The neutrals lean towards the green of the brand (hue 160). The contrast ratios in the
  * comments are WCAG 2 ratios on the card; keep them when a value changes.
  */
@@ -80,6 +83,7 @@
     /* A fill, a dot or an icon (3.8:1); as text, only on itself with warning-foreground (5.1:1). */
     --warning: oklch(0.62 0.15 62);
     --warning-foreground: oklch(0.16 0.02 62);
+    --observer: oklch(0.5 0.13 255);
     /* Separators between things. */
     --border: oklch(0.9 0.005 160);
     /* The edge of a field is all that shows it: 3.6:1. */
@@ -122,6 +126,7 @@
     --success: oklch(0.77 0.15 155);
     --warning: oklch(0.8 0.15 78);
     --warning-foreground: oklch(0.18 0.03 78);
+    --observer: oklch(0.76 0.1 255);
     --border: oklch(1 0 0 / 11%);
     /* 3.3:1 on the card. */
     --input: oklch(0.52 0.008 160);

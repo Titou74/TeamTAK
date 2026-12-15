@@ -320,8 +320,10 @@ sees it any more.
   `GET /api/admin/events/{id}`, the same view of the event as the lists. The lists only give the
   event's name, dates and where the team stands, and link to the page. The page says when the
   event takes place, where the team stands (its group and the channel its devices show), what the
-  viewer may change and, when nothing, why; then the groups side by side, each with its channel,
-  its teams and the accesses placed apart in it, the observers in a column of their own; the
+  viewer may change and, when nothing, why; then the groups, two on a line, each in a card with
+  its channel, its teams, the accesses placed apart in it and, for those who run the event, its
+  data packages; under them the observers, in one card over the whole width and in a colour of
+  its own, with their data packages and the box that lets them send data to the groups; the
   video streams, the maps, and the ways to stop. For those who run the event, each team and each
   access placed apart has a **Move** button that lists where it can go, and a team opens on the
   list of its individual and external accesses, each with its place: with its team, or apart in
@@ -613,8 +615,8 @@ credentials).
 - **The data packages of an event.** A team reaches an event through the group it plays in, so
   giving a group its package meant going through a member of a team of that group. Those who
   run the event (the leaders of the team that hosts it, or the administrators for an event they
-  organise) manage the packages group by group, from the event's page: each group has its own
-  list, and a package sent to a group is stored for the channel of that group
+  organise) manage the packages group by group, from the event's page: the card of each group has
+  its own list, under its teams, and a package sent to a group is stored for the channel of that group
   (`/api/teams/{id}/events/{event_id}/files`, `/api/admin/events/{id}/files`, with `group=` the
   group's identifier). Every team that plays in the group finds it in ATAK among the server's
   data packages. A package belongs to one group: what two groups must have is sent to each. A

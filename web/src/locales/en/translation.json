@@ -600,7 +600,7 @@
       },
       "files": {
         "title": "Data packages",
-        "description": "Each group has its own data packages: the teams of the group find them in ATAK, among the server's data packages. The observers get those of every group, and have their own.",
+        "description": "The teams of a group find its data packages in ATAK, among the server's; the observers get those of every group, and have their own.",
         "scheduledHelp": "The event has not started: the devices will find these data packages when it does.",
         "help": "A data package belongs to one group: to give it to another group, send it to that one too. Up to {{size}}; a file that is not a data package (a PDF, a KML, a picture) is wrapped in one so that ATAK can import it. The files the teams send to their own group are not listed here.",
         "sentBy": "sent by {{name}}",
@@ -611,21 +611,17 @@
         "deleteText": "It leaves TAK Server for the devices of this group. Devices that downloaded it keep it.",
         "deleteSharedText": "It was sent to several groups at once: it leaves TAK Server for all of them. Devices that downloaded it keep it.",
         "group": {
-          "send": "Send to {{group}}",
-          "none": "No data package for this group.",
-          "noTeam": "no team yet"
+          "send": "Send a file to {{group}}"
         },
         "observers": {
-          "title": "Observers",
-          "send": "Send to the observers",
-          "none": "No data package for the observers alone.",
-          "nobody": "nobody observes yet",
-          "help": "They alone get them, through the channel"
+          "title": "Data packages for the observers alone",
+          "send": "Send a file to the observers"
         },
         "orphaned": {
           "title": "Deleted groups",
           "help": "Sent to groups that were deleted since: no device of the event gets them any more."
-        }
+        },
+        "none": "No data package."
       },
       "stop": {
         "title": "Stop the event",

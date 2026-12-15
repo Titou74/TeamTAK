@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/app-shell";
 import { EventPhaseBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { EventFilesCard } from "@/components/event-files";
+import { PackagesHelp, useEventPackages } from "@/components/event-files";
 import { AccessName, EventBoard, EventStreams, OBSERVER, ObserverLimits, placementOf, type Board, type BoardTeam } from "@/components/event-groups";
 import {
   adminEventActions,
@@ -345,6 +345,8 @@ function EventPageBody({
     refetchInterval: 30_000,
   });
   const board = boardOf(event, composition.data, viewpoint);
+  // Also once the event is over: what was sent stays in TAK Server until it is removed.
+  const packages = useEventPackages({ eventId: event.id, filesApi: actions.files, scope, enabled: permissions.files });
   const notTakingPart = event.teams.filter((team) => team.status === "declined" || team.status === "left" || team.status === "removed");
   // A team already invited or taking part cannot be added again; one that declined, left or was removed can.
   const busyTeams = new Set(event.teams.filter((x) => x.status === "invited" || x.status === "accepted").map((x) => x.team_id));
@@ -461,10 +463,17 @@ function EventPageBody({
                 <AlertDescription>{errorText(composition.error)}</AlertDescription>
               </Alert>
             )}
+            {packages?.error != null && (
+              <Alert variant="destructive">
+                <AlertTitle>{t("events.page.files.title")}</AlertTitle>
+                <AlertDescription>{errorText(packages.error)}</AlertDescription>
+              </Alert>
+            )}
             {(!permissions.composition || composition.data) && (
               <EventBoard
                 event={event}
                 board={board}
+                packages={packages}
                 groupsApi={board.editable ? actions.groups : undefined}
                 refresh={reload}
                 onRemove={permissions.manage ? (team) => team.team_id && setConfirming({ kind: "remove", teamId: team.team_id, name: team.name }) : undefined}
@@ -477,6 +486,7 @@ function EventPageBody({
               </p>
             )}
             {board.editable && <p className="text-xs text-muted-foreground">{t("events.page.board.help")}</p>}
+            {packages && <PackagesHelp from={packages} scheduled={event.phase === "scheduled"} />}
           </CardContent>
         </Card>
 
@@ -492,9 +502,6 @@ function EventPageBody({
         )}
 
         {permissions.manage && <EventMapsCard event={event} actions={actions} scope={scope} />}
-
-        {/* Also once the event is over: what was sent stays in TAK Server until it is removed. */}
-        {permissions.files && <EventFilesCard event={event} board={board} filesApi={actions.files} scope={scope} />}
 
         {stops && (
           <Card>
@@ -624,8 +631,11 @@ function NotShown({ query, back }: { query: { isPending: boolean; error: unknown
 /** What the page asks again after a change: the event, its lists, and what they count. */
 function useReload(eventKey: readonly unknown[]): Reload {
   const queryClient = useQueryClient();
-  return () =>
-    Promise.all([
+  return () => {
+    // A group added or deleted changes the data packages listed: asked again without being
+    // waited for, TAK Server answers for them.
+    void queryClient.invalidateQueries({ queryKey: ["event-files"] });
+    return Promise.all([
       queryClient.invalidateQueries({ queryKey: eventKey }),
       queryClient.invalidateQueries({ queryKey: ["event-composition"] }),
       queryClient.invalidateQueries({ queryKey: ["team-events"] }),
@@ -633,6 +643,7 @@ function useReload(eventKey: readonly unknown[]): Reload {
       queryClient.invalidateQueries({ queryKey: ["invitable-teams"] }),
       queryClient.invalidateQueries({ queryKey: ["me"] }),
     ]);
+  };
 }
 
 /** An event seen from one of the teams concerned: its host, a team taking part, or one invited. */

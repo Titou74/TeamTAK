@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ColumnPackages, OrphanedPackages, type EventPackages } from "@/components/event-files";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -134,7 +135,7 @@ function ObserverWrites({ allowed, change, busy }: { allowed: boolean; /** Absen
   const [asking, setAsking] = useState(false);
   const id = useId();
   return (
-    <div className="space-y-2 rounded-lg border p-3">
+    <div className="space-y-2">
       {change ? (
         <div className="flex items-start gap-2">
           <input
@@ -765,34 +766,88 @@ function AccessLine({
   );
 }
 
-/** One column of the board: a group with its channel, or the observers. */
-function Column({ title, subtitle, badge, actions, empty, children }: { title: ReactNode; subtitle: ReactNode; badge?: ReactNode; actions?: ReactNode; empty: string; children: ReactNode[] }) {
+/** The teams and accesses of a card of the board, or what to read when there are none. */
+function Lines({ empty, children }: { empty: string; children: ReactNode[] }) {
+  return children.length === 0 ? <p className="px-3 py-3 text-sm text-muted-foreground">{empty}</p> : <ul className="divide-y px-3">{children}</ul>;
+}
+
+/**
+ * A group on the board: its channel, who plays in it, then its data packages for those who run
+ * the event. The cards of a row share its lines (a subgrid), so that the data packages start at
+ * the same height in both, whatever the number of teams.
+ */
+function GroupCard({ group, first, actions, packages, children }: { group: EventGroup; /** Where the teams nobody placed are. */ first: boolean; actions?: ReactNode; packages?: ReactNode; children: ReactNode[] }) {
+  const { t } = useTranslation();
   return (
-    <section className="flex min-w-0 flex-col rounded-lg border">
-      <header className="flex items-start gap-2 border-b bg-muted/40 px-3 py-2">
+    <section className={`mb-3 grid min-w-0 grid-rows-subgrid rounded-lg border ${packages ? "row-span-3" : "row-span-2"}`}>
+      <header className="flex items-start gap-2 rounded-t-lg border-b bg-muted/40 px-3 py-2">
         <div className="min-w-0 flex-1 space-y-0.5">
           <h3 className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-            {title}
-            {badge}
+            <span className="wrap-anywhere">{group.name}</span>
+            {first && (
+              <Badge variant="outline" className="font-normal text-muted-foreground">
+                {t("events.groups.first")}
+              </Badge>
+            )}
           </h3>
-          <div className="text-xs text-muted-foreground">{subtitle}</div>
+          <p className="text-xs text-muted-foreground">
+            {t("events.board.channel")} <span className="font-mono wrap-anywhere text-foreground">{group.channel}</span>
+          </p>
         </div>
         {actions && <div className="-mr-1 flex shrink-0 gap-0.5">{actions}</div>}
       </header>
-      {children.length === 0 ? <p className="px-3 py-3 text-sm text-muted-foreground">{empty}</p> : <ul className="divide-y px-3">{children}</ul>}
+      <div>
+        <Lines empty={t("events.board.emptyGroup")}>{children}</Lines>
+      </div>
+      {packages && <div className="border-t">{packages}</div>}
     </section>
   );
 }
 
 /**
- * The groups of an event side by side, each with its channel and who plays in it, and the
- * observers apart: who sees whom, read at a glance. For those who run the event, each line has
- * a button that moves the team or the access, and a team opens on its accesses, to place one
- * apart from it; the same board, without the buttons, for everyone else.
+ * The observers, under the groups and over their whole width, in a colour of their own: they
+ * are not one more group. Who observes, their data packages, and what they may send.
+ */
+function ObserversCard({ channel, packages, rules, children }: { channel: string | null; packages?: ReactNode; /** What an observer is and may do. */ rules?: ReactNode; children: ReactNode[] }) {
+  const { t } = useTranslation();
+  return (
+    <section className="min-w-0 rounded-lg border border-observer/40 bg-observer/5">
+      <header className="space-y-0.5 rounded-t-lg border-b border-observer/25 bg-observer/10 px-3 py-2">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+          <EyeIcon className="size-4 text-observer" />
+          {t("events.groups.option.observers")}
+        </h3>
+        <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+          <p>{t("events.board.observersSubtitle")}</p>
+          {channel && (
+            <p>
+              {t("events.board.observerChannel")} <span className="font-mono wrap-anywhere text-foreground">{channel}</span>
+            </p>
+          )}
+        </div>
+      </header>
+      <div className={packages ? "grid divide-observer/25 max-md:divide-y md:grid-cols-2 md:divide-x" : ""}>
+        <div className="min-w-0">
+          <Lines empty={t("events.board.emptyObservers")}>{children}</Lines>
+        </div>
+        {packages && <div className="min-w-0">{packages}</div>}
+      </div>
+      {rules && <div className="space-y-3 border-t border-observer/25 p-3">{rules}</div>}
+    </section>
+  );
+}
+
+/**
+ * The groups of an event, two on a line, each with its channel and who plays in it, and the
+ * observers under them: who sees whom, read at a glance. For those who run the event, each line
+ * has a button that moves the team or the access, a team opens on its accesses, to place one
+ * apart from it, and each card has its data packages; the same board, without the buttons nor
+ * the data packages, for everyone else.
  */
 export function EventBoard({
   event,
   board,
+  packages,
   groupsApi,
   refresh,
   onRemove,
@@ -800,6 +855,8 @@ export function EventBoard({
 }: {
   event: TeamEvent;
   board: Board;
+  /** The data packages of the groups and of the observers; absent for whoever does not run the event. */
+  packages?: EventPackages;
   /** Absent where nothing can be changed. */
   groupsApi?: EventGroupsApi;
   refresh: () => Promise<unknown>;
@@ -895,28 +952,26 @@ export function EventBoard({
       .map((item) => <AccessLine key={`access-${item.access.id}`} item={item} here={column} board={{ ...board, editable }} busy={busy} onPlace={placeAccess} />),
   ];
   const observers = lines(OBSERVER);
-  const showObservers = editable || observers.length > 0;
+  // Once the event is over, what was sent to its observers stays to be removed, even if nobody observes any more.
+  const showObservers = editable || observers.length > 0 || (packages?.files?.observers?.packages.length ?? 0) > 0;
+  // A card has the part of its data packages when there is something to show in it.
+  const packagesOf = (group: EventGroup | null) => {
+    const listed = group ? packages?.files?.groups.some((known) => known.id === group.id) : packages?.files?.observers;
+    return packages && (packages.pending || listed) ? <ColumnPackages from={packages} group={group} /> : undefined;
+  };
+  // What an observer is and may do matters while the event can still run.
+  const open = event.phase === "scheduled" || event.phase === "running";
 
   return (
-    <div className="space-y-3">
-      <div className={`grid gap-3 ${groups.length + (showObservers ? 1 : 0) > 1 ? "sm:grid-cols-2" : ""} ${groups.length + (showObservers ? 1 : 0) > 2 ? "lg:grid-cols-3" : ""}`}>
+    <div className="flex flex-col gap-3">
+      {/* The space between two rows is the margin of the cards: a row gap would open inside them, between the lines they share. */}
+      <div className={`-mb-3 grid gap-x-3 ${groups.length > 1 ? "md:grid-cols-2" : ""}`}>
         {groups.map((group, index) => (
-          <Column
+          <GroupCard
             key={group.id}
-            title={group.name}
-            subtitle={
-              <>
-                {t("events.board.channel")} <span className="font-mono wrap-anywhere text-foreground">{group.channel}</span>
-              </>
-            }
-            badge={
-              index === 0 &&
-              groups.length > 1 && (
-                <Badge variant="outline" className="font-normal text-muted-foreground">
-                  {t("events.groups.first")}
-                </Badge>
-              )
-            }
+            group={group}
+            first={index === 0 && groups.length > 1}
+            packages={packagesOf(group)}
             actions={
               editable && (
                 <>
@@ -931,34 +986,10 @@ export function EventBoard({
                 </>
               )
             }
-            empty={t("events.board.emptyGroup")}
           >
             {lines(group.id)}
-          </Column>
+          </GroupCard>
         ))}
-        {showObservers && (
-          <Column
-            title={
-              <>
-                <EyeIcon className="size-4 text-muted-foreground" />
-                {t("events.groups.option.observers")}
-              </>
-            }
-            subtitle={
-              <>
-                <p>{t("events.board.observersSubtitle")}</p>
-                {event.observer_channel && (
-                  <p>
-                    {t("events.board.observerChannel")} <span className="font-mono wrap-anywhere text-foreground">{event.observer_channel}</span>
-                  </p>
-                )}
-              </>
-            }
-            empty={t("events.board.emptyObservers")}
-          >
-            {observers}
-          </Column>
-        )}
       </div>
 
       {editable && (
@@ -970,23 +1001,34 @@ export function EventBoard({
           {!canAddGroup && <p className="text-xs text-muted-foreground">{t("errors.too_many_event_groups")}</p>}
         </div>
       )}
-      {/* What an observer is and may do matters while the event can still run. */}
-      {(event.phase === "scheduled" || event.phase === "running") && (editable || observers.length > 0) && (
-        <>
-          {event.observers_may_write !== null && (
-            <ObserverWrites
-              allowed={event.observers_may_write}
-              busy={busy}
-              change={
-                editable
-                  ? (allowed) => change(() => groupsApi.allowObserverWrites(allowed), allowed ? t("events.observerWrites.done.allowed") : t("events.observerWrites.done.stopped"))
-                  : undefined
-              }
-            />
-          )}
-          <ObserverLimits />
-        </>
+
+      {showObservers && (
+        <ObserversCard
+          channel={event.observer_channel}
+          packages={packagesOf(null)}
+          rules={
+            open && (
+              <>
+                {event.observers_may_write !== null && (
+                  <ObserverWrites
+                    allowed={event.observers_may_write}
+                    busy={busy}
+                    change={
+                      editable
+                        ? (allowed) => change(() => groupsApi.allowObserverWrites(allowed), allowed ? t("events.observerWrites.done.allowed") : t("events.observerWrites.done.stopped"))
+                        : undefined
+                    }
+                  />
+                )}
+                <ObserverLimits />
+              </>
+            )
+          }
+        >
+          {observers}
+        </ObserversCard>
       )}
+      {packages && <OrphanedPackages from={packages} />}
 
       {adding && groupsApi && <AddGroupDialog event={event} groupsApi={groupsApi} onClose={() => setAdding(false)} refresh={refresh} />}
       {renaming && groupsApi && <RenameGroupDialog group={renaming} groupsApi={groupsApi} onClose={() => setRenaming(null)} refresh={refresh} />}

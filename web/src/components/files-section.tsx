@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { DownloadIcon, FileArchiveIcon, FileIcon, FolderOpenIcon, LockIcon, Trash2Icon, UploadIcon } from "lucide-react";
-import { useRef, useState, type ChangeEvent } from "react";
+import { DownloadIcon, FileArchiveIcon, FileIcon, FolderOpenIcon, LockIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select } from "@/components/ui/select";
+import { UploadButton } from "@/components/upload-button";
 import { api } from "@/lib/api";
 import { saveBlob } from "@/lib/download";
 import { formatBytes, formatDateTime, formatMegabytes } from "@/lib/format";
@@ -25,32 +26,6 @@ function SenderText({ sender }: { sender: FileSender }) {
   if (sender.kind === "teamtak") return <>{t("files.sender.teamtak", { name: sender.name ?? "?" })}</>;
   if (sender.kind === "event") return <>{t("files.sender.event", { name: sender.name ?? "?" })}</>;
   return <>{t("files.sender.tak", { name: sender.name ?? "?" })}</>;
-}
-
-/** Picks a file and hands it over; one button, a hidden input. */
-export function UploadButton({ label, busyLabel, onFile }: { label: string; busyLabel: string; onFile: (file: File) => Promise<void> }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  async function picked(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    setBusy(true);
-    try {
-      await onFile(file);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <>
-      <input ref={input} type="file" className="hidden" onChange={(e) => void picked(e)} />
-      <Button variant="outline" size="sm" onClick={() => input.current?.click()} disabled={busy}>
-        <UploadIcon />
-        {busy ? busyLabel : label}
-      </Button>
-    </>
-  );
 }
 
 type Removal = { kind: "package"; file: TeamDataPackage } | { kind: "mission"; mission: string; file: TeamMissionFile };

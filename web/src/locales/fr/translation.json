@@ -616,7 +616,7 @@
       },
       "files": {
         "title": "Data packages",
-        "description": "Chaque groupe a ses propres data packages : les équipes du groupe les trouvent dans ATAK, parmi les data packages du serveur. Les observateurs reçoivent ceux de tous les groupes, et ont les leurs.",
+        "description": "Les équipes d'un groupe trouvent ses data packages dans ATAK, parmi ceux du serveur ; les observateurs reçoivent ceux de tous les groupes, et ont les leurs.",
         "scheduledHelp": "L'événement n'a pas commencé : les appareils trouveront ces data packages à son début.",
         "help": "Un data package appartient à un seul groupe : pour le donner à un autre groupe, envoyez-le aussi à celui-là. Jusqu'à {{size}} ; un fichier qui n'est pas un data package (PDF, KML, image) est emballé dans un data package pour qu'ATAK puisse l'importer. Les fichiers que les équipes envoient elles-mêmes à leur groupe ne sont pas listés ici.",
         "sentBy": "envoyé par {{name}}",
@@ -627,21 +627,17 @@
         "deleteText": "Il quitte TAK Server pour les appareils de ce groupe. Les appareils qui l'ont téléchargé le gardent.",
         "deleteSharedText": "Il a été envoyé à plusieurs groupes à la fois : il quitte TAK Server pour tous ces groupes. Les appareils qui l'ont téléchargé le gardent.",
         "group": {
-          "send": "Envoyer à {{group}}",
-          "none": "Aucun data package pour ce groupe.",
-          "noTeam": "aucune équipe pour l'instant"
+          "send": "Envoyer un fichier à {{group}}"
         },
         "observers": {
-          "title": "Observateurs",
-          "send": "Envoyer aux observateurs",
-          "none": "Aucun data package réservé aux observateurs.",
-          "nobody": "personne n'observe pour l'instant",
-          "help": "Eux seuls les reçoivent, par le canal"
+          "title": "Data packages réservés aux observateurs",
+          "send": "Envoyer un fichier aux observateurs"
         },
         "orphaned": {
           "title": "Groupes supprimés",
           "help": "Envoyés à des groupes supprimés depuis : plus aucun appareil de l'événement ne les reçoit."
-        }
+        },
+        "none": "Aucun data package."
       },
       "stop": {
         "title": "Arrêter l'événement",
