@@ -139,6 +139,35 @@ pub async fn start_platform() {
     }
 }
 
+/// The platform's process stopped where it is (SIGSTOP) until this is dropped, at the end of
+/// the test whatever its outcome. No pass can run meanwhile, the periodic one included, so
+/// what a test does to the directory stays as it is for as long as the test looks at it.
+///
+/// Unlike [`stop_platform`], nothing starts again afterwards: no startup pass. Unlike `docker
+/// compose pause`, which marks the container unhealthy until its next healthcheck, it raises
+/// no alert.
+pub struct PlatformFrozen(());
+
+impl PlatformFrozen {
+    pub fn start() -> Self {
+        let (ok, output) = compose(&["kill", "-s", "STOP", "app"]);
+        let frozen = Self(());
+        assert!(ok, "freezing the platform failed: {output}");
+        let (_, state) = compose_exec("app", &["grep", "State", "/proc/1/status"], None);
+        assert!(state.contains("T (stopped)"), "the platform still runs: {state}");
+        frozen
+    }
+}
+
+impl Drop for PlatformFrozen {
+    fn drop(&mut self) {
+        let (ok, output) = compose(&["kill", "-s", "CONT", "app"]);
+        if !ok {
+            eprintln!("the platform is still frozen (docker compose kill -s CONT app): {output}");
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------- video
 
 /// Image of the scripted video devices: MediaMTX's own, with ffmpeg in it.
@@ -717,6 +746,17 @@ pub fn parse_time(value: &Value) -> time::OffsetDateTime {
 
 pub fn utc_in(seconds: i64) -> time::OffsetDateTime {
     time::OffsetDateTime::now_utc() + time::Duration::seconds(seconds)
+}
+
+/// A date that counts nanoseconds, as a client may send one, whatever the clock of the machine
+/// the tests run on: macOS counts microseconds, as the database does, and Linux nanoseconds.
+pub fn with_nanoseconds(at: time::OffsetDateTime) -> time::OffsetDateTime {
+    at.replace_nanosecond(123_456_789).unwrap()
+}
+
+/// The same date as the database stores it, to the microsecond.
+pub fn to_the_microsecond(at: time::OffsetDateTime) -> time::OffsetDateTime {
+    at.replace_nanosecond(at.nanosecond() / 1_000 * 1_000).unwrap()
 }
 
 /// The moment of this process's monotonic clock that corresponds to a date.

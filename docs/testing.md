@@ -160,6 +160,23 @@ invitations it sent and received and its pending team request are withdrawn, its
 gone, the rest of its team is untouched, the address gets an e-mail and the audit log names who
 did it.
 
+For the reconciliation (`reconciliation_repairs_drift_and_reports_it` in `tests/e2e.rs`) they
+prove that a member slipped into another team's group, an account and a group the platform does
+not know, and a password changed by hand are put right, and reported as drift. The platform also
+checks the directory by itself every `RECONCILE_INTERVAL_SECONDS`, so the test freezes its
+process (SIGSTOP) while it does the damage and looks at it: no pass can repair it before it was
+seen. It then lets the platform go, asks for a check and reads the result in the directory, on TAK
+Server and in the journal: it fails if nothing repairs. Another test that changes the directory by
+hand and looks at the result must do the same (`PlatformFrozen` in `tests/common/mod.rs`). To try
+such a test, run it many times with `RECONCILE_INTERVAL_SECONDS=1`. If it is interrupted at that
+moment the platform stays frozen: `docker compose kill -s CONT app`, in `deploy/`, wakes it up.
+
+The dates of an event are sent with nanoseconds, on every system, and must come back to the
+microsecond, the precision of PostgreSQL, in the answer as in what is read later: the platform
+drops the rest (`as_stored` in `crates/core/src/events.rs`). A clock counts nanoseconds on Linux
+and microseconds on macOS: a test that takes its dates from the clock alone can pass on one and
+fail on the other (`with_nanoseconds` in `tests/common/mod.rs` gives such dates everywhere).
+
 The tests use random names and can be replayed on the same stack. A word after the command runs
 only the tests whose name contains it. The whole suite takes about twenty minutes; it stops and
 restarts the `app` container, stops the reverse proxy for a minute, and stops and restarts the mail
@@ -221,9 +238,9 @@ How 5.9-RELEASE-24 was checked on 2026-12-14, to be done again for the next one:
 6. **Read TAK Server's logs** and compare them with those of the old version: the tests do not see
    an error TAK Server catches.
 
-All of it passed with 5.9, but for one test that fails on Linux with 5.8 too
-(`event_rules_invitations_and_emails` compares a date in nanoseconds with the same one in
-microseconds; it passed with the clock rounded). It was not checked with a real ATAK, WinTAK, iTAK
+All of it passed with 5.9, but for one test that failed on Linux with 5.8 too
+(`event_rules_invitations_and_emails`: the platform answered with dates finer than those it
+stores, corrected since). It was not checked with a real ATAK, WinTAK, iTAK
 or TAK Aware, on an amd64 machine, with a real Let's Encrypt certificate on 8446 (one made for the
 test was handed over), or on a large TAK Server database.
 

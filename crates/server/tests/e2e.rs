@@ -993,7 +993,14 @@ async fn reconciliation_repairs_drift_and_reports_it() {
     assert_eq!((clean["directory_reachable"].as_bool(), clean["tak_reachable"].as_bool()), (Some(true), Some(true)));
     let last_event = clean["events"][0]["id"].as_i64().unwrap_or(0);
 
-    // Someone edits the directory behind the platform's back:
+    // What the checks below need from the platform, asked before it is frozen.
+    let password = team.leader.get(&format!("/accesses/{access}")).await.ok()["password"].as_str().unwrap().to_string();
+    let roots = Package::open(&team.leader.package(&access, "enrollment").await).trust_roots();
+    let device = unique("device-");
+
+    // Someone edits the directory behind the platform's back. The platform is frozen until the
+    // damage has been seen: its periodic pass would otherwise repair it first, now and then.
+    let frozen = PlatformFrozen::start();
     let intruder = unique("intruder-");
     let stray_group = unique("ghosts-");
     let ldif = format!(
@@ -1015,16 +1022,16 @@ async fn reconciliation_repairs_drift_and_reports_it() {
     let (ok, output) = ldap_modify(&ldif);
     assert!(ok, "tampering failed: {output}");
     assert!(ldap_member_of(&other).contains(&team.slug), "the drift is in place");
-    let password = team.leader.get(&format!("/accesses/{access}")).await.ok()["password"].as_str().unwrap().to_string();
-    let roots = Package::open(&team.leader.package(&access, "enrollment").await).trust_roots();
-    let device = unique("device-");
+    assert!(ldap_user_exists(&intruder), "and the intruder too");
     assert_eq!(
         device_enroll(&roots, &username, &password, &device).await.err(),
         Some(401),
         "the platform's password no longer works"
     );
 
-    // The next check puts everything back and says what it found.
+    // The next check puts everything back and says what it found. A periodic pass may come
+    // before the one asked for here: what it found is in the same journal.
+    drop(frozen);
     let report = admin.post("/admin/reconciliation/run", json!({})).await.ok();
     assert_eq!(report["errors"], json!([]));
     let new_events: Vec<&Value> =
