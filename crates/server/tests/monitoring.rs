@@ -443,6 +443,32 @@ async fn thresholds_are_settings_and_a_change_raises_and_resolves_an_alert() {
 
 #[tokio::test]
 #[ignore = "needs the running stack"]
+async fn a_newer_tak_server_raises_an_alert_until_it_is_no_longer_newer() {
+    let admin = Session::admin().await;
+    let before = admin.get("/admin/settings").await.ok()["settings"]["tak_latest_known_version"].as_str().unwrap().to_string();
+    let key = ("tak_server_update".to_string(), String::new());
+
+    // Recorded in the settings, newer than anything the repository's file may name.
+    admin.patch("/admin/settings", json!({ "settings": { "tak_latest_known_version": "99.1-RELEASE-7" } })).await.ok();
+    let raised = monitoring_until(&admin, "alert about a newer TAK Server", ALERT_WAIT, |m| open_alerts(m).contains(&key)).await;
+    let tak = &raised["snapshot"]["tak"];
+    assert_eq!((tak["latest_known_version"].as_str(), tak["newer_known"].as_bool()), (Some("99.1-RELEASE-7"), Some(true)), "{tak}");
+    let alert = raised["alerts"]["open"].as_array().unwrap().iter().find(|a| a["kind"] == "tak_server_update").unwrap();
+    assert_eq!((alert["severity"].as_str(), alert["details"]["installed"].as_str()), (Some("low"), Some(setting("TAK_VERSION"))), "{alert}");
+    let mail = mail_containing(&admin.email, "TAK Server 99.1-RELEASE-7 is available on tak.gov", Duration::from_secs(30)).await;
+    assert!(mail.subject.starts_with("[TeamTAK"), "{}", mail.subject);
+
+    // Nothing recorded: the repository's file alone counts, or nothing.
+    admin.patch("/admin/settings", json!({ "settings": { "tak_latest_known_version": "" } })).await.ok();
+    let now = monitoring_until(&admin, "the recorded version forgotten", ALERT_WAIT, |m| m["snapshot"]["tak"]["latest_known_version"] != "99.1-RELEASE-7").await;
+    if now["snapshot"]["tak"]["newer_known"] == false {
+        monitoring_until(&admin, "alert about a newer TAK Server resolved", ALERT_WAIT, |m| !open_alerts(m).contains(&key)).await;
+    }
+    admin.patch("/admin/settings", json!({ "settings": { "tak_latest_known_version": before } })).await.ok();
+}
+
+#[tokio::test]
+#[ignore = "needs the running stack"]
 async fn leaders_are_told_in_their_language_when_a_zip_certificate_nears_its_end() {
     let admin = Session::admin().await;
     let team = approved_team(&admin, "shared", 5).await;

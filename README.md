@@ -372,9 +372,10 @@ developed: update with `./install.sh --release latest`.
 
 ### Upgrading TAK Server
 
-tak.gov has no way to be asked automatically. Record in **Monitoring, Settings** the latest
-version you saw there; the monitoring page then says when it is newer than the installed one. It
-also notices by itself a ZIP of a newer version at the repository root.
+The monitoring page and an alert say when tak.gov has a newer version than the installed one.
+tak.gov cannot be asked automatically: the latest version is read from `tak-server-version.txt` in
+this repository, on GitHub ([how it works](docs/monitoring.md#the-monitoring-page)). The page also
+notices by itself a ZIP of a newer version at the repository root.
 
 1. Download `takserver-docker-hardened-<new version>.zip` from tak.gov and put it at the root of
    the repository, next to the installed one. `./install.sh` points it out on its next run.

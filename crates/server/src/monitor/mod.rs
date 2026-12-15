@@ -33,7 +33,7 @@ use sqlx::PgPool;
 use teamtak_agent::report::{Report, RESTARTABLE_SERVICES, UPDATABLE_SERVICES};
 use teamtak_core::alerts::{
     AgentState, BackupObservation, Boundary, CertificateObservation, MailObservation, Observations, OverdueEvent, ReconcileObservation,
-    ServiceObservation, Streaks,
+    ServiceObservation, Streaks, TakReleaseObservation,
 };
 use teamtak_core::certs::{days_left, parse_pem, CertificateInfo};
 use teamtak_core::secret::SecretBox;
@@ -520,6 +520,9 @@ impl Monitor {
         // The version to compare with: what runs, else what was installed.
         let current = version.as_deref().and_then(parse_tak_version).or_else(|| parse_tak_version(&installed_version));
         let zip_versions = report.as_ref().map(|r| r.tak.zip_versions.clone()).unwrap_or_default();
+        let release_check = release::load(&self.db).await.unwrap_or_default();
+        let latest = release::latest_tak_server(t.release_repository.as_deref(), &release_check, &settings.tak_latest_known_version);
+        obs.tak_release = current.filter(|_| latest.known).map(|installed| TakReleaseObservation { installed, latest: latest.version });
         let tak = TakView {
             ports,
             api_ok: version.is_some(),
@@ -533,8 +536,9 @@ impl Monitor {
                 .cloned()
                 .collect(),
             zip_versions,
-            newer_known: matches!((parse_tak_version(&settings.tak_latest_known_version), current), (Some(known), Some(current)) if known > current),
-            latest_known_version: settings.tak_latest_known_version.clone(),
+            newer_known: matches!((latest.version, current), (Some(latest), Some(current)) if latest > current),
+            latest_known_version: latest.version.map(|v| v.to_string()).unwrap_or_default(),
+            latest_known_error: latest.error,
             processes: report.as_ref().map(|r| r.tak.processes.clone()).unwrap_or_default(),
             processes_error: report.as_ref().and_then(|r| r.tak.processes_error.clone()),
             logs_bytes: report.as_ref().and_then(|r| r.tak.logs_bytes),
@@ -573,7 +577,6 @@ impl Monitor {
 
         // ----- the platform's own state
         let mut platform = self.platform(now, ldap_open).await?;
-        let release_check = release::load(&self.db).await.unwrap_or_default();
         let (release_view, release_observation) = release::status(t.release_repository.as_deref(), &release_check);
         platform.release = release_view;
         obs.release = release_observation;

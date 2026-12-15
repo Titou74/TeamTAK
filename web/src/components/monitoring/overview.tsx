@@ -423,6 +423,7 @@ function ServicesCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
 function TakCard({ snapshot }: { snapshot: Snapshot }) {
   const { t, i18n } = useTranslation();
   const tak = snapshot.tak;
+  const repository = snapshot.platform.release.repository;
   const devices = snapshot.devices;
   const unpublished = tak.ports.filter((port) => port.published === false).map((port) => port.port);
   const apiUnpublished = tak.ports.some((port) => port.role === "api" && port.published === false);
@@ -499,7 +500,14 @@ function TakCard({ snapshot }: { snapshot: Snapshot }) {
               </AlertDescription>
             </Alert>
           )}
-          <p className="text-xs text-muted-foreground">{t("monitoring.tak.versionHelp")}</p>
+          {tak.latest_known_error && (
+            <p className="font-mono text-xs text-muted-foreground" lang="en">
+              {tak.latest_known_error}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {repository ? t("monitoring.tak.versionHelp", { repository }) : t("monitoring.tak.versionHelpOff")}
+          </p>
         </div>
       </CardContent>
     </Card>

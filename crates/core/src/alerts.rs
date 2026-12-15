@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::{Duration, OffsetDateTime};
 
-use crate::versions::{parse_release_version, release_is_newer};
+use crate::versions::{parse_release_version, release_is_newer, TakVersion};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -110,6 +110,8 @@ alert_kinds! {
     RebootRequired => "reboot_required",
     /// A newer release of TeamTAK is published on GitHub.
     TeamtakUpdate => "teamtak_update",
+    /// tak.gov has a newer TAK Server than the one that runs.
+    TakServerUpdate => "tak_server_update",
     /// E-mails are not going out.
     MailFailing => "mail_failing",
     ClockUnsynchronized => "clock_unsynchronized",
@@ -242,6 +244,14 @@ pub struct ReleaseObservation {
     pub latest: Option<String>,
 }
 
+/// The TAK Server that runs and the latest one known on tak.gov.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TakReleaseObservation {
+    pub installed: TakVersion,
+    /// `None` when nobody told of any.
+    pub latest: Option<TakVersion>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ReconcileObservation {
     pub last_ok_at: Option<OffsetDateTime>,
@@ -265,6 +275,8 @@ pub struct Observations {
     pub reboot_required: Option<bool>,
     /// `None` until the releases could be asked once.
     pub release: Option<ReleaseObservation>,
+    /// `None` while the version that runs, or the latest one, could not be read.
+    pub tak_release: Option<TakReleaseObservation>,
     pub clock_synchronized: Option<bool>,
     /// What does not answer on TAK Server, by name: the ports of TAK clients
     /// (`TAK_CLIENT_PORTS`, `8089` by default), `8443`, `8446`, `api`.
@@ -292,6 +304,7 @@ impl Observations {
             security_updates: None,
             reboot_required: None,
             release: None,
+            tak_release: None,
             clock_synchronized: None,
             tak_failures: None,
             directory_reachable: None,
@@ -433,6 +446,16 @@ pub fn evaluate(obs: &Observations, thresholds: &Thresholds) -> Evaluation {
         if let Some(latest) = release.latest.as_deref().filter(|latest| release_is_newer(latest, &release.installed)) {
             let latest = parse_release_version(latest).map(|v| v.to_string()).unwrap_or_default();
             out.findings.push(Finding::new(TeamtakUpdate, "", Severity::Low).with("version", json!(latest)).with("installed", json!(release.installed)));
+        }
+    }
+    if let Some(tak) = &obs.tak_release {
+        out.judged.insert(TakServerUpdate);
+        if let Some(latest) = tak.latest.filter(|latest| *latest > tak.installed) {
+            out.findings.push(
+                Finding::new(TakServerUpdate, "", Severity::Low)
+                    .with("version", json!(latest.to_string()))
+                    .with("installed", json!(tak.installed.to_string())),
+            );
         }
     }
     if let Some(synchronized) = obs.clock_synchronized {
@@ -676,6 +699,8 @@ mod tests {
 
     const NOW: OffsetDateTime = datetime!(2026-11-19 12:00 UTC);
 
+    const TAK_5_8: TakVersion = TakVersion { major: 5, minor: 8, release: 103 };
+
     fn healthy() -> Observations {
         Observations {
             agent: AgentState::Ok,
@@ -691,6 +716,7 @@ mod tests {
             security_updates: Some(0),
             reboot_required: Some(false),
             release: Some(ReleaseObservation { installed: "1.0.1".into(), latest: Some("v1.0.1".into()) }),
+            tak_release: Some(TakReleaseObservation { installed: TAK_5_8, latest: Some(TAK_5_8) }),
             clock_synchronized: Some(true),
             tak_failures: Some(vec![]),
             directory_reachable: Some(true),
@@ -961,6 +987,26 @@ mod tests {
         // Never asked: not judged.
         obs.release = None;
         assert!(!evaluate(&obs, &Thresholds::default()).judged.contains(&AlertKind::TeamtakUpdate));
+    }
+
+    #[test]
+    fn a_newer_tak_server_is_a_low_alert_until_it_is_installed() {
+        let mut obs = healthy();
+        let newer = TakVersion { major: 5, minor: 9, release: 12 };
+        obs.tak_release = Some(TakReleaseObservation { installed: TAK_5_8, latest: Some(newer) });
+        let e = evaluate(&obs, &Thresholds::default());
+        assert_eq!(kinds(&e), vec![("tak_server_update", String::new(), Severity::Low)]);
+        assert_eq!(e.findings[0].details["version"], json!("5.9-RELEASE-12"));
+        assert_eq!(e.findings[0].details["installed"], json!("5.8-RELEASE-103"));
+        // Installed, older than what runs, or none known any more: an open alert resolves.
+        for (installed, latest) in [(newer, Some(newer)), (newer, Some(TAK_5_8)), (TAK_5_8, None)] {
+            obs.tak_release = Some(TakReleaseObservation { installed, latest });
+            let e = evaluate(&obs, &Thresholds::default());
+            assert!(e.findings.is_empty() && e.judged.contains(&AlertKind::TakServerUpdate), "{installed} {latest:?}");
+        }
+        // TAK Server does not say its version: not judged, an open alert stays.
+        obs.tak_release = None;
+        assert!(!evaluate(&obs, &Thresholds::default()).judged.contains(&AlertKind::TakServerUpdate));
     }
 
     #[test]

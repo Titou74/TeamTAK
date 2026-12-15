@@ -158,6 +158,28 @@ installed. Nothing is downloaded or installed by the platform: the update is
 `off` turns it off, with `RELEASE_REPOSITORY` ([configuration](configuration.md)). The command
 `teamtak status` prints the same information.
 
+**TAK Server's version.** tak.gov shows its versions to signed-in people only, its public release
+schedule gives planned months without the exact version, and TAK Server's source repository on
+GitHub lags months behind. None of them can tell that a new version is out, so somebody does:
+`tak-server-version.txt`, at the root of TeamTAK's repository, holds the latest version seen on
+tak.gov, and whoever may write to the repository keeps it up to date
+([how](development.md#a-new-tak-server-on-takgov)).
+
+The platform reads that file when it asks GitHub for TeamTAK's latest release: twice a day, every
+hour while it cannot be read, and when an administrator uses **Check again**. It is one more
+anonymous request, to `api.github.com/repos/Titou74/TeamTAK/contents/tak-server-version.txt`, which
+gives the file of the default branch: a new version reaches every installed platform without a
+release of TeamTAK, or an update of the platform. The answer is kept across restarts.
+
+An administrator who sees a newer version on tak.gov first can record it in **Monitoring,
+Settings**; the newer of the two counts. When it is newer than the TAK Server that runs, the page
+says so and a minor alert is raised; the alert is resolved once the new version is installed.
+Nothing is downloaded: the ZIP comes from tak.gov, with an account, and the upgrade is
+[done over SSH](../README.md#upgrading-tak-server).
+
+`RELEASE_REPOSITORY` applies here too: a fork reads the file of its own repository, and with `off`
+only the version recorded in the settings counts.
+
 **Connected devices.** Administrators see every device connected to TAK Server: its callsign, the
 access it uses, its team, its channels, since when. A team leader sees, on the team's page, the
 devices connected with the accesses of their own team; with a shared identity it is the only way
@@ -188,6 +210,7 @@ the page, the list of resolved alerts opens by itself for a day after a resoluti
 | A backup failed; no backup for 36 hours | warning |
 | Security updates waiting; restart required | minor |
 | A newer release of TeamTAK published on GitHub | minor |
+| A newer TAK Server on tak.gov | minor |
 | E-mails failing | warning |
 | The server's clock not synchronised | warning |
 | The host agent not answering | warning |

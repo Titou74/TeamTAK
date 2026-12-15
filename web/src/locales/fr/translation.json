@@ -1188,6 +1188,7 @@
       "security_updates": "Mises à jour de sécurité en attente sur le serveur : {{count}}.",
       "reboot_required": "Le serveur doit être redémarré pour terminer l'installation des mises à jour.",
       "teamtak_update": "TeamTAK {{version}} est publié (version installée : {{installed}}).",
+      "tak_server_update": "TAK Server {{version}} est disponible sur tak.gov (version installée : {{installed}}).",
       "mail_failing": "Les e-mails ne partent plus ({{count}} échecs dans la dernière heure).",
       "clock_unsynchronized": "L'horloge du serveur n'est pas synchronisée : les événements peuvent commencer et finir à la mauvaise heure."
     },
@@ -1368,15 +1369,16 @@
       "processesUnknown": "Ses processus n'ont pas pu être listés.",
       "versionTitle": "Version",
       "installed": "Installée",
-      "latestKnown": "Dernière vue sur tak.gov",
-      "notRecorded": "non renseignée",
+      "latestKnown": "Dernière sur tak.gov",
+      "notRecorded": "non connue",
       "logs": "Taille de ses journaux",
       "newerTitle": "TAK Server {{version}} est disponible sur tak.gov",
       "newerText": "Téléchargez son ZIP « docker hardened », placez-le à la racine du dépôt sur le serveur, et suivez « Upgrading TAK Server » dans le README.",
       "zipTitle": "Un ZIP de TAK Server {{version}} est à la racine du dépôt",
       "zipText": "La montée de version peut être lancée. Elle fait d'abord une sauvegarde, construit les nouvelles images, puis redémarre TAK Server. Lisez « Upgrading TAK Server » dans le README avant ; en SSH :",
       "upgradeLabel": "la commande de montée de version",
-      "versionHelp": "tak.gov ne peut pas être interrogé automatiquement. Quand vous y voyez une version plus récente, renseignez-la dans les réglages : cette page vous le rappellera. Un ZIP d'une autre version placé à la racine du dépôt est remarqué tout seul.",
+      "versionHelp": "tak.gov ne peut pas être interrogé automatiquement : la dernière version est celle inscrite dans tak-server-version.txt sur github.com/{{repository}}, lu deux fois par jour et par « Revérifier » sous « Version de TeamTAK ». Si vous en voyez une plus récente sur tak.gov avant, renseignez-la dans les réglages. Une alerte prévient quand elle est plus récente que celle installée. Un ZIP d'une version plus récente placé à la racine du dépôt est remarqué tout seul.",
+      "versionHelpOff": "tak.gov ne peut pas être interrogé automatiquement, et GitHub ne l'est pas non plus (RELEASE_REPOSITORY=off). Quand vous voyez une version plus récente sur tak.gov, renseignez-la dans les réglages : cette page et une alerte le diront. Un ZIP d'une version plus récente placé à la racine du dépôt est remarqué tout seul.",
       "unidentified_one": "{{count}} session sans canal",
       "unidentified_many": "{{count}} sessions sans canal",
       "unidentified_other": "{{count}} sessions sans canal"
@@ -1470,7 +1472,7 @@
       "updateText": "Lisez ce qu'elle change, puis mettez à jour en SSH depuis la racine du dépôt : la commande ci-dessous fait une sauvegarde, récupère la nouvelle version et l'applique (« Updating TeamTAK » dans le README).",
       "notes": "Notes de version",
       "commandLabel": "la commande de mise à jour",
-      "help": "GitHub (github.com/{{repository}}) est interrogé deux fois par jour sur la dernière version publiée, toutes les heures tant qu'il ne connaît pas encore celle installée ; « Revérifier » l'interroge tout de suite. Une alerte prévient quand une plus récente sort. Rien n'est mis à jour depuis l'interface web.",
+      "help": "GitHub (github.com/{{repository}}) est interrogé deux fois par jour sur la dernière version publiée et sur le dernier TAK Server, toutes les heures tant qu'il ne connaît pas encore celle installée ; « Revérifier » l'interroge tout de suite. Une alerte prévient quand une plus récente sort. Rien n'est mis à jour depuis l'interface web.",
       "checkAgain": "Revérifier",
       "noNewer": "Aucune version plus récente sur GitHub.",
       "checkFailed": "GitHub n'a pas répondu ; la raison est affichée sous la version."
@@ -1868,7 +1870,7 @@
       "auditDays": "Conserver le journal d'audit (jours)",
       "logDays": "Conserver les journaux archivés de TAK Server (jours)",
       "takVersion": "Dernière version de TAK Server vue sur tak.gov",
-      "takVersionHint": "tak.gov ne peut pas être interrogé automatiquement. Renseignez ici la version que vous y avez vue, telle qu'elle est écrite (5.8-RELEASE-103) : la page de supervision dit quand elle est plus récente que celle installée. Laissez vide pour aucune.",
+      "takVersionHint": "À laisser vide en général : la dernière version est lue dans le dépôt de TeamTAK sur GitHub. Si vous en voyez une plus récente sur tak.gov avant, ou si GitHub n'est pas interrogé, renseignez-la ici telle qu'elle est écrite (5.8-RELEASE-103). La plus récente des deux compte.",
       "fileMaxMb": "Plus gros fichier envoyé depuis une page d'équipe (Mo)",
       "fileMaxMbHint": "Par défaut {{value}}. TAK Server accepte jusqu'à 400 Mo (enterpriseSyncSizeLimitMB)."
     }

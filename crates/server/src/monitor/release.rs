@@ -9,6 +9,11 @@
 //! release is published), and the answer is behind. A version that starts newer than the
 //! answer has it asked at once, and an administrator can too.
 //! Nothing is ever downloaded or installed: the administrator updates over SSH.
+//!
+//! "Is a newer TAK Server on tak.gov?" is asked at the same time. tak.gov shows its versions
+//! to signed-in people only, so someone with access to the repository writes the latest one in
+//! [`TAK_VERSION_FILE`], at its root, and every platform reads that file on the default branch:
+//! neither a release of TeamTAK nor an update of the platform is needed to pass it on.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -16,7 +21,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use teamtak_core::alerts::ReleaseObservation;
-use teamtak_core::versions::{parse_release_version, release_is_newer};
+use teamtak_core::versions::{parse_release_version, parse_tak_version, read_tak_version_file, release_is_newer, TakVersion};
 use time::OffsetDateTime;
 
 use super::snapshot::{LatestRelease, ReleaseView};
@@ -26,6 +31,9 @@ use super::Monitor;
 const CHECK_EVERY: time::Duration = time::Duration::hours(12);
 /// …or this often while it does not answer, or its answer is older than what runs.
 const RETRY_EVERY: time::Duration = time::Duration::hours(1);
+
+/// The file of the repository that names the latest TAK Server of tak.gov.
+pub const TAK_VERSION_FILE: &str = "tak-server-version.txt";
 
 /// The version that runs.
 pub const INSTALLED: &str = env!("CARGO_PKG_VERSION");
@@ -52,6 +60,19 @@ pub struct Check {
     pub latest: Option<Release>,
     pub checked_at: Option<String>,
     /// Why the last question failed; the answer before it is kept.
+    pub error: Option<String>,
+    pub tak_server: TakServerCheck,
+}
+
+/// What [`TAK_VERSION_FILE`] said, kept the same way. An answer stored by a version of the
+/// platform that did not read the file has none of it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TakServerCheck {
+    pub answered_at: Option<String>,
+    /// The version in the file; `None` when the repository has no such file.
+    pub version: Option<String>,
+    pub checked_at: Option<String>,
     pub error: Option<String>,
 }
 
@@ -97,6 +118,32 @@ pub fn status(repository: Option<&str>, check: &Check) -> (ReleaseView, Option<R
     (view, observation)
 }
 
+/// The latest TAK Server known, and whether that much is known.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LatestTakServer {
+    /// The newest of the version in the repository's file and the one an administrator
+    /// recorded in the settings; `None` when there is neither.
+    pub version: Option<TakVersion>,
+    /// False while the repository has not answered yet and nothing is recorded: `version`
+    /// is then `None` for want of an answer.
+    pub known: bool,
+    /// Why the file could not be read last time.
+    pub error: Option<String>,
+}
+
+/// `recorded`: the version in the settings, empty for none.
+pub fn latest_tak_server(repository: Option<&str>, check: &Check, recorded: &str) -> LatestTakServer {
+    // Turned off, or an answer about another repository: only the settings count.
+    let file = repository.filter(|r| *r == check.repository).map(|_| &check.tak_server);
+    let in_file = file.and_then(|f| f.version.as_deref()).and_then(parse_tak_version);
+    let version = in_file.max(parse_tak_version(recorded));
+    LatestTakServer {
+        version,
+        known: version.is_some() || repository.is_none() || file.is_some_and(|f| f.answered_at.is_some()),
+        error: file.and_then(|f| f.error.clone()),
+    }
+}
+
 /// The fields of GitHub's answer that are used.
 #[derive(Debug, Deserialize)]
 struct GithubRelease {
@@ -127,16 +174,33 @@ fn read_release(repository: &str, body: &str) -> Result<Release, String> {
 
 /// The latest release of `repository`; `None` when it has none.
 async fn latest_release(http: &reqwest::Client, repository: &str) -> Result<Option<Release>, String> {
+    // 404: no release published yet (or no such repository, which the address would show).
+    match ask_github(http, repository, "releases/latest", "application/vnd.github+json").await? {
+        Some(body) => read_release(repository, &body).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// The version in the repository's [`TAK_VERSION_FILE`], on its default branch; `None` when
+/// it has no such file.
+async fn tak_server_in_file(http: &reqwest::Client, repository: &str) -> Result<Option<TakVersion>, String> {
+    match ask_github(http, repository, &format!("contents/{TAK_VERSION_FILE}"), "application/vnd.github.raw+json").await? {
+        Some(body) => read_tak_version_file(&body).map(Some).map_err(|e| format!("{TAK_VERSION_FILE}: {e}")),
+        None => Ok(None),
+    }
+}
+
+/// One anonymous question about `repository`: the body of the answer, `None` for a 404.
+async fn ask_github(http: &reqwest::Client, repository: &str, path: &str, accept: &str) -> Result<Option<String>, String> {
     let response = http
-        .get(format!("https://api.github.com/repos/{repository}/releases/latest"))
-        .header("Accept", "application/vnd.github+json")
+        .get(format!("https://api.github.com/repos/{repository}/{path}"))
+        .header("Accept", accept)
         .header("X-GitHub-Api-Version", "2022-11-28")
         .send()
         .await
         .map_err(|e| e.without_url().to_string())?;
     match response.status().as_u16() {
-        200 => read_release(repository, &response.text().await.map_err(|e| e.without_url().to_string())?).map(Some),
-        // No release published yet (or no such repository, which the address would show).
+        200 => response.text().await.map(Some).map_err(|e| e.without_url().to_string()),
         404 => Ok(None),
         403 | 429 => Err("GitHub limits how often it may be asked from this address; it will be asked again later".to_string()),
         code => Err(format!("GitHub answered {code}")),
@@ -164,6 +228,10 @@ pub fn refresh_if_due(monitor: &Arc<Monitor>) {
 fn is_due(previous: &Check, checked_at: Option<OffsetDateTime>, started_at: OffsetDateTime, now: OffsetDateTime) -> bool {
     // Never asked, or asked about another repository than this one: at once.
     let Some(checked_at) = checked_at.filter(|_| !previous.repository.is_empty()) else { return true };
+    // The platform was updated from a version that did not read the file.
+    if previous.tak_server.checked_at.is_none() {
+        return true;
+    }
     // The version that runs is newer than GitHub's latest release: it was published since,
     // or is about to be. Asked at once when that version started after the answer (the
     // platform was just updated), then every hour until GitHub has it.
@@ -171,7 +239,8 @@ fn is_due(previous: &Check, checked_at: Option<OffsetDateTime>, started_at: Offs
     if behind && checked_at < started_at {
         return true;
     }
-    let wait = if previous.error.is_some() || behind { RETRY_EVERY } else { CHECK_EVERY };
+    let failed = previous.error.is_some() || previous.tak_server.error.is_some();
+    let wait = if failed || behind { RETRY_EVERY } else { CHECK_EVERY };
     now - checked_at >= wait
 }
 
@@ -205,14 +274,24 @@ async fn ask(monitor: &Monitor, repository: &str, previous: Check) -> anyhow::Re
     let Some(http) = &monitor.http else { anyhow::bail!("no HTTPS client to ask GitHub with") };
     let now = OffsetDateTime::now_utc();
     let stamp = now.format(&time::format_description::well_known::Rfc3339).ok();
+    let tak_server = match tak_server_in_file(http, repository).await {
+        Ok(version) => {
+            tracing::info!(repository, latest = ?version.map(|v| v.to_string()), "the repository's file asked for the latest TAK Server");
+            TakServerCheck { answered_at: stamp.clone(), version: version.map(|v| v.to_string()), checked_at: stamp.clone(), error: None }
+        }
+        Err(error) => {
+            tracing::warn!(repository, error, "the latest TAK Server could not be read from the repository");
+            TakServerCheck { checked_at: stamp.clone(), error: Some(error), ..previous.tak_server.clone() }
+        }
+    };
     let check = match latest_release(http, repository).await {
         Ok(latest) => {
             tracing::info!(repository, latest = ?latest.as_ref().map(|r| &r.tag), installed = INSTALLED, "GitHub asked for the latest release");
-            Check { repository: repository.to_string(), answered_at: stamp.clone(), latest, checked_at: stamp, error: None }
+            Check { repository: repository.to_string(), answered_at: stamp.clone(), latest, checked_at: stamp, error: None, tak_server }
         }
         Err(error) => {
             tracing::warn!(repository, error, "GitHub did not say which release is the latest");
-            Check { repository: repository.to_string(), checked_at: stamp, error: Some(error), ..previous }
+            Check { repository: repository.to_string(), checked_at: stamp, error: Some(error), tak_server, ..previous }
         }
     };
     sqlx::query("UPDATE monitor_state SET release_check = $1, release_checked_at = $2 WHERE id = 1")
@@ -241,6 +320,12 @@ mod tests {
             }),
             checked_at: Some("2026-11-20T03:00:00Z".into()),
             error: None,
+            tak_server: TakServerCheck {
+                answered_at: Some("2026-11-20T03:00:00Z".into()),
+                version: Some("5.9-RELEASE-12".into()),
+                checked_at: Some("2026-11-20T03:00:00Z".into()),
+                error: None,
+            },
         }
     }
 
@@ -316,6 +401,14 @@ mod tests {
         assert!(!due(&failed, Some(asked), started, "2026-11-20T03:59:00Z"));
         assert!(due(&failed, Some(asked), started, "2026-11-20T04:00:00Z"));
 
+        // The same for the file that names the latest TAK Server; and at once when the
+        // answer kept comes from a version that did not read it.
+        let mut failed = current.clone();
+        failed.tak_server.error = Some("tak-server-version.txt: expected one line with a version".into());
+        assert!(due(&failed, Some(asked), started, "2026-11-20T04:00:00Z"));
+        let before = Check { tak_server: TakServerCheck::default(), ..current.clone() };
+        assert!(due(&before, Some(asked), started, "2026-11-20T03:01:00Z"));
+
         // The version that runs is newer than the answer, given before it started: the
         // platform was updated since, and GitHub is asked again at once…
         let older = answered(Some("v0.0.1"));
@@ -328,6 +421,40 @@ mod tests {
         // An answer as recent as what runs is not behind.
         assert!(!due(&current, Some(asked), updated, "2026-11-20T04:01:00Z"));
         assert!(!due(&answered(None), Some(asked), updated, "2026-11-20T04:01:00Z"));
+    }
+
+    #[test]
+    fn the_latest_tak_server_is_the_newest_of_the_file_and_the_settings() {
+        let check = answered(None);
+        let latest = |repository, check: &Check, recorded| {
+            let latest = latest_tak_server(repository, check, recorded);
+            (latest.version.map(|v| v.to_string()), latest.known)
+        };
+        let v = |text: &str| Some(text.to_string());
+        assert_eq!(latest(Some(REPO), &check, ""), (v("5.9-RELEASE-12"), true));
+        assert_eq!(latest(Some(REPO), &check, "5.8-RELEASE-103"), (v("5.9-RELEASE-12"), true), "an old record does not hide the file");
+        assert_eq!(latest(Some(REPO), &check, "5.10-RELEASE-3"), (v("5.10-RELEASE-3"), true), "the administrator saw it first");
+        // The check turned off, or an answer about another repository: the settings alone.
+        assert_eq!(latest(None, &check, ""), (None, true));
+        assert_eq!(latest(None, &check, "5.8-RELEASE-103"), (v("5.8-RELEASE-103"), true));
+        assert_eq!(latest(Some("someone/fork"), &check, ""), (None, false));
+        // Never asked, then a repository without the file: the second is an answer.
+        assert_eq!(latest(Some(REPO), &Check::default(), ""), (None, false));
+        let mut without = check.clone();
+        without.tak_server.version = None;
+        assert_eq!(latest(Some(REPO), &without, ""), (None, true));
+        // A failure keeps the version read before, with the error beside it.
+        let mut failed = check;
+        failed.tak_server.error = Some("GitHub answered 502".into());
+        let kept = latest_tak_server(Some(REPO), &failed, "");
+        assert_eq!((kept.version.map(|v| v.to_string()), kept.error.as_deref()), (v("5.9-RELEASE-12"), Some("GitHub answered 502")));
+    }
+
+    #[test]
+    fn an_answer_kept_by_an_older_version_is_still_read() {
+        let stored = serde_json::json!({ "repository": REPO, "answered_at": "2026-11-20T03:00:00Z", "latest": null, "checked_at": null, "error": null });
+        let check: Check = serde_json::from_value(stored).unwrap();
+        assert_eq!((check.repository.as_str(), check.tak_server), (REPO, TakServerCheck::default()));
     }
 
     #[test]

@@ -34,7 +34,8 @@ docker compose exec app teamtak status
 ```
 
 Prints the version of TeamTAK, checks that the database, the directory and TAK Server are
-reachable, says whether the host agent answers, and what GitHub last said about the latest release.
+reachable, says whether the host agent answers, what GitHub last said about the latest release, and
+whether tak.gov has a newer TAK Server.
 
 ```bash
 docker compose exec app teamtak send-test-mail you@example.org
