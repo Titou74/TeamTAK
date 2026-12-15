@@ -2,7 +2,7 @@
 <!--
   CoreConfig.xml of TeamTAK. Template: install.sh replaces the __XXX__ values and writes
   the result to deploy/data/tak/CoreConfig.xml. Written for TAK Server 5.8-RELEASE-103 and
-  validated in phase 0 (docs/phase-0-report.md, section 4).
+  validated in phase 0 (docs/phase-0-report.md, section 4); also valid for 5.9-RELEASE-24.
 -->
 <Configuration xmlns="http://bbn.com/marti/xml/config"
                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -13,8 +13,12 @@
                                     an event receives its groups and sends to none: without
                                     this, TAK Server drops what it adds to a mission, silently.
                                     Its position, sent to no mission, still reaches no group.
+      MissionStrictUidMissionMembership
+                                    a map item of a mission stays in it: sent again outside the
+                                    mission, or to another one, it is dropped. The default of 5.8;
+                                    5.9 turned it off, so it is written here for both.
     -->
-    <network tomcatMaxPool="300" esyncEnableCache="1" multicastTTL="5" MissionUseGroupsForContents="true">
+    <network tomcatMaxPool="300" esyncEnableCache="1" multicastTTL="5" MissionUseGroupsForContents="true" MissionStrictUidMissionMembership="true">
         <!-- TAK clients: mutual TLS, groups looked up from the certificate CN (auth="x509") -->
         <input _name="stdssl" protocol="tls" port="8089" coreVersion="2" auth="x509"/>
 
@@ -115,11 +119,19 @@
                 <nameEntry name="OU" value="TeamTAK"/>
             </nameEntries>
         </certificateConfig>
+        <!--
+          CAkey and CAcertificate (paths without .key and .pem) are what TAK Server hands its
+          revokeCert.sh at each revocation. Revocation does not depend on that script
+          (x509checkRevocation above), but without them 5.9 logs a Java error and leaves a
+          temporary file behind every time.
+        -->
         <TAKServerCAConfig
             keystore="JKS"
             keystoreFile="/opt/tak/certs/files/__INT_CA_NAME__-signing.jks"
             keystorePass="__CERT_PASSWORD__"
             validityDays="__CERT_VALIDITY_DAYS__"
-            signatureAlg="SHA256WithRSA"/>
+            signatureAlg="SHA256WithRSA"
+            CAkey="/opt/tak/certs/files/__INT_CA_NAME__"
+            CAcertificate="/opt/tak/certs/files/__INT_CA_NAME__"/>
     </certificateSigning>
 </Configuration>

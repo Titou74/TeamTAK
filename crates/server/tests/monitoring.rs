@@ -213,7 +213,19 @@ async fn the_agent_reports_the_machine_and_this_stack_only() {
     assert_eq!(tak["installed_version"], setting("TAK_VERSION"));
     let processes: Vec<(&str, bool)> = tak["processes"].as_array().unwrap().iter().map(|p| (p["name"].as_str().unwrap(), p["running"].as_bool().unwrap())).collect();
     assert_eq!(processes, vec![("config", true), ("messaging", true), ("api", true), ("retention", true), ("plugins", true)]);
-    assert!(tak["other_zip_versions"].as_array().unwrap().is_empty(), "the only ZIP at the root is the installed version");
+    // The ZIPs at the root of the repository: only those newer than the installed version are
+    // an upgrade at hand (the one left by the last upgrade is older).
+    let installed = teamtak_core::versions::parse_tak_version(setting("TAK_VERSION")).unwrap();
+    let mut newer: Vec<String> = std::fs::read_dir(repo_root())
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().ok()?;
+            let version = name.strip_prefix("takserver-docker-hardened-")?.strip_suffix(".zip")?;
+            (teamtak_core::versions::parse_tak_version(version)? > installed).then(|| version.to_string())
+        })
+        .collect();
+    newer.sort();
+    assert_eq!(tak["other_zip_versions"], json!(newer));
 
     // Certificates: the authority and the platform's own from its files, TAK Server's as it
     // presents it. The intermediate authority was made for ten years, the others for two.

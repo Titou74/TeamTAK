@@ -170,8 +170,8 @@ spike/tests/run-all.sh
 ```
 
 `spike/tests/t9_group_directions.py` is the one behind the groups of an event: 80 checks of what
-TAK Server 5.8 does with LDAP groups named `X`, `X_READ` and `X_WRITE` (who receives whom, chat,
-a direction changed on an open session without a cut, an observer, the JSON of
+TAK Server (5.8 and 5.9) does with LDAP groups named `X`, `X_READ` and `X_WRITE` (who receives
+whom, chat, a direction changed on an open session without a cut, an observer, the JSON of
 `subscriptions/all`, what a member that only receives gets of a video feed, a device profile, a
 file and a mission, what a player can learn of an observer through the API, a 48-character
 name, and an observer that stays in its team's group and switches the team's channel off and on
@@ -192,3 +192,30 @@ scripts/prove-restore.sh --yes
 
 Proves the restore on a local installation: prepares teams, accesses and zips, takes a backup,
 destroys the project's volumes and generated files, restores, and checks with the zips of before.
+
+## A new version of TAK Server
+
+How 5.9-RELEASE-24 was checked on 2026-12-14, to be done again for the next one:
+
+1. **Compare the two ZIPs** before running anything: `CoreConfig.xsd` (a default that changes
+   applies to every attribute `deploy/takserver/CoreConfig.tpl.xml` does not name), the
+   Dockerfiles, the version of PostgreSQL, the database migrations in `SchemaManager.jar`, the
+   certificate scripts `deploy/takserver/make-certs.sh` patches.
+2. **Upgrade a throwaway installation.** The Compose project is always named `teamtak`, so a second
+   one needs a Docker of its own: here an Ubuntu 24.04 container running its own Docker daemon, with
+   a clone of the repository. Install the old version, run the integration tests, leave an event
+   running, run `./install.sh --upgrade-tak`, check what was there before, then run the integration
+   tests again and the restore proof.
+3. **Go back**, both ways of the README: with the three lines of `deploy/.env`, then run the
+   integration tests on the old version; by restoring the backup, then check what was there before.
+4. **Install the new version from nothing.**
+5. **Run the checks of `spike/`** on it (the version is written in `docker-compose.yml`,
+   `scripts/lib.sh` and the tests `t4`, `t6` and `t8`).
+6. **Read TAK Server's logs** and compare them with those of the old version: the tests do not see
+   an error TAK Server catches.
+
+All of it passed with 5.9, but for one test that fails on Linux with 5.8 too
+(`event_rules_invitations_and_emails` compares a date in nanoseconds with the same one in
+microseconds; it passed with the clock rounded). It was not checked with a real ATAK, WinTAK, iTAK
+or TAK Aware, on an amd64 machine, with a real Let's Encrypt certificate on 8446 (one made for the
+test was handed over), or on a large TAK Server database.

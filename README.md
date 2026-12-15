@@ -110,9 +110,9 @@ If you are the one installing TeamTAK, the [Installation](#installation) and
 - **The TAK Server Docker ZIP**, `takserver-docker-hardened-<version>.zip`, from
   [tak.gov](https://tak.gov) (a free account is needed to download it). No version is fixed: the
   install reads it from the ZIP, so take the latest one (TeamTAK has been tested with
-  `5.8-RELEASE-103`). It is under the tak.gov licence, so it is not in this repository and must
-  never be committed (`.gitignore` excludes it). No Iron Bank account and no `docker login` are
-  needed.
+  `5.8-RELEASE-103` and `5.9-RELEASE-24`). It is under the tak.gov licence, so it is not in this
+  repository and must never be committed (`.gitignore` excludes it). No Iron Bank account and no
+  `docker login` are needed.
 - For production: a **domain name** pointing to the server, and an **SMTP account** to send the
   login codes (Brevo, for example).
 
@@ -398,16 +398,25 @@ older versions are removed, so only the installed version and the previous one a
 of the old version can then be deleted: a ZIP is only read to build missing images. Keep it,
 though, if you may go back past the previous version.
 
-To go back: put `TAK_VERSION`, `TAK_IMAGE` and `TAK_DB_IMAGE` back to the old version in
-`deploy/.env` and run `sudo ./install.sh`. If the new version already changed the database, restore
-the backup taken at step 3 instead.
+To go back, restore the backup taken at step 3 ([Restoring](docs/backups.md#restoring)): the old
+version comes back with its database, and what was done since the upgrade is lost. To keep what was
+done since, put `TAK_VERSION`, `TAK_IMAGE` and `TAK_DB_IMAGE` back to the old version in
+`deploy/.env` and run `sudo ./install.sh` instead: the old version then runs on the database the
+new one changed, which not every version may accept (5.8 works on the one of 5.9).
 
 If the PostgreSQL versions differ, the data volume cannot be reused as it is: take a backup, remove
 the volume `teamtak_tak-db-data`, start the new version on an empty database, and load
 `takserver.dump` of the backup into it with `pg_restore`.
 
-**This procedure could not be tested**: only one TAK Server ZIP exists so far. The steps it is
-built from (backup, image build, start, checks) are the ones the install and the restore run.
+**From 5.8 to 5.9.** This upgrade was tested from `5.8-RELEASE-103` to `5.9-RELEASE-24`, with both
+ways of going back. Nothing is to be changed by hand: the connection zips already handed out, the
+channels, the running events, the missions, the files and the video streams stay as they were.
+Devices are disconnected for about a minute.
+
+Update TeamTAK first. With 1.10.0 or older the upgrade works too, but on 5.9 a map item of a Data
+Sync mission can then be sent to the whole team or to another mission, which 5.8 refuses, and TAK
+Server logs an error each time an access is regenerated or removed (its certificate is revoked all
+the same).
 
 ## Documentation
 
