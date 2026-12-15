@@ -503,8 +503,8 @@ async fn event_rules_invitations_and_emails() {
     let events_of = |team: &TeamFixture| format!("/teams/{}/events", team.id);
 
     // Creating: a leader of an active team, a name that gives a group name, dates that hold.
-    let in_an_hour = iso(utc_in(3600));
-    let in_two_hours = iso(utc_in(7200));
+    let in_an_hour = iso(with_nanoseconds(utc_in(3600)));
+    let in_two_hours = iso(with_nanoseconds(utc_in(7200)));
     let body = |name: &str| json!({ "name": name, "starts_at": in_an_hour, "ends_at": in_two_hours });
     alpha_member.post(&events_of(&alpha), body("By a member")).await.expect_error(403, "forbidden");
     outsider.post(&events_of(&alpha), body("By a stranger")).await.expect_error(404, "not_found");
@@ -586,6 +586,7 @@ async fn event_rules_invitations_and_emails() {
     // Who sees the invitation: the leaders of the invited team, not its members.
     let invited = event_seen_by(&bravo.leader, &bravo.id, &event.id).await;
     assert_eq!((invited["relation"].as_str(), invited["phase"].as_str()), (Some("invited"), Some("scheduled")));
+    assert_eq!((&invited["starts_at"], &invited["ends_at"]), (&created["starts_at"], &created["ends_at"]));
     assert_eq!(
         invited["permissions"],
         json!({ "manage": false, "end": false, "cancel": false, "answer": true, "leave": false, "composition": false, "files": false })
@@ -648,11 +649,13 @@ async fn event_rules_invitations_and_emails() {
         .expect_error(400, "invalid_event_dates");
     alpha.leader.patch(&on(&alpha, ""), json!({ "ends_at": iso(utc_in(-5)) })).await.expect_error(400, "invalid_event_dates");
     alpha.leader.post(&on(&alpha, "/end"), json!({})).await.expect_error(409, "event_not_running");
-    let moved = alpha
-        .leader
-        .patch(&on(&alpha, ""), json!({ "starts_at": iso(utc_in(86400)), "ends_at": iso(utc_in(2 * 86400)) }))
-        .await
-        .ok();
+    // The answer gives the dates as they are stored, not as they were sent: a client that
+    // compares it with what it reads later finds the same dates.
+    let (new_start, new_end) = (with_nanoseconds(utc_in(86400)), with_nanoseconds(utc_in(2 * 86400)));
+    let moved =
+        alpha.leader.patch(&on(&alpha, ""), json!({ "starts_at": iso(new_start), "ends_at": iso(new_end) })).await.ok();
+    assert_eq!(parse_time(&moved["starts_at"]), to_the_microsecond(new_start));
+    assert_eq!(parse_time(&moved["ends_at"]), to_the_microsecond(new_end));
     let mail = mail_about(&bravo.leader.email, "Nouvelles dates").await;
     assert!(
         mail.text.contains(&fr_date(parse_time(&moved["starts_at"])))
@@ -661,7 +664,8 @@ async fn event_rules_invitations_and_emails() {
         mail.text
     );
     assert!(!mail_subjects(&alpha.leader.email).await.iter().any(|s| s.contains("New dates")), "not to the one who changed them");
-    assert_eq!(event_seen_by(&bravo.leader, &bravo.id, &event.id).await["starts_at"], moved["starts_at"]);
+    let seen = event_seen_by(&bravo.leader, &bravo.id, &event.id).await;
+    assert_eq!((&seen["starts_at"], &seen["ends_at"]), (&moved["starts_at"], &moved["ends_at"]));
 
     // The event never started: nothing was ever written to the directory for it.
     assert!(ldap_group_members(&group).is_empty());

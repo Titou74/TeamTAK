@@ -28,11 +28,15 @@ pub const MIN_EVENT_DURATION: Duration = Duration::minutes(1);
 /// How far ahead an event may be planned.
 pub const MAX_EVENT_LEAD: Duration = Duration::days(732);
 
-/// The current time, at the precision PostgreSQL stores (microseconds), so a date computed
-/// here and read back from the database compares equal.
+/// The current time, as the database stores it ([`as_stored`]).
 pub fn clock_now() -> OffsetDateTime {
-    let now = OffsetDateTime::now_utc();
-    now.replace_nanosecond(now.nanosecond() / 1_000 * 1_000).unwrap_or(now)
+    as_stored(OffsetDateTime::now_utc())
+}
+
+/// A date at the precision PostgreSQL stores (microseconds, what is below is dropped), so a
+/// date computed or received here compares equal to the same one read back from the database.
+pub fn as_stored(at: OffsetDateTime) -> OffsetDateTime {
+    at.replace_nanosecond(at.nanosecond() / 1_000 * 1_000).unwrap_or(at)
 }
 
 /// Groups an event may have, the first one included.
@@ -148,6 +152,7 @@ pub fn new_event_dates(
     ends_at: OffsetDateTime,
     now: OffsetDateTime,
 ) -> Result<(OffsetDateTime, OffsetDateTime), EventError> {
+    let (starts_at, ends_at) = (starts_at.map(as_stored), as_stored(ends_at));
     let starts_at = starts_at.filter(|s| *s > now).unwrap_or(now);
     check_span(starts_at, ends_at, now)?;
     Ok((starts_at, ends_at))
@@ -165,6 +170,7 @@ pub fn changed_event_dates(
     now: OffsetDateTime,
 ) -> Result<(OffsetDateTime, OffsetDateTime), EventError> {
     let (current_start, current_end) = current;
+    let (starts_at, ends_at) = (starts_at.map(as_stored), ends_at.map(as_stored));
     match phase(current_start, current_end, cancelled_at, now) {
         EventPhase::Ended | EventPhase::Cancelled => Err(EventError::Closed),
         EventPhase::Running => {
@@ -982,6 +988,25 @@ mod tests {
         // Over: nothing moves.
         assert_eq!(changed_event_dates(current, None, None, Some(at(240)), at(120)), Err(EventError::Closed));
         assert_eq!(changed_event_dates(current, Some(at(10)), None, Some(at(240)), at(20)), Err(EventError::Closed));
+    }
+
+    #[test]
+    fn dates_are_returned_as_the_database_stores_them() {
+        let now = at(0);
+        // What a client whose clock counts nanoseconds sends, and what is read back.
+        let sent = |seconds| at(seconds) + Duration::nanoseconds(123_456_789);
+        let stored = |seconds| at(seconds) + Duration::microseconds(123_456);
+        assert_eq!(new_event_dates(Some(sent(30)), sent(90), now), Ok((stored(30), stored(90))));
+        assert_eq!(new_event_dates(None, sent(90), now), Ok((now, stored(90))));
+        let current = (stored(60), stored(120));
+        assert_eq!(changed_event_dates(current, None, Some(sent(30)), Some(sent(90)), now), Ok((stored(30), stored(90))));
+        // The dates already stored, sent again, change nothing; nor is the start of a running
+        // event refused as another one.
+        assert_eq!(changed_event_dates(current, None, Some(sent(60)), Some(sent(120)), now), Ok(current));
+        assert_eq!(changed_event_dates(current, None, Some(sent(60)), Some(sent(240)), at(90)), Ok((stored(60), stored(240))));
+        // Dropping what is below a microsecond refuses no event that is just long enough.
+        let late = at(30) + Duration::nanoseconds(999);
+        assert_eq!(new_event_dates(Some(late), late + MIN_EVENT_DURATION, now), Ok((at(30), at(30) + MIN_EVENT_DURATION)));
     }
 
     #[test]
