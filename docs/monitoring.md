@@ -199,6 +199,17 @@ once when it is resolved, and at most once a day while it lasts. Everything rais
 the same look goes in one message. A problem must be seen twice in a row before it is an alert, so
 a service that restarts does not write to anyone.
 
+**While TAK Server starts**, which takes up to a few minutes, its ports are closed and nothing can
+be synchronised with it. From the start of its container until its health check passes, and for two
+minutes more, the platform neither raises nor resolves the alerts that depend on it: TAK Server not
+answering, one of its processes gone, no clean synchronisation, an event not started or not ended on
+time. The page still shows the ports as they are. A start that fails is told all the same: Docker
+stops calling it a start after about five minutes, and a TAK Server that keeps restarting raises its
+own alert. Docker's view comes from the agent: without it, these alerts are raised as usual.
+
+In the same way, after the server was stopped for a while, "no clean synchronisation" is counted
+from the platform's start, not from the last synchronisation before the stop.
+
 A resolved alert is marked as such, in green on the page and in place of its severity in the
 e-mail, with how long the problem lasted: its sentence still describes the problem as it was. On
 the page, the list of resolved alerts opens by itself for a day after a resolution.

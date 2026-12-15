@@ -11,6 +11,9 @@
 //!    before it is raised, and be gone on consecutive evaluations before it is resolved, so
 //!    a service that restarts does not send two e-mails.
 //!
+//! TAK Server takes minutes to start, far longer than two evaluations: while it does, what
+//! depends on it is not judged (see [`TAK_SETTLE`]).
+//!
 //! Notifications follow from the transitions: one when an alert is raised (and one more if
 //! it becomes more serious), one when it is resolved, a reminder at most once per
 //! [`Policy::reminder`] while it lasts. The caller sends all the transitions of one
@@ -175,6 +178,13 @@ impl Thresholds {
 /// How long after its scheduled time a start or an end counts as not applied.
 pub const EVENT_GRACE: Duration = Duration::minutes(2);
 
+/// How long after TAK Server was last seen starting what depends on it is judged again: its
+/// API answers a little after its ports, and the synchronisation that failed meanwhile runs
+/// every minute. A start that never ends is still told: Docker stops calling it one after a
+/// few minutes (`start_period` of its healthcheck), and a server that keeps restarting is
+/// [`AlertKind::ServiceRestarting`].
+pub const TAK_SETTLE: Duration = Duration::minutes(2);
+
 // ------------------------------------------------------------------------------- observations
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,6 +288,9 @@ pub struct Observations {
     /// `None` while the version that runs, or the latest one, could not be read.
     pub tak_release: Option<TakReleaseObservation>,
     pub clock_synchronized: Option<bool>,
+    /// When TAK Server was last seen starting: `now` while it is. `None` when it was not, or
+    /// when nobody could tell (no agent).
+    pub tak_starting_at: Option<OffsetDateTime>,
     /// What does not answer on TAK Server, by name: the ports of TAK clients
     /// (`TAK_CLIENT_PORTS`, `8089` by default), `8443`, `8446`, `api`.
     pub tak_failures: Option<Vec<String>>,
@@ -306,6 +319,7 @@ impl Observations {
             release: None,
             tak_release: None,
             clock_synchronized: None,
+            tak_starting_at: None,
             tak_failures: None,
             directory_reachable: None,
             reconcile: None,
@@ -368,6 +382,9 @@ pub fn evaluate(obs: &Observations, thresholds: &Thresholds) -> Evaluation {
     let mut out = Evaluation::default();
     // One decimal, as a 64-bit number: a 32-bit 99.2 would be written 99.19999694824219.
     let round = |v: f32| json!((f64::from(v) * 10.0).round() / 10.0);
+    // Its ports are closed, its processes come one by one and no synchronisation can succeed:
+    // that is what starting looks like, not a problem.
+    let tak_settling = obs.tak_starting_at.is_some_and(|at| obs.now - at < TAK_SETTLE);
 
     // The agent itself. Without it nothing below that comes from the machine is judged.
     out.judged.insert(AgentUnreachable);
@@ -420,7 +437,7 @@ pub fn evaluate(obs: &Observations, thresholds: &Thresholds) -> Evaluation {
         }
     }
 
-    if let Some(processes) = &obs.tak_processes {
+    if let Some(processes) = obs.tak_processes.as_ref().filter(|_| !tak_settling) {
         out.judged.insert(TakProcessDown);
         for (name, running) in processes {
             if !running {
@@ -465,7 +482,7 @@ pub fn evaluate(obs: &Observations, thresholds: &Thresholds) -> Evaluation {
         }
     }
 
-    if let Some(failures) = &obs.tak_failures {
+    if let Some(failures) = obs.tak_failures.as_ref().filter(|_| !tak_settling) {
         out.judged.insert(TakUnreachable);
         if !failures.is_empty() {
             out.findings.push(Finding::new(TakUnreachable, "", Severity::Critical).with("what", json!(failures.join(", "))));
@@ -478,7 +495,14 @@ pub fn evaluate(obs: &Observations, thresholds: &Thresholds) -> Evaluation {
         }
     }
 
-    if let Some(reconcile) = &obs.reconcile {
+    // A platform that just started has not had the time for a clean pass: the last one dates
+    // from before the server was stopped, hours ago perhaps, and says nothing about now.
+    let just_started = |reconcile: &ReconcileObservation| {
+        reconcile.running_since.is_some_and(|since| {
+            (obs.now - since).whole_minutes() < t.reconcile_stale_minutes && reconcile.last_ok_at.is_none_or(|at| at < since)
+        })
+    };
+    if let Some(reconcile) = obs.reconcile.as_ref().filter(|r| !tak_settling && !just_started(r)) {
         out.judged.insert(ReconciliationFailing);
         // Since the last clean pass, or since the platform started when there never was one.
         let reference = reconcile.last_ok_at.or(reconcile.running_since);
@@ -491,7 +515,7 @@ pub fn evaluate(obs: &Observations, thresholds: &Thresholds) -> Evaluation {
         }
     }
 
-    if let Some(events) = &obs.overdue_events {
+    if let Some(events) = obs.overdue_events.as_ref().filter(|_| !tak_settling) {
         out.judged.extend([EventNotStarted, EventNotEnded]);
         for event in events {
             if obs.now - event.due_at < EVENT_GRACE {
@@ -842,6 +866,70 @@ mod tests {
     }
 
     #[test]
+    fn nothing_that_depends_on_tak_server_is_judged_while_it_starts() {
+        // The server was restarted during the night, across the end of an event.
+        let mut obs = healthy();
+        obs.tak_failures = Some(vec!["8089".into(), "8443".into(), "8446".into(), "api".into()]);
+        obs.tak_processes = Some(vec![("api".into(), false), ("messaging".into(), true)]);
+        obs.reconcile = Some(ReconcileObservation { last_ok_at: Some(NOW - Duration::hours(1)), running_since: Some(NOW - Duration::days(3)) });
+        obs.overdue_events =
+            Some(vec![OverdueEvent { group: "evt-drill".into(), name: "Drill".into(), boundary: Boundary::End, due_at: NOW - Duration::minutes(30) }]);
+        let dependent = [
+            AlertKind::TakUnreachable,
+            AlertKind::TakProcessDown,
+            AlertKind::ReconciliationFailing,
+            AlertKind::EventNotStarted,
+            AlertKind::EventNotEnded,
+        ];
+        for seconds in [0, 60, 119] {
+            obs.tak_starting_at = Some(NOW - Duration::seconds(seconds));
+            let e = evaluate(&obs, &Thresholds::default());
+            assert_eq!(e.findings, vec![], "last seen starting {seconds} s ago");
+            for kind in AlertKind::ALL {
+                assert_eq!(e.judged.contains(kind), !dependent.contains(kind), "{}", kind.code());
+            }
+        }
+        // It had the time: what is still wrong is said.
+        for starting_at in [Some(NOW - TAK_SETTLE), None] {
+            obs.tak_starting_at = starting_at;
+            let codes: Vec<&str> = evaluate(&obs, &Thresholds::default()).findings.iter().map(|f| f.kind.code()).collect();
+            assert_eq!(codes, ["tak_process_down", "tak_unreachable", "reconciliation_failing", "event_not_ended"]);
+        }
+    }
+
+    #[test]
+    fn a_start_of_tak_server_sends_nothing_and_a_start_that_never_ends_is_told() {
+        let policy = Policy::default();
+        // One look a minute; TAK Server answers from `ready`, Docker calls it starting until
+        // then, and gives up after five minutes.
+        let told = |ready: i64| {
+            let mut streaks = Streaks::default();
+            let mut starting_at = None;
+            let mut raised = Vec::new();
+            for minute in 0..15 {
+                let now = NOW + Duration::minutes(minute);
+                let up = minute >= ready;
+                if !up && minute < 5 {
+                    starting_at = Some(now);
+                }
+                let failures = if up { vec![] } else { vec!["8443".to_string(), "api".to_string()] };
+                let obs = Observations { now, tak_starting_at: starting_at, tak_failures: Some(failures), ..healthy() };
+                let obs = Observations { reconcile: None, ..obs };
+                let transitions = plan(&[], &evaluate(&obs, &Thresholds::default()), &mut streaks, &policy, now);
+                if !transitions.is_empty() {
+                    raised.push(minute);
+                    break;
+                }
+            }
+            raised
+        };
+        assert_eq!(told(0), Vec::<i64>::new());
+        assert_eq!(told(3), Vec::<i64>::new(), "a slow start");
+        assert_eq!(told(5), Vec::<i64>::new(), "a very slow one");
+        assert_eq!(told(i64::MAX), vec![7], "it never answers: two looks after the delay");
+    }
+
+    #[test]
     fn reconciliation_failing_after_the_configured_delay() {
         let mut obs = healthy();
         let ok = |minutes: i64| Some(ReconcileObservation { last_ok_at: Some(NOW - Duration::minutes(minutes)), running_since: Some(NOW - Duration::days(3)) });
@@ -851,6 +939,19 @@ mod tests {
         assert_eq!(found(&obs), vec![("reconciliation_failing", String::new(), Severity::Warning)]);
         obs.reconcile = ok(60);
         assert_eq!(found(&obs), vec![("reconciliation_failing", String::new(), Severity::Critical)]);
+        // The server was stopped for two days: the last clean pass is old, and the platform
+        // has only just started. Nothing can be said until it had the time to make one.
+        let after_a_stop = |minutes: i64| {
+            Some(ReconcileObservation { last_ok_at: Some(NOW - Duration::days(2)), running_since: Some(NOW - Duration::minutes(minutes)) })
+        };
+        for minutes in [0, 1, 9] {
+            obs.reconcile = after_a_stop(minutes);
+            let e = evaluate(&obs, &Thresholds::default());
+            assert_eq!(e.findings, vec![], "{minutes} minutes after the start");
+            assert!(!e.judged.contains(&AlertKind::ReconciliationFailing), "an alert open before the stop is not resolved by a restart");
+        }
+        obs.reconcile = after_a_stop(10);
+        assert_eq!(found(&obs), vec![("reconciliation_failing", String::new(), Severity::Critical)], "it had the time: it is failing");
         // Never a clean pass: counted from the platform's start, so a fresh start is not an alert.
         obs.reconcile = Some(ReconcileObservation { last_ok_at: None, running_since: Some(NOW - Duration::minutes(2)) });
         assert_eq!(found(&obs), vec![]);
