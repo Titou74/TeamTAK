@@ -1005,10 +1005,21 @@ info "CoreConfig.xml rendered (client certificates valid $CERT_VALIDITY_DAYS day
 
 # ----------------------------------------------------------------------------- platform image
 
-log "Building the platform and agent images (first build: several minutes)"
-compose build app agent > "$DATA_DIR/build-app.log" 2>&1 || { tail -n 40 "$DATA_DIR/build-app.log" >&2; die "could not build the platform images"; }
-rm -f "$DATA_DIR/build-app.log"
-info "teamtak/app:$TEAMTAK_VERSION and teamtak/agent:$TEAMTAK_VERSION built"
+# In production the build cache is emptied at the end: a build starts from nothing, and takes
+# several minutes. A run that only applies a setting must not pay for it, so images already built
+# from this very commit are kept. Both carry the commit as a label (docker-compose.yml).
+export BUILD_REVISION="$(build_revision)"
+if [ -n "$BUILD_REVISION" ] \
+  && [ "$(image_revision "teamtak/app:$TEAMTAK_VERSION")" = "$BUILD_REVISION" ] \
+  && [ "$(image_revision "teamtak/agent:$TEAMTAK_VERSION")" = "$BUILD_REVISION" ]; then
+  log "Platform and agent images"
+  info "already built: teamtak/app:$TEAMTAK_VERSION, teamtak/agent:$TEAMTAK_VERSION"
+else
+  log "Building the platform and agent images (several minutes)"
+  compose build app agent > "$DATA_DIR/build-app.log" 2>&1 || { tail -n 40 "$DATA_DIR/build-app.log" >&2; die "could not build the platform images"; }
+  rm -f "$DATA_DIR/build-app.log"
+  info "teamtak/app:$TEAMTAK_VERSION and teamtak/agent:$TEAMTAK_VERSION built"
+fi
 
 # TAK Server reads CoreConfig.xml only when it starts. Compose re-creates its container when
 # the image or the environment changed, not when that file did: a TAK Server already running,
@@ -1122,6 +1133,9 @@ fi
 # before the images carried the version), TAK Server's except the previous version, and the
 # images the stack ran before and runs no longer (deploy/scripts/lib.sh).
 remove_old_images "$images_before"
+# The build cache goes after them, with the layers only they still held. Not in local mode, where
+# the code being developed is built again and again, next to other projects.
+[ "$MODE" != production ] || empty_build_cache
 
 log "TeamTAK $TEAMTAK_VERSION is running"
 info "Web:               $PUBLIC_URL"

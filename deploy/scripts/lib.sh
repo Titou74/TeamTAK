@@ -513,3 +513,41 @@ remove_old_images() {
     docker image rm "$id" > /dev/null 2>&1 && info "removed an image no longer used: ${tags:-${short:0:12}, untagged}" || true
   done
 }
+
+# ----------------------------------------------------------------------------- building
+# The platform and the agent are built on the machine that runs them. Docker keeps what it
+# compiled, for a next build: several GB, which a server only uses at its next update.
+
+# What the platform's and agent's images are built from, next to the base images.
+BUILD_INPUTS=".dockerignore Cargo.toml Cargo.lock crates web deploy/app deploy/agent"
+
+# The commit those two images would be built from now. Empty when no commit says what the files
+# are: no git checkout, or files changed since.
+build_revision() {
+  local changed
+  command -v git > /dev/null || return 0
+  # shellcheck disable=SC2086
+  changed="$(repo_git status --porcelain --untracked-files=normal -- $BUILD_INPUTS 2>/dev/null)" || return 0
+  [ -n "$changed" ] || repo_git rev-parse --verify --quiet HEAD || true
+}
+
+# The commit an image was built from (the label docker-compose.yml gives it); empty when the
+# image is missing or does not say.
+image_revision() {
+  docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null || true
+}
+
+# Empties Docker's build cache: what was compiled, the compilers' images, TAK Server's build
+# steps. Docker has one cache for the whole machine: what it kept for the builds of other
+# projects goes too, which only makes their next build longer. No image and no data is touched,
+# and neither is a build in progress.
+empty_build_cache() {
+  local output freed
+  if ! output="$(docker builder prune --force 2>&1)"; then
+    info "WARNING: Docker's build cache could not be emptied; by hand: docker builder prune"
+    return 0
+  fi
+  # "Total reclaimed space: 4.2GB", or "Total:  4.2GB" with the buildx plugin.
+  freed="$(printf '%s\n' "$output" | sed -n 's/^Total[^:]*:[[:space:]]*//p' | tail -n 1)"
+  case "$freed" in ''|0|0B) ;; *) info "emptied Docker's build cache: $freed" ;; esac
+}
