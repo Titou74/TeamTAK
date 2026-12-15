@@ -1415,7 +1415,7 @@
       "title": "CloudTAK",
       "notInstalled": "Pas installé sur ce serveur",
       "about": "CloudTAK est un client TAK dans le navigateur. Une fois installé, il s'ouvre depuis la page d'une équipe, avec l'accès choisi, sans mot de passe à saisir.",
-      "addHelp": "Pour l'ajouter, lancez cette commande sur le serveur, dans le dossier de TeamTAK. Elle demande l'adresse de CloudTAK et peut être relancée sans risque.",
+      "addHelp": "Pour l'ajouter, lancez cette commande sur le serveur, dans le dossier de TeamTAK. Elle demande le nom de CloudTAK et peut être relancée sans risque. Avec un nom de domaine, ajoutez d'abord un enregistrement DNS pour CloudTAK, par exemple cloudtak.<votre domaine>, qui pointe vers ce serveur.",
       "addLabel": "Copier la commande qui ajoute CloudTAK",
       "addEffect": "CloudTAK demande environ 1 Go de mémoire et 7 Go de disque en plus. TAK Server redémarre une fois pendant l'ajout : ses clients sont déconnectés une minute environ.",
       "ready": "En service · version {{version}}",
