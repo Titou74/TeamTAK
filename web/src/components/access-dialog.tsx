@@ -161,8 +161,9 @@ function AccessBody({ access, cloudtakUrl, initialTab, onChanged, onClose }: Acc
           <AlertDescription>{t("access.sharedNote.text")}</AlertDescription>
         </Alert>
       )}
-      <Tabs defaultValue={initialTab}>
-        <TabsList className="w-full">
+      <Tabs defaultValue={initialTab} className="min-w-0">
+        {/* On a phone the tabs take two lines rather than run out of the dialog. */}
+        <TabsList className="w-full max-sm:h-auto! max-sm:flex-wrap max-sm:*:h-8! max-sm:pointer-coarse:*:h-11!">
           <TabsTrigger value="qr">{t("access.tabs.qr")}</TabsTrigger>
           <TabsTrigger value="zip">{t("access.tabs.zip")}</TabsTrigger>
           <TabsTrigger value="manual">{t("access.tabs.manual")}</TabsTrigger>
