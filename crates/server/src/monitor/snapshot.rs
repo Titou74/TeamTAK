@@ -132,8 +132,11 @@ pub struct TakView {
     pub zip_versions: Vec<String>,
     /// Among them, those of a newer version than the installed one: an upgrade is at hand.
     pub other_zip_versions: Vec<String>,
-    /// What the administrator last saw on tak.gov.
+    /// The latest version of tak.gov known, from the repository's file or the settings;
+    /// empty when none is.
     pub latest_known_version: String,
+    /// Why the repository's file could not be read last time.
+    pub latest_known_error: Option<String>,
     /// That version is newer than the installed one.
     pub newer_known: bool,
     pub processes: Vec<ProcessReport>,

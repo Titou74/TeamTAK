@@ -173,7 +173,10 @@ export interface Snapshot {
     installed_version: string;
     zip_versions: string[];
     other_zip_versions: string[];
+    /** From the file of TeamTAK's repository or the settings, the newer of the two; empty when none is known. */
     latest_known_version: string;
+    /** Why that file could not be read last time. */
+    latest_known_error: string | null;
     newer_known: boolean;
     processes: { name: string; running: boolean }[];
     processes_error: string | null;

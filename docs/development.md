@@ -71,3 +71,16 @@ the tags and moves the checkout to the highest `v<major>.<minor>.<patch>` one, t
 from there (`--release` picks another). What is committed on `main` reaches them only once it is
 tagged; a tag with a suffix (`v1.1.0-rc.1`) is skipped. Local mode keeps the checkout as it is, so
 `./install.sh` above runs the code being worked on.
+
+## A new TAK Server on tak.gov
+
+When tak.gov has a newer "docker hardened" ZIP of TAK Server, write its version in
+`tak-server-version.txt`, at the root of the repository, as the name of the ZIP writes it
+(`5.8-RELEASE-103` for `takserver-docker-hardened-5.8-RELEASE-103.zip`). The file holds that one
+line, beside its `#` comments. It can be edited on GitHub's web page, by anyone who may write to
+the repository.
+
+Commit it on `main`: installed platforms read the file there twice a day, without waiting for a
+release of TeamTAK, and [tell their administrators](monitoring.md#the-monitoring-page). The unit
+tests refuse a file that cannot be read; a platform that meets one keeps the version it read
+before, and its monitoring page says why.

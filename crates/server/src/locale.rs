@@ -653,6 +653,7 @@ mod tests {
     /// One finding of every kind, with the details the rules really produce.
     fn every_kind_of_finding() -> Vec<AlertLine> {
         use teamtak_core::alerts::*;
+        use teamtak_core::versions::TakVersion;
         use time::Duration;
         let now = time::macros::datetime!(2026-11-19 12:00 UTC);
         let service = |name: &str, state: Option<&str>, health: Option<&str>, restarts| ServiceObservation {
@@ -674,6 +675,10 @@ mod tests {
             security_updates: Some(9),
             reboot_required: Some(true),
             release: Some(ReleaseObservation { installed: "1.0.1".into(), latest: Some("v1.2.0".into()) }),
+            tak_release: Some(TakReleaseObservation {
+                installed: TakVersion { major: 5, minor: 8, release: 103 },
+                latest: Some(TakVersion { major: 5, minor: 9, release: 12 }),
+            }),
             clock_synchronized: Some(false),
             tak_failures: Some(vec!["8089".into(), "api".into()]),
             directory_reachable: Some(false),

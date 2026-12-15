@@ -69,6 +69,20 @@ pub fn parse_tak_version(text: &str) -> Option<TakVersion> {
     }
 }
 
+/// Reads `tak-server-version.txt`, the file of TeamTAK's repository that names the latest TAK
+/// Server of tak.gov: one line with the version, beside empty lines and `#` comments. Unlike
+/// [`parse_tak_version`], only the form tak.gov uses is taken: a date, which is three
+/// numbers too, is a mistake and not version 2026.
+pub fn read_tak_version_file(text: &str) -> Result<TakVersion, String> {
+    let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let (Some(line), None) = (lines.next(), lines.next()) else {
+        return Err("expected one line with a version".to_string());
+    };
+    parse_tak_version(line)
+        .filter(|version| version.to_string().eq_ignore_ascii_case(line))
+        .ok_or_else(|| format!("expected a version such as 5.8-RELEASE-103, found {:?}", line.chars().take(60).collect::<String>()))
+}
+
 /// Where an image comes from, which decides what "a newer one exists" can mean.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageSource {
@@ -174,6 +188,19 @@ mod tests {
         assert!(v("5.8-RELEASE-103") < v("5.9-RELEASE-2"));
         assert!(v("5.10-RELEASE-1") > v("5.9-RELEASE-80"), "numbers, not text");
         assert!(v("6.0-RELEASE-1") > v("5.99-RELEASE-999"));
+    }
+
+    #[test]
+    fn the_file_naming_the_latest_tak_server_is_read() {
+        let v = TakVersion { major: 5, minor: 9, release: 12 };
+        for text in ["5.9-RELEASE-12", "# a comment, 5.8-RELEASE-103\n\n  5.9-release-12 \r\n", "\u{feff}5.9-RELEASE-12\n"] {
+            assert_eq!(read_tak_version_file(text), Ok(v), "{text:?}");
+        }
+        for text in ["", "# only a comment\n", "5.9-RELEASE-12\n5.8-RELEASE-103\n", "2026-12-14", "5.9", "takserver-docker-hardened-5.9-RELEASE-12.zip", "<html>"] {
+            assert!(read_tak_version_file(text).is_err(), "{text:?}");
+        }
+        // The file itself: every installed platform reads it, so a typing mistake fails here.
+        read_tak_version_file(include_str!("../../../tak-server-version.txt")).expect("tak-server-version.txt");
     }
 
     #[test]

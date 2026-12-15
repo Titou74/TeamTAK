@@ -1,0 +1,7 @@
+# The latest version of TAK Server published on tak.gov, which cannot be asked automatically.
+# Installed platforms read this file on GitHub twice a day, from the default branch, and tell
+# their administrators when it is newer than the TAK Server they run.
+#
+# When tak.gov has a newer "docker hardened" ZIP, replace the line below with its version, as
+# the name of the ZIP writes it: takserver-docker-hardened-<version>.zip. Only one line counts.
+5.9-RELEASE-24

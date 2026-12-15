@@ -372,7 +372,8 @@ async fn status(config: Config) -> Result<()> {
     }
     // The version alone only proves the port answers; listing certificates also proves that
     // the platform's certificate is accepted as administrator.
-    match tak.version().await {
+    let tak_version = tak.version().await;
+    match &tak_version {
         Ok(v) => match tak.active_certificates().await {
             Ok(c) => println!("TAK Server: ok (version {v}, {} active client certificates)", c.len()),
             Err(e) => {
@@ -411,6 +412,14 @@ async fn status(config: Config) -> Result<()> {
         "no_release" => println!("releases:   none published yet on github.com/{}", release.repository.unwrap_or_default()),
         "off" => println!("releases:   not looked for (RELEASE_REPOSITORY=off)"),
         _ => println!("releases:   GitHub has not answered yet{}", release.error.map(|e| format!(" ({e})")).unwrap_or_default()),
+    }
+    // Said only when there is something to do: the version that runs is on the line above.
+    let recorded = settings::load(&db).await?.values.tak_latest_known_version;
+    let known = monitor::release::latest_tak_server(config.monitor.release_repository.as_deref(), &check, &recorded).version;
+    if let (Some(latest), Some(installed)) = (known, tak_version.as_deref().ok().and_then(teamtak_core::versions::parse_tak_version)) {
+        if latest > installed {
+            println!("            TAK Server {latest} is on tak.gov; to upgrade, see \"Upgrading TAK Server\" in the README");
+        }
     }
     if failed {
         bail!("at least one backend cannot be reached");
