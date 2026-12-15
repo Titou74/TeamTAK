@@ -459,16 +459,22 @@ async fn a_newer_tak_server_raises_an_alert_until_it_is_no_longer_newer() {
     let admin = Session::admin().await;
     let before = admin.get("/admin/settings").await.ok()["settings"]["tak_latest_known_version"].as_str().unwrap().to_string();
     let key = ("tak_server_update".to_string(), String::new());
+    let alert = |m: &Value| m["alerts"]["open"].as_array().unwrap().iter().find(|a| a["kind"] == "tak_server_update").cloned().unwrap_or_default();
+    // Open already when the repository's file names a newer version than the stack's.
+    let open_before = open_alerts(&admin.get("/admin/monitoring").await.ok()).contains(&key);
 
     // Recorded in the settings, newer than anything the repository's file may name.
     admin.patch("/admin/settings", json!({ "settings": { "tak_latest_known_version": "99.1-RELEASE-7" } })).await.ok();
-    let raised = monitoring_until(&admin, "alert about a newer TAK Server", ALERT_WAIT, |m| open_alerts(m).contains(&key)).await;
+    let raised = monitoring_until(&admin, "alert about TAK Server 99.1", ALERT_WAIT, |m| alert(m)["details"]["version"] == "99.1-RELEASE-7").await;
     let tak = &raised["snapshot"]["tak"];
     assert_eq!((tak["latest_known_version"].as_str(), tak["newer_known"].as_bool()), (Some("99.1-RELEASE-7"), Some(true)), "{tak}");
-    let alert = raised["alerts"]["open"].as_array().unwrap().iter().find(|a| a["kind"] == "tak_server_update").unwrap();
+    let alert = alert(&raised);
     assert_eq!((alert["severity"].as_str(), alert["details"]["installed"].as_str()), (Some("low"), Some(setting("TAK_VERSION"))), "{alert}");
-    let mail = mail_containing(&admin.email, "TAK Server 99.1-RELEASE-7 is available on tak.gov", Duration::from_secs(30)).await;
-    assert!(mail.subject.starts_with("[TeamTAK"), "{}", mail.subject);
+    // One e-mail when the alert is raised; an alert already open only changes its text.
+    if !open_before {
+        let mail = mail_containing(&admin.email, "TAK Server 99.1-RELEASE-7 is available on tak.gov", Duration::from_secs(30)).await;
+        assert!(mail.subject.starts_with("[TeamTAK"), "{}", mail.subject);
+    }
 
     // Nothing recorded: the repository's file alone counts, or nothing.
     admin.patch("/admin/settings", json!({ "settings": { "tak_latest_known_version": "" } })).await.ok();
