@@ -21,6 +21,7 @@ import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ColumnPackages, OrphanedPackages, type EventPackages } from "@/components/event-files";
+import { SubCard } from "@/components/sub-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -766,21 +767,26 @@ function AccessLine({
   );
 }
 
-/** The teams and accesses of a card of the board, or what to read when there are none. */
-function Lines({ empty, children }: { empty: string; children: ReactNode[] }) {
-  return children.length === 0 ? <p className="px-3 py-3 text-sm text-muted-foreground">{empty}</p> : <ul className="divide-y px-3">{children}</ul>;
+/** The teams of a card of the board and the accesses placed apart in it, or what to read when there are none. */
+function TeamsSubCard({ empty, children }: { empty: string; children: ReactNode[] }) {
+  const { t } = useTranslation();
+  return (
+    <SubCard title={t("events.board.teams")}>
+      {children.length === 0 ? <p className="px-3 py-2.5 text-sm text-muted-foreground">{empty}</p> : <ul className="divide-y px-3">{children}</ul>}
+    </SubCard>
+  );
 }
 
 /**
- * A group on the board: its channel, who plays in it, then its data packages for those who run
- * the event. The cards of a row share its lines (a subgrid), so that the data packages start at
- * the same height in both, whatever the number of teams.
+ * A group on the board: its channel, then a card for who plays in it and, for those who run the
+ * event, one for its data packages. The cards of a row share its lines (a subgrid), so that the
+ * data packages start at the same height in both, whatever the number of teams.
  */
 function GroupCard({ group, first, actions, packages, children }: { group: EventGroup; /** Where the teams nobody placed are. */ first: boolean; actions?: ReactNode; packages?: ReactNode; children: ReactNode[] }) {
   const { t } = useTranslation();
   return (
-    <section className={`mb-3 grid min-w-0 grid-rows-subgrid rounded-lg border ${packages ? "row-span-3" : "row-span-2"}`}>
-      <header className="flex items-start gap-2 rounded-t-lg border-b bg-muted/40 px-3 py-2">
+    <section className={`mb-3 grid min-w-0 grid-rows-subgrid rounded-lg border bg-muted/40 ${packages ? "row-span-3" : "row-span-2"}`}>
+      <header className="flex items-start gap-2 px-3 py-2">
         <div className="min-w-0 flex-1 space-y-0.5">
           <h3 className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
             <span className="wrap-anywhere">{group.name}</span>
@@ -796,10 +802,10 @@ function GroupCard({ group, first, actions, packages, children }: { group: Event
         </div>
         {actions && <div className="-mr-1 flex shrink-0 gap-0.5">{actions}</div>}
       </header>
-      <div>
-        <Lines empty={t("events.board.emptyGroup")}>{children}</Lines>
+      <div className="mx-2 mb-2 grid">
+        <TeamsSubCard empty={t("events.board.emptyGroup")}>{children}</TeamsSubCard>
       </div>
-      {packages && <div className="border-t">{packages}</div>}
+      {packages && <div className="mx-2 mb-2 grid">{packages}</div>}
     </section>
   );
 }
@@ -811,8 +817,8 @@ function GroupCard({ group, first, actions, packages, children }: { group: Event
 function ObserversCard({ channel, packages, rules, children }: { channel: string | null; packages?: ReactNode; /** What an observer is and may do. */ rules?: ReactNode; children: ReactNode[] }) {
   const { t } = useTranslation();
   return (
-    <section className="min-w-0 rounded-lg border border-observer/40 bg-observer/5">
-      <header className="space-y-0.5 rounded-t-lg border-b border-observer/25 bg-observer/10 px-3 py-2">
+    <section className="min-w-0 rounded-lg border border-observer/40 bg-observer/8">
+      <header className="space-y-0.5 px-3 py-2">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           <EyeIcon className="size-4 text-observer" />
           {t("events.groups.option.observers")}
@@ -826,13 +832,11 @@ function ObserversCard({ channel, packages, rules, children }: { channel: string
           )}
         </div>
       </header>
-      <div className={packages ? "grid divide-observer/25 max-md:divide-y md:grid-cols-2 md:divide-x" : ""}>
-        <div className="min-w-0">
-          <Lines empty={t("events.board.emptyObservers")}>{children}</Lines>
-        </div>
-        {packages && <div className="min-w-0">{packages}</div>}
+      <div className={`mx-2 mb-2 grid gap-2 ${packages ? "md:grid-cols-2" : ""}`}>
+        <TeamsSubCard empty={t("events.board.emptyObservers")}>{children}</TeamsSubCard>
+        {packages}
       </div>
-      {rules && <div className="space-y-3 border-t border-observer/25 p-3">{rules}</div>}
+      {rules && <div className="space-y-3 px-3 pt-1 pb-3">{rules}</div>}
     </section>
   );
 }

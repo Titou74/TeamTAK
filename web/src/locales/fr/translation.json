@@ -630,7 +630,7 @@
           "send": "Envoyer un fichier à {{group}}"
         },
         "observers": {
-          "title": "Data packages réservés aux observateurs",
+          "title": "Leurs propres data packages",
           "send": "Envoyer un fichier aux observateurs"
         },
         "orphaned": {
@@ -646,6 +646,7 @@
     },
     "board": {
       "channel": "Canal",
+      "teams": "Équipes",
       "yours": "votre équipe",
       "move": "Déplacer",
       "remove": "Retirer {{team}} de l'événement",
