@@ -452,6 +452,11 @@ enrolls a certificate for that username, as a phone does: TeamTAK lists it among
 certificates and devices. Nothing of this goes through TeamTAK; the audit log records who was shown the
 credentials.
 
+**CloudTAK** is also in the menu at the top, for everybody signed in. No access is chosen there, so it
+opens a dialog first: CloudTAK asks for the username and password of a TAK access, not for the TeamTAK
+account, which has no password, and this is the way to them. From an access, where they are on screen,
+the button opens CloudTAK at once.
+
 The same username and password open CloudTAK's application for phones, which asks for the server's
 address the first time (read in its code, not tried on a phone). It needs HTTPS with a publicly trusted
 certificate, which a production installation has.

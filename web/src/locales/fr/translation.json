@@ -306,6 +306,13 @@
       "pending": "Accès supprimé. Le serveur TAK est injoignable : la révocation sera appliquée automatiquement dès qu'il répondra."
     }
   },
+  "cloudtak": {
+    "title": "Avant d'ouvrir CloudTAK",
+    "text": "CloudTAK demande un identifiant et un mot de passe. Ce ne sont pas ceux de votre compte TeamTAK, qui s'ouvre avec votre adresse e-mail et un code : ce sont ceux d'un accès TAK, affichés sur la page de votre équipe.",
+    "where": "Où trouver l'identifiant et le mot de passe",
+    "yourTeam": "votre équipe",
+    "newTab": "CloudTAK s'ouvre dans un nouvel onglet : celui-ci reste ouvert pour aller les copier."
+  },
   "events": {
     "title": "Événements inter-équipes",
     "description": "Pendant un événement, votre équipe et les autres équipes participantes se voient sur le serveur TAK par un canal dédié. Il apparaît sur les appareils au début et disparaît à la fin, tout seul. En dehors des événements, les équipes ne se voient jamais.",
@@ -1423,7 +1430,7 @@
       "ready": "En service · version {{version}}",
       "notReady": "Pas prêt",
       "address": "Adresse",
-      "help": "On y va depuis la page de son équipe et on s'y connecte avec un de ses accès. TeamTAK le configure lui-même et le vérifie toutes les minutes."
+      "help": "On y va depuis le menu du haut ou la page de son équipe, et on s'y connecte avec un des accès de l'équipe. TeamTAK le configure lui-même et le vérifie toutes les minutes."
     },
     "certs": {
       "title": "Certificats",
