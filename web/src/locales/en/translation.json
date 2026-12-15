@@ -605,7 +605,7 @@
           "send": "Send a file to {{group}}"
         },
         "observers": {
-          "title": "Data packages for the observers alone",
+          "title": "Their own data packages",
           "send": "Send a file to the observers"
         },
         "orphaned": {
@@ -621,6 +621,7 @@
     },
     "board": {
       "channel": "Channel",
+      "teams": "Teams",
       "yours": "your team",
       "move": "Move",
       "remove": "Take {{team}} out of the event",

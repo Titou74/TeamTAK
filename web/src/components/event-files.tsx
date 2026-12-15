@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SubCard } from "@/components/sub-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { UploadButton } from "@/components/upload-button";
@@ -144,10 +145,11 @@ export function ColumnPackages({ from, group }: { from: EventPackages; /** Null 
   const { files } = from;
   const own = group ? files?.groups.find((known) => known.id === group.id) : files?.observers;
   return (
-    <div className="space-y-1 px-3 py-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-        <h4 className="text-xs font-medium text-muted-foreground">{group ? t("events.page.files.title") : t("events.page.files.observers.title")}</h4>
-        {own && files?.can_send && (
+    <SubCard
+      title={group ? t("events.page.files.title") : t("events.page.files.observers.title")}
+      action={
+        own &&
+        files?.can_send && (
           <UploadButton
             label={t("files.packages.send")}
             name={group ? t("events.page.files.group.send", { group: group.name }) : t("events.page.files.observers.send")}
@@ -158,16 +160,17 @@ export function ColumnPackages({ from, group }: { from: EventPackages; /** Null 
                 : from.send(file, OBSERVERS, (name) => t("events.page.files.sentObservers", { name }))
             }
           />
+        )
+      }
+    >
+      <div className="px-3">
+        {!own || own.packages.length === 0 ? (
+          <p className="py-2.5 text-sm text-muted-foreground">{own ? t("events.page.files.none") : t("common.loading")}</p>
+        ) : (
+          <PackageList packages={own.packages} from={from} />
         )}
       </div>
-      {!own ? (
-        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
-      ) : own.packages.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("events.page.files.none")}</p>
-      ) : (
-        <PackageList packages={own.packages} from={from} />
-      )}
-    </div>
+    </SubCard>
   );
 }
 
