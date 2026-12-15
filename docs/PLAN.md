@@ -18,7 +18,7 @@ federation for now.
 
 | Component | Choice |
 |---|---|
-| TAK Server | 5.8, official "hardened" Docker ZIP from tak.gov (`takserver-docker-hardened-5.8-RELEASE-103.zip` at the repo root, not versioned) |
+| TAK Server | 5.8 or 5.9, official "hardened" Docker ZIP from tak.gov (`takserver-docker-hardened-<version>.zip` at the repo root, not versioned) |
 | API and host agent | Rust (axum, tokio, sqlx) |
 | Web UI | React + TypeScript + Vite, Tailwind, shadcn/ui; static files served by the Rust binary |
 | Internationalisation | react-i18next; English by default, French available |
@@ -199,7 +199,8 @@ Decided or established in phase 3 (details and evidence in `docs/phase-3-report.
   twelve hours, with a `HEAD` request.
 - **A newer TAK Server** is known in two ways: the administrator records the latest version seen
   on tak.gov, and a ZIP of another version at the repository root is noticed. The upgrade is
-  `./install.sh --upgrade-tak`, written and **not tested** (only one ZIP exists).
+  `./install.sh --upgrade-tak`, tested on 2026-12-14 from 5.8-RELEASE-103 to 5.9-RELEASE-24
+  ([testing](testing.md#a-new-version-of-tak-server)).
 - **Monitoring never sits on a user's path.** One loop looks at everything every
   `MONITOR_INTERVAL_SECONDS` (60; 10 in local mode), with a timeout on every probe, and keeps the
   result in memory; pages read that. The list of connected devices a team leader sees comes from

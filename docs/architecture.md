@@ -13,7 +13,7 @@ Everything runs with Docker Compose, in the project `teamtak`.
 | `app` | The platform: Rust API (axum, sqlx) serving the React UI as static files, and the reconciliation loop |
 | `postgres` | The platform's database, the source of truth |
 | `openldap` | Directory of TAK accounts and groups, written by the platform, read by TAK Server |
-| `takserver`, `takserver-db` | TAK Server and its database, built from the official tak.gov ZIP of the installed version (5.8 so far) |
+| `takserver`, `takserver-db` | TAK Server and its database, built from the official tak.gov ZIP of the installed version (tested: 5.8 and 5.9) |
 | `agent` | The host agent: reads the state of the machine and of this stack, takes the backups, restarts a service on request. The only service that holds the Docker socket |
 | `mailpit` | Local mode only: catches outgoing e-mail so login codes can be read |
 | `mediamtx` | The video server ([MediaMTX](https://github.com/bluenviron/mediamtx), MIT licence), when `VIDEO=on`: drones, cameras and phones publish to it, ATAK and other players watch from it ([Video streams](#video-streams)) |
@@ -261,6 +261,10 @@ sees it any more.
     covered by the setting (5.8); ATAK uses the name.
 
   `spike/tests/t10_observer_writes.py` checks all of it with the setting off and on.
+
+  `MissionStrictUidMissionMembership="true"`, next to it in `CoreConfig.xml`, keeps a map item of a
+  mission in that mission: sent again without the mission, or to another one, TAK Server drops it.
+  It is the default of 5.8, but no longer of 5.9, so it is set since the release after 1.10.0.
 - **Whether the observers may write to the groups** is the organisers' choice, a box on the
   event's page (`events.observers_may_write`, migration 0023, off by default;
   `PUT /api/teams/{id}/events/{event_id}/observer-writes` and
