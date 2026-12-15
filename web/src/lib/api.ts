@@ -205,6 +205,8 @@ export const api = {
   createAccess: (teamId: string, body: { kind: AccessKind; account_id?: string; label?: string }) =>
     json<Synced & { id: string; username: string }>("POST", `/teams/${teamId}/accesses`, body),
   access: (id: string) => json<AccessDetail>("GET", `/accesses/${id}`),
+  /** Signs in to CloudTAK with an access; answers the address to open, good for a minute. */
+  openCloudTak: (id: string) => json<{ url: string }>("POST", `/accesses/${id}/cloudtak`),
   regenerateAccess: (id: string) => json<{ id: string; reenrolled: boolean }>("POST", `/accesses/${id}/regenerate`),
   deleteAccess: (id: string) => json<Synced>("DELETE", `/accesses/${id}`),
   /** Downloads a connection zip and returns it with the file name chosen by the server. */

@@ -1,4 +1,4 @@
-//! Languages of the platform and the texts of its e-mails.
+//! Languages of the platform, the texts of its e-mails and of the one page it writes itself.
 //!
 //! The texts are compiled in from `web/src/locales/<language>/email.json` (see build.rs).
 //! The list of languages is the set of folders that hold such a file: adding a language to
@@ -114,6 +114,18 @@ pub fn event_access_placement(language: &str, place: &AccessPlace) -> String {
         }
         AccessPlace::WithTeam => text(language, &["event_access_placement", "with_team"]).to_string(),
     }
+}
+
+/// The page that opens CloudTAK's session in the browser (`cloudtak::handover_page`), with a
+/// link back to the platform.
+pub fn cloudtak_page(language: &str, platform_url: &str) -> String {
+    let language = resolve(language);
+    let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let mut page = fill(include_str!("cloudtak/open.html"), &[("language", language), ("url", &escape(platform_url))]);
+    for key in ["title", "opening", "expired", "blocked", "failed", "noscript", "back"] {
+        page = fill(&page, &[(key, &escape(text(language, &["cloudtak_page", key])))]);
+    }
+    page
 }
 
 fn fill(template: &str, vars: &[(&str, &str)]) -> String {
@@ -626,6 +638,18 @@ mod tests {
         }
         assert!(event_access_placement("fr", &AccessPlace::Observer).contains("observateur"));
         assert!(event_access_placement("en", &AccessPlace::WithTeam).contains("follows your team again"));
+    }
+
+    #[test]
+    fn the_page_that_opens_cloudtak_is_in_every_language() {
+        for language in languages() {
+            let page = cloudtak_page(language, "https://tak.example.org/?a=1&b=\"2\"");
+            assert!(!page.contains("{{"), "{language}: {page}");
+            assert!(page.contains(&format!("<html lang=\"{language}\">")));
+            assert!(page.contains("href=\"https://tak.example.org/?a=1&amp;b=&quot;2&quot;\""), "{language}");
+        }
+        assert!(cloudtak_page("fr", "u").contains("Rouvrez CloudTAK"));
+        assert_eq!(cloudtak_page("xx", "u"), cloudtak_page("en", "u"), "unknown language: English");
     }
 
     #[test]

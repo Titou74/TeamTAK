@@ -23,7 +23,8 @@
 #   2. stops the stack and removes its Docker volumes; the current deploy/.env and
 #      deploy/data are moved to deploy/backups/replaced-<date>/, not deleted;
 #   3. puts deploy/.env and deploy/data back, and prepares the images (install.sh --no-start);
-#   4. starts the databases and the directory alone and loads the three exports;
+#   4. starts the databases and the directory alone and loads the three exports, and CloudTAK's
+#      database and files when the archive holds them;
 #   5. starts everything (install.sh) and checks that the platform reaches the directory
 #      and TAK Server.
 . "$(dirname "$0")/lib.sh"
@@ -86,7 +87,10 @@ for member in manifest.txt ldap-data.ldif takserver.dump platform.dump deploy/.e
   [ -e "$WORK/$member" ] || die "the archive lacks $member: not a complete backup"
 done
 grep -q '^format: 1$' "$WORK/manifest.txt" || die "unknown archive format: $(head -n 1 "$WORK/manifest.txt")"
-for dump in takserver.dump platform.dump; do
+# CloudTAK's two parts go together, and only an installation with CloudTAK has them.
+CLOUDTAK_SAVED=0
+if [ -e "$WORK/cloudtak.dump" ] && [ -e "$WORK/cloudtak-store.tar" ]; then CLOUDTAK_SAVED=1; fi
+for dump in takserver.dump platform.dump $([ "$CLOUDTAK_SAVED" = 0 ] || echo cloudtak.dump); do
   [ "$(head -c 5 "$WORK/$dump")" = PGDMP ] || die "$dump is not a PostgreSQL dump"
 done
 sed 's/^/   /' "$WORK/manifest.txt"
@@ -95,6 +99,9 @@ if [ "$YES" = 0 ]; then
   echo
   echo "This replaces the platform's database, the directory, TAK Server's database, deploy/.env"
   echo "and deploy/data on this machine with the content of the archive."
+  if [ "$CLOUDTAK_SAVED" = 0 ] && cloudtak_has_data; then
+    echo "CloudTAK's data on this machine is deleted too, and the archive holds none."
+  fi
   printf 'Type "restore" to continue: '
   read -r answer
   [ "$answer" = restore ] || die "aborted, nothing was changed"
@@ -110,6 +117,7 @@ else
   # what belongs to it.
   (cd "$DEPLOY_DIR" && docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml down -v --remove-orphans > /dev/null 2>&1) || true
 fi
+remove_project_volumes
 
 if [ -e "$ENV_FILE" ] || [ -d "$DATA_DIR" ]; then
   aside="$DEPLOY_DIR/backups/replaced-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -127,6 +135,22 @@ mv "$WORK/deploy/.env" "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 mv "$WORK/deploy/data" "$DATA_DIR"
 mkdir -p "$DATA_DIR/tak/logs"
+
+# CloudTAK is an extra: its images missing (no network, another processor) must not stop the rest
+# from coming back.
+load_env
+if cloudtak_on "${CLOUDTAK:-off}"; then
+  log "CloudTAK's images"
+  if why="$(pull_cloudtak_images)"; then
+    info "ready"
+  else
+    turn_cloudtak_off
+    CLOUDTAK=off
+    info "WARNING: $why"
+    info "The rest is restored without CloudTAK. Its data stays in the archive: once this is solved,"
+    info "run this script again to have it back, or ./install.sh --cloudtak on to start with an empty one."
+  fi
+fi
 
 log "Preparing the images and the configuration"
 # Builds what is missing (TAK Server from the ZIP, the platform, the agent), renders the
@@ -199,6 +223,22 @@ compose run --rm --no-deps -T --entrypoint bash -v "$WORK/ldap-restore.ldif:/res
 compose start openldap > /dev/null 2>&1
 wait_healthy openldap 120 || die "the directory did not start again"
 info "$(grep -c '^dn: ' "$WORK/ldap-restore.ldif") entries loaded"
+
+if [ "$CLOUDTAK_SAVED" = 1 ] && cloudtak_on "${CLOUDTAK:-off}"; then
+  log "Loading CloudTAK's database and files"
+  compose up -d cloudtak-db 2>&1 | grep -v -E '^\s*$' | sed 's/^/   /' || true
+  wait_healthy cloudtak-db 120 || die "CloudTAK's database did not start"
+  # Dropped and created again from the dump: its image puts PostGIS in the one it creates.
+  svc_exec cloudtak-db pg_restore -U cloudtak -d postgres --clean --if-exists --create < "$WORK/cloudtak.dump" > "$WORK/cloudtak-restore.log" 2>&1 \
+    || { tail -n 15 "$WORK/cloudtak-restore.log" >&2; die "could not load CloudTAK's database"; }
+  # Into the volumes of a file store that has never started.
+  compose create cloudtak-store > "$WORK/cloudtak-store.log" 2>&1 || { tail -n 5 "$WORK/cloudtak-store.log" >&2; die "could not prepare CloudTAK's file store"; }
+  store="$(svc_container cloudtak-store)"
+  for part in meta data; do
+    tar -xOf "$WORK/cloudtak-store.tar" "$part.tar" | docker cp -a - "$store:/var/lib/garage" || die "could not load CloudTAK's files ($part)"
+  done
+  info "$(svc_exec cloudtak-db psql -U cloudtak -d cloudtak -tAc "select count(*) || ' CloudTAK users' from profile")"
+fi
 
 # ----------------------------------------------------------------------------- 5. everything
 

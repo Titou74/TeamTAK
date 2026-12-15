@@ -11,7 +11,8 @@ probed while a page loads.
 | The services of this stack: state, health, restarts, image, and whether a newer image exists | The host agent, and the registries for the last point |
 | TAK Server: each port of `TAK_CLIENT_PORTS` (8089 by default), 8443 and 8446, version, its five processes, connected devices | The platform itself, over the Docker network; which ports Docker publishes, and the processes, from the agent |
 | The video server, when it is on: the streams live now (team, protocol, since when, how many watch), how many streams the teams declared, its ports | Its control API, over the Docker network; never a key |
-| Certificates: root and intermediate authority, TAK Server's, the platform's, the one of TAK Server's administration pages (when they are open), the Let's Encrypt ones, client certificates | The platform's files, what each port presents, and its database |
+| CloudTAK: its address, its version and whether it is configured and answers; or that it is not installed, with the command that adds it | Its API, over the Docker network |
+| Certificates: root and intermediate authority, TAK Server's, the platform's, the one of TAK Server's administration pages (when they are open), CloudTAK's (when it is installed), the Let's Encrypt ones, client certificates | The platform's files, what each port presents, and its database |
 | The platform: last clean synchronisation, drift, whether the starts and ends of events were applied, e-mails that failed | The platform's database |
 | TeamTAK's version, and the latest release published on GitHub | The platform itself, and GitHub for the last point |
 | What each service uses now: processor, memory, disk | The host agent |
@@ -44,6 +45,12 @@ teams and are not shown. The `mediamtx` service is in the services table like th
 alerts and its restart button; restarting it cuts every stream for a few seconds, and devices
 reconnect by themselves. Its image holds no shell, so it has no health check: when its control API
 does not answer, the card says so.
+
+**CloudTAK.** It is optional ([CloudTAK](configuration.md#cloudtak)). Without it, the card says that it is
+not installed and gives the command that adds it, and nothing raises an alert about it. With it,
+the platform looks every minute whether CloudTAK is configured and answers; when it is not ready, the
+card shows the reason in CloudTAK's own words. Its six services are in the services table like the
+others, with their alerts and restart buttons. Restarting them does not touch TAK clients.
 
 **Swap.** The server's card shows the share of the swap space in use, as the kernel gives it
 (`SwapTotal` and `SwapFree` of `/proc/meminfo`), or "no swap" when the server has none, which is
@@ -261,7 +268,7 @@ is not retried; the next event is sent normally.
 
 **Monitoring, Audit log** lists who did what, when, on which team or object, and from which
 address: every state-changing action (requests and approvals, invitations, roles, modes, accesses
-created, regenerated or removed, credentials shown and zips downloaded, events, video streams,
+created, regenerated or removed, credentials shown, zips downloaded and CloudTAK opened, events, video streams,
 map sources and the maps of each channel, team files sent, downloaded and removed), map sources
 that stop or start working, administrator
 sign-ins, visits to [TAK Server's administration](configuration.md#tak-servers-administration) (at

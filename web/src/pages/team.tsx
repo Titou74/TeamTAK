@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
   CalendarClockIcon,
+  ExternalLinkIcon,
   FolderIcon,
   KeyRoundIcon,
   MailIcon,
@@ -58,6 +59,7 @@ function AccessRow({
   canCreate,
   onCreate,
   onOpen,
+  onOpenCloudTak,
 }: {
   title: string;
   subtitle?: string;
@@ -65,14 +67,16 @@ function AccessRow({
   canCreate: boolean;
   onCreate: () => Promise<unknown>;
   onOpen: (access: AccessSummary, title: string) => void;
+  /** Absent when CloudTAK is not installed, or when the team is not active. */
+  onOpenCloudTak?: (access: AccessSummary) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
 
-  async function create() {
+  async function run(action: () => Promise<unknown>) {
     setPending(true);
     try {
-      await onCreate();
+      await action();
     } finally {
       setPending(false);
     }
@@ -102,13 +106,21 @@ function AccessRow({
         </p>
       </div>
       {access ? (
-        <Button key="open" size="sm" onClick={() => onOpen(access, title)}>
-          <SmartphoneIcon />
-          {t("team.access.connect")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {onOpenCloudTak && (
+            <Button key="cloudtak" size="sm" variant="outline" disabled={pending} onClick={() => void run(() => onOpenCloudTak(access))}>
+              <ExternalLinkIcon />
+              {pending ? t("team.access.cloudtakOpening") : t("team.access.cloudtak")}
+            </Button>
+          )}
+          <Button key="open" size="sm" onClick={() => onOpen(access, title)}>
+            <SmartphoneIcon />
+            {t("team.access.connect")}
+          </Button>
+        </div>
       ) : (
         canCreate && (
-          <Button key="create" size="sm" variant="outline" disabled={pending} onClick={() => void create()}>
+          <Button key="create" size="sm" variant="outline" disabled={pending} onClick={() => void run(onCreate)}>
             <PlusIcon />
             {pending ? t("common.working") : t("team.access.create")}
           </Button>
@@ -116,6 +128,34 @@ function AccessRow({
       )}
     </li>
   );
+}
+
+/** Name of the one tab CloudTAK opens in: a browser holds one CloudTAK account at a time. */
+const CLOUDTAK_TAB = "teamtak-cloudtak";
+
+/** Opens CloudTAK with an access, in the tab it already has or in a new one. */
+async function openCloudTak(access: AccessSummary, waiting: string) {
+  // In the click itself: a tab opened once the platform has answered is blocked as a pop-up.
+  const tab = window.open("", CLOUDTAK_TAB);
+  let isNew = false;
+  try {
+    isNew = tab?.location.href === "about:blank";
+    if (isNew && tab) tab.document.body.textContent = waiting;
+  } catch {
+    // The tab already shows CloudTAK, which is another site: its content cannot be read.
+  }
+  try {
+    const { url } = await api.openCloudTak(access.id);
+    if (tab) {
+      tab.location.href = url;
+      tab.focus();
+    } else {
+      window.location.assign(url);
+    }
+  } catch (e) {
+    if (isNew) tab?.close();
+    throw e;
+  }
 }
 
 function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; reload: Reload }) {
@@ -149,6 +189,10 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
   }
 
   const openAccess = (access: AccessSummary, title: string) => setOpen({ id: access.id, title });
+  const withCloudTak = me.cloudtak && team.status === "active";
+  const onOpenCloudTak = withCloudTak
+    ? (access: AccessSummary) => openCloudTak(access, t("team.access.cloudtakOpening")).catch(notifyError)
+    : undefined;
   const shared = accesses.find((a) => a.kind === "shared");
   const externals = accesses.filter((a) => a.kind === "external");
   // A leader sees every member's access; a member only their own.
@@ -170,6 +214,7 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
               canCreate={permissions.create_shared_access}
               onCreate={() => create({ kind: "shared" }, t("team.access.sharedTitle", { team: team.name }))}
               onOpen={openAccess}
+              onOpenCloudTak={onOpenCloudTak}
             />
           )}
           {team.mode === "individual" &&
@@ -184,6 +229,7 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
                   canCreate={own ? permissions.create_own_access : permissions.create_member_access}
                   onCreate={() => create({ kind: "individual", account_id: member.account_id }, title)}
                   onOpen={openAccess}
+                  onOpenCloudTak={onOpenCloudTak}
                 />
               );
             })}
@@ -195,9 +241,16 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
               canCreate={false}
               onCreate={async () => undefined}
               onOpen={openAccess}
+              onOpenCloudTak={onOpenCloudTak}
             />
           ))}
         </ul>
+        {withCloudTak && accesses.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {t("team.access.cloudtakHelp")}
+            {shared && <> {t("team.access.cloudtakShared")}</>}
+          </p>
+        )}
         {permissions.create_external_access && (
           <form onSubmit={(e) => void addExternal(e)} className="flex flex-wrap items-end gap-2 border-t pt-4">
             <div className="min-w-52 flex-1 space-y-1.5">

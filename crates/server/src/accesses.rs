@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, CurrentAccount};
+use crate::cloudtak;
 use crate::error::{ApiError, ApiResult};
 use crate::reconciler::{sync_certificates, Trigger, PASSWORD_CONTEXT};
 use crate::state::SharedState;
@@ -194,6 +195,7 @@ pub async fn retire_accesses(
             .bind(username)
             .execute(&mut **tx)
             .await?;
+        cloudtak::note_removed(tx, username).await?;
     }
     Ok(usernames.len() as u64)
 }
@@ -337,6 +339,12 @@ async fn access_context(state: &SharedState, access_id: Uuid, account: &Account)
         return Err(ApiError::NotFound);
     }
     Ok((access, ctx, r))
+}
+
+/// An access the caller may use, with its team; not found for anybody else.
+pub(crate) async fn access_to_use(state: &SharedState, access_id: Uuid, account: &Account) -> ApiResult<(Access, Team)> {
+    let (access, ctx, _) = access_context(state, access_id, account).await?;
+    Ok((access, ctx.team))
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -567,7 +575,11 @@ pub async fn regenerate_access(
         .bind(state.secrets.seal(PASSWORD_CONTEXT, password.as_bytes()))
         .execute(&mut *tx)
         .await?;
+        cloudtak::note_regenerated(&mut tx, &access.username).await?;
         tx.commit().await?;
+        if let Some(cloudtak) = &state.cloudtak {
+            cloudtak.wake();
+        }
 
         // Revocations and the new password are applied now.
         let report = state.reconciler.run_locked(Trigger::Change).await.map_err(|_| ApiError::Internal)?;

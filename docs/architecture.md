@@ -17,6 +17,7 @@ Everything runs with Docker Compose, in the project `teamtak`.
 | `agent` | The host agent: reads the state of the machine and of this stack, takes the backups, restarts a service on request. The only service that holds the Docker socket |
 | `mailpit` | Local mode only: catches outgoing e-mail so login codes can be read |
 | `mediamtx` | The video server ([MediaMTX](https://github.com/bluenviron/mediamtx), MIT licence), when `VIDEO=on`: drones, cameras and phones publish to it, ATAK and other players watch from it ([Video streams](#video-streams)) |
+| `cloudtak`, `cloudtak-tiles`, `cloudtak-events`, `cloudtak-retention`, `cloudtak-db`, `cloudtak-store` | [CloudTAK](https://github.com/dfpc-coe/CloudTAK) (AGPL-3.0), a TAK client in the browser, when `CLOUDTAK=on`: its application, its map tiles, its imports, its nightly cleaning, its database (PostGIS) and its file store (Garage) ([CloudTAK](#cloudtak)) |
 
 ## Ports
 
@@ -26,6 +27,7 @@ Everything runs with Docker Compose, in the project `teamtak`.
 | 8480 | Web UI in local mode |
 | 8089, and any other port of `TAK_CLIENT_PORTS` | TAK clients, mutual TLS ([Client ports](configuration.md#client-ports)) |
 | 8443 | TAK Server's API, for TAK clients, mutual TLS: their channels, the files they send ([Channels on the devices](#channels-on-the-devices)) |
+| 443 on `CLOUDTAK_HOST`; 8447 in local mode, or `CLOUDTAK_PORT` | CloudTAK, when `CLOUDTAK=on`, served by Caddy ([CloudTAK](#cloudtak)) |
 | 8446 | TAK certificate enrollment |
 | 8444, or `TAK_ADMIN_PORT` | TAK Server's own administration pages, served by Caddy to the platform's administrators ([TAK Server's administration](configuration.md#tak-servers-administration)) |
 | 8554/tcp, 1935/tcp, 8890/udp, or `VIDEO_*_PORT` | The video server, when `VIDEO=on`: RTSP, RTMP and SRT ([Video streams](#video-streams)) |
@@ -432,6 +434,57 @@ platform decides which exist and who may use them.
 What the platform reads of the video server, the live streams and their viewers, comes from its
 control API (9997), which is not published either. The team page shows each stream live or not;
 the monitoring page lists the live streams of every team ([monitoring](monitoring.md)).
+
+## CloudTAK
+
+CloudTAK shows a team's map in the browser. It is another project's program, under the AGPL-3.0: it
+runs unmodified, from the images its project publishes, and TeamTAK only calls its HTTP API over the
+Docker network. None of its code is in TeamTAK. It is optional
+([how to install it](configuration.md#cloudtak)).
+
+**Opening it.** Somebody in several teams has several TAK accounts, so CloudTAK opens from a team's
+page, with one access: the **Open in CloudTAK** button is beside **Connect a device**, on every access
+the person may use. What happens on a click (`crates/server/src/cloudtak.rs`):
+
+1. The platform signs in to CloudTAK with the access's username and password. CloudTAK checks them
+   with TAK Server (port 8446) and, the first time, enrolls a certificate for that username, as a
+   phone does. TeamTAK then lists it among the access's certificates and devices.
+2. The platform keeps the session it got for a minute, under a one-time code, and answers the
+   browser with an address on CloudTAK's own name: `https://cloudtak.…/teamtak/open#<code>`. What
+   follows the `#` stays in the browser; the password never reaches it.
+3. Caddy serves that page from the platform. Its script trades the code for the session, erases what
+   another account left in this browser, stores the session where CloudTAK's pages look for theirs,
+   and goes to the map.
+
+The audit log records who opened CloudTAK, and with which access.
+
+**The limits people see.** The team page says the first two:
+
+- A browser holds one CloudTAK account at a time: opening it with another access replaces the first,
+  and what it had stored in the browser. CloudTAK opens in a tab of its own, which is used again.
+- Everybody who opens CloudTAK with a shared access is one and the same contact on the map
+  (`ANDROID-CloudTAK-<username>`), with one callsign and one set of drawings and settings.
+- The first time, CloudTAK asks for a callsign, a colour and a role.
+
+**What outlives an access.** CloudTAK keeps its own sessions, tied to the TAK username. After
+**Regenerate**, they would work again as soon as anybody opened CloudTAK with the new password:
+somebody who left the team would be back on the map. So the platform has CloudTAK close them all
+before it opens it again for that access; the drawings and settings stay. CloudTAK's API tokens, and the
+connections opened with them, could not be closed this way: Caddy lets nobody make any. When an access is removed,
+CloudTAK deletes everything it keeps of it. What is to be done is noted in the platform's database
+(`cloudtak_cleanups`) with the change itself, and tried again every minute while CloudTAK does not
+answer, or the day it is turned on again.
+
+**Its configuration** is the platform's doing, when CloudTAK starts for the first time and again at
+each start of the platform: TAK Server's addresses, a certificate TAK Server knows as administrator
+(`teamtak-cloudtak`, made by `install.sh`), and a TAK account of the same name, in no channel, which
+administers CloudTAK. No access can take that name, and the reconciliation leaves both alone. Until
+it is configured, CloudTAK accepts a configuration from anybody; Caddy refuses that request from
+outside, before and after (`deploy/caddy/cloudtak.caddy`).
+
+**Isolation.** CloudTAK's services sit on a Docker network of their own, which only Caddy, the platform
+and TAK Server join: they reach neither the directory nor the databases of TeamTAK. They publish no
+port. The browser's TeamTAK session is not passed on to them.
 
 ## Maps
 

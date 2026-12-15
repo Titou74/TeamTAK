@@ -78,6 +78,8 @@ struct Targets {
     /// The certificate Caddy presents for TAK Server's administration pages; `None` when
     /// those pages are turned off, so an unused certificate raises no alert.
     admin_ui_cert_file: Option<std::path::PathBuf>,
+    /// The certificate CloudTAK presents to TAK Server; `None` when it is not installed.
+    cloudtak_cert_file: Option<std::path::PathBuf>,
     /// Where the reverse proxy answers in TLS, and the name it serves; `None` in local mode.
     web: Option<(String, u16, String)>,
     smtp_configured: bool,
@@ -241,6 +243,7 @@ impl Monitor {
                 ca_file: config.tak.ca_file.clone(),
                 api_cert_file: config.tak.api_cert_file.clone(),
                 admin_ui_cert_file: config.tak_admin_url.as_ref().and(config.tak.admin_ui_cert_file.clone()),
+                cloudtak_cert_file: config.cloudtak.as_ref().map(|c| c.cert_file.clone()),
                 web,
                 smtp_configured: !config.smtp.host.is_empty(),
                 public_url: config.public_url.clone(),
@@ -356,6 +359,12 @@ impl Monitor {
             match std::fs::read(file).map_err(|e| e.to_string()).and_then(|pem| parse_pem(&pem)) {
                 Ok(certificates) => found.extend(certificates.into_iter().find(|c| !c.is_ca).map(|c| ("tak_admin_ui", c))),
                 Err(e) => tracing::warn!(error = %e, "reading the certificate of TAK Server's administration pages"),
+            }
+        }
+        if let Some(file) = &self.targets.cloudtak_cert_file {
+            match std::fs::read(file).map_err(|e| e.to_string()).and_then(|pem| parse_pem(&pem)) {
+                Ok(certificates) => found.extend(certificates.into_iter().find(|c| !c.is_ca).map(|c| ("cloudtak", c))),
+                Err(e) => tracing::warn!(error = %e, "reading CloudTAK's certificate"),
             }
         }
         found

@@ -4,9 +4,11 @@
 #   docker-compose.production.yml   public ports 80/443, Let's Encrypt
 #   docker-compose.local.yml        plain HTTP on localhost, mail catcher
 #   docker-compose.video.yml        the video server (MediaMTX), when VIDEO=on
-#   data/docker-compose.ports.yml   the TAK client ports, TAK Server's API port and the
-#                                   port of TAK Server's administration, generated from
-#                                   TAK_CLIENT_PORTS and TAK_ADMIN_PORT
+#   docker-compose.cloudtak.yml     CloudTAK, a TAK client in the browser, when CLOUDTAK=on
+#   data/docker-compose.ports.yml   the TAK client ports, TAK Server's API port, the port of
+#                                   TAK Server's administration and, in local mode, CloudTAK's,
+#                                   generated from TAK_CLIENT_PORTS, TAK_ADMIN_PORT and
+#                                   CLOUDTAK_PORT
 #
 # Published ports: web (Caddy), the TAK client ports (TAK_CLIENT_PORTS, 8089 by default),
 # 8446 (TAK enrollment), 8443 (TAK Server's API: TAK clients read their channels there, with
@@ -121,6 +123,9 @@ services:
       VIDEO_RTSP_PORT: ${VIDEO_RTSP_PORT:-8554}
       VIDEO_RTMP_PORT: ${VIDEO_RTMP_PORT:-1935}
       VIDEO_SRT_PORT: ${VIDEO_SRT_PORT:-8890}
+      # CloudTAK (docker-compose.cloudtak.yml): on or off, and the address browsers reach it on
+      CLOUDTAK: ${CLOUDTAK:-off}
+      CLOUDTAK_URL: ${CLOUDTAK_URL:-}
     volumes:
       - ./data/app:/data:ro
     networks:

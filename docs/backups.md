@@ -9,10 +9,15 @@ Every day (03:00 UTC by default) the host agent writes one archive to `deploy/ba
 | `platform.dump` | The platform's database (`pg_dump`) |
 | `ldap-data.ldif` | The directory (`slapcat`) |
 | `takserver.dump` | TAK Server's database (`pg_dump`) |
+| `cloudtak.dump`, `cloudtak-store.tar` | CloudTAK's database and the files people put in it, when it is installed |
 | `deploy/data/` | The certificate authority, TAK Server's configuration, Caddy's certificates (no logs) |
 | `deploy/.env` | Settings and secrets, `APP_SECRET` among them |
 
-Nothing is stopped to take it. The 14 latest archives are kept. The schedule, the number kept and
+Nothing is stopped to take it (CloudTAK's file store pauses for a second). With CloudTAK, each
+archive grows by about 8 MB, plus the files people import in it: mind the disk when they are large.
+CloudTAK never stops the rest from being saved or restored: if it cannot be backed up, the archive is
+written without it, and if its images cannot be had during a restore, everything else comes back and
+the script says what to do. While it is turned off, the data it keeps on the machine is not backed up. The 14 latest archives are kept. The schedule, the number kept and
 a **passphrase** are in **Monitoring, Settings**; **Monitoring, Backups** lists the archives and
 the runs and has a "Back up now" button.
 
@@ -44,7 +49,8 @@ sudo deploy/scripts/restore.sh deploy/backups/teamtak-backup-20261119T031500Z.ta
 For an encrypted archive the script asks for the passphrase (or reads `BACKUP_PASSPHRASE`).
 
 It replaces **everything**: the platform's database, the directory, TAK Server's database,
-`deploy/.env` and `deploy/data/`. The four parts are always restored together. The previous
+`deploy/.env` and `deploy/data/`, and CloudTAK's data (deleted when the archive holds none). The parts
+are always restored together. The previous
 `deploy/.env` and `deploy/data/` are moved to `deploy/backups/replaced-<date>/`, not deleted. Then
 it starts the stack and checks that the platform reaches the directory and TAK Server. Allow five
 minutes.

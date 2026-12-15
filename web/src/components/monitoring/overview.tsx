@@ -24,7 +24,7 @@ import {
   formatRelative,
 } from "@/lib/format";
 import { useNotifyError } from "@/lib/hooks";
-import type { Alert as AlertData, Certificate, Monitoring, Release, Service, Snapshot, VideoView } from "@/lib/monitoring-types";
+import type { Alert as AlertData, Certificate, CloudTakView, Monitoring, Release, Service, Snapshot, VideoView } from "@/lib/monitoring-types";
 
 import { HistoryCharts } from "./charts";
 import { Command, Field, Meter, ResolvedBadge, SeverityBadge, StateDot, useAlertText } from "./shared";
@@ -41,6 +41,9 @@ const UPGRADE_TAK = "sudo ./install.sh --upgrade-tak";
 /** Installs that release, whatever the mode. `version` is a release's version as the server
  * reads it from its tag (`1.0.4`): nothing for the shell to interpret. */
 const updateTeamtak = (version: string) => `sudo deploy/scripts/backup.sh && sudo ./install.sh --release ${version}`;
+/** Adds CloudTAK to this installation, which stays on the release it runs; the script asks for
+ * CloudTAK's address. */
+const ADD_CLOUDTAK = "sudo ./install.sh --release current --cloudtak on";
 const START_AGENT = "cd deploy && docker compose up -d agent && docker compose logs --tail 20 agent";
 
 /** An image reference with its digest shortened to what the eye can compare. */
@@ -558,6 +561,56 @@ function VideoCard({ video }: { video: VideoView }) {
   );
 }
 
+/** CloudTAK, which is optional: whether it works, or how to add it to this installation. */
+function CloudTakCard({ cloudtak }: { cloudtak: CloudTakView | null }) {
+  const { t } = useTranslation();
+  if (!cloudtak) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("monitoring.cloudtak.title")}</CardTitle>
+          <CardDescription>{t("monitoring.cloudtak.notInstalled")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <p>{t("monitoring.cloudtak.about")}</p>
+          <p className="text-muted-foreground">{t("monitoring.cloudtak.addHelp")}</p>
+          <Command label={t("monitoring.cloudtak.addLabel")}>{ADD_CLOUDTAK}</Command>
+          <p className="text-xs text-muted-foreground">{t("monitoring.cloudtak.addEffect")}</p>
+        </CardContent>
+      </Card>
+    );
+  }
+  const { ready, error, version } = cloudtak.status;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("monitoring.cloudtak.title")}</CardTitle>
+        <CardDescription>
+          <span className="inline-flex items-center gap-1.5">
+            <StateDot state={ready ? "ok" : "warning"} />
+            {ready ? t("monitoring.cloudtak.ready", { version: version ?? t("monitoring.unknown") }) : t("monitoring.cloudtak.notReady")}
+          </span>
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <dl>
+          <Field label={t("monitoring.cloudtak.address")}>
+            <span className="break-all" translate="no">
+              {cloudtak.url}
+            </span>
+          </Field>
+        </dl>
+        {error && (
+          <p className="font-mono text-xs break-words text-destructive" lang="en">
+            {error}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">{t("monitoring.cloudtak.help")}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ExpiryCell({ daysLeft, level }: { daysLeft: number; level: Certificate["level"] }) {
   const { t } = useTranslation();
   if (level === "expired") return <Badge variant="critical">{t("monitoring.certs.expired")}</Badge>;
@@ -873,6 +926,7 @@ export function OverviewTab({ data }: { data: Monitoring }) {
       <ServicesCard snapshot={snapshot} reload={reload} />
       <TakCard snapshot={snapshot} />
       {snapshot.video && <VideoCard video={snapshot.video} />}
+      <CloudTakCard cloudtak={data.cloudtak} />
       <CertificatesCard snapshot={snapshot} />
       <PlatformCard snapshot={snapshot} reload={reload} />
       {snapshot.agent.status !== "disabled" && <HistoryCharts />}

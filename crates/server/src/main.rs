@@ -5,6 +5,7 @@ mod admin;
 mod audit;
 mod auth;
 mod channels;
+mod cloudtak;
 mod config;
 mod error;
 mod event_files;
@@ -248,6 +249,11 @@ fn api_router(state: SharedState) -> Router {
         .route("/accesses/{id}", get(accesses::access_detail).delete(accesses::delete_access))
         .route("/accesses/{id}/package/{form}", get(accesses::access_package))
         .route("/accesses/{id}/regenerate", post(accesses::regenerate_access))
+        .route("/accesses/{id}/cloudtak", post(cloudtak::open))
+        // Reached by browsers on CloudTAK's own address, under /teamtak/ (deploy/caddy/cloudtak.caddy).
+        .route("/cloudtak/open", get(cloudtak::handover_page))
+        .route("/cloudtak/open.js", get(cloudtak::handover_script))
+        .route("/cloudtak/session", post(cloudtak::handover_session))
         .route("/admin/teams", get(admin::list_teams).post(admin::create_virtual_team))
         .route("/admin/teams/{id}", patch(admin::update_team))
         .route("/admin/teams/{id}/decision", post(admin::decide_team))
@@ -334,6 +340,7 @@ async fn serve(config: Config) -> Result<()> {
     tokio::spawn(reconciler::run_periodically(state.reconciler.clone(), interval));
     tokio::spawn(monitor::run_periodically(state.monitor.clone()));
     tokio::spawn(maps::run_checks_periodically(state.clone()));
+    tokio::spawn(cloudtak::run_periodically(state.clone()));
 
     let internal = tokio::net::TcpListener::bind(internal_addr).await.with_context(|| format!("listening on {internal_addr}"))?;
     let internal_app = internal_router(state.clone());
@@ -343,7 +350,7 @@ async fn serve(config: Config) -> Result<()> {
         }
     });
     let listener = tokio::net::TcpListener::bind(listen_addr).await.with_context(|| format!("listening on {listen_addr}"))?;
-    tracing::info!(%listen_addr, %internal_addr, video = state.video.is_some(), languages = ?locale::languages(), "TeamTAK is listening");
+    tracing::info!(%listen_addr, %internal_addr, video = state.video.is_some(), cloudtak = state.cloudtak.is_some(), languages = ?locale::languages(), "TeamTAK is listening");
     axum::serve(listener, app(state).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async {
             let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal handler");
@@ -385,6 +392,11 @@ async fn status(config: Config) -> Result<()> {
             failed = true;
             println!("TAK Server: FAILED: {e}");
         }
+    }
+    // CloudTAK is an extra: the platform works without it, and goes on trying to configure it.
+    if let Some(c) = &config.cloudtak {
+        let secrets = teamtak_core::secret::SecretBox::new(config.app_secret.as_bytes());
+        println!("CloudTAK:   {}", cloudtak::CloudTak::new(c, &config, &secrets)?.describe().await);
     }
     // The agent is not a backend: the platform works without it, so this line never fails
     // the check. It says what the dashboard would say.

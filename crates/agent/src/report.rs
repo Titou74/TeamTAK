@@ -17,16 +17,46 @@ pub const LOCAL_SERVICES: &[&str] = &["mailpit"];
 /// Present when the video server is turned on (`VIDEO=on` in deploy/.env).
 pub const VIDEO_SERVICES: &[&str] = &["mediamtx"];
 
+/// Present when CloudTAK is installed (`CLOUDTAK=on` in deploy/.env).
+pub const CLOUDTAK_SERVICES: &[&str] =
+    &["cloudtak", "cloudtak-tiles", "cloudtak-events", "cloudtak-retention", "cloudtak-db", "cloudtak-store"];
+
 /// Services an administrator may restart from the web UI. The agent itself is not in it: a
 /// process cannot reliably answer a request that kills it.
-pub const RESTARTABLE_SERVICES: &[&str] =
-    &["caddy", "app", "postgres", "openldap", "takserver", "takserver-db", "mailpit", "mediamtx"];
+pub const RESTARTABLE_SERVICES: &[&str] = &[
+    "caddy",
+    "app",
+    "postgres",
+    "openldap",
+    "takserver",
+    "takserver-db",
+    "mailpit",
+    "mediamtx",
+    "cloudtak",
+    "cloudtak-tiles",
+    "cloudtak-events",
+    "cloudtak-retention",
+    "cloudtak-db",
+    "cloudtak-store",
+];
 
 /// Services an administrator may move to a newer image from the web UI: those whose image
 /// is pulled by its tag from a registry. The images built on this machine (the platform,
 /// the agent, TAK Server and its database) follow a release and are not in it, nor is the
-/// directory, pinned to one exact build on purpose.
-pub const UPDATABLE_SERVICES: &[&str] = &["caddy", "postgres", "mailpit", "mediamtx"];
+/// directory, pinned to one exact build on purpose. CloudTAK's own images are in it like the
+/// others, though their tags name one release each: a newer CloudTAK comes with TeamTAK.
+pub const UPDATABLE_SERVICES: &[&str] = &[
+    "caddy",
+    "postgres",
+    "mailpit",
+    "mediamtx",
+    "cloudtak",
+    "cloudtak-tiles",
+    "cloudtak-events",
+    "cloudtak-retention",
+    "cloudtak-db",
+    "cloudtak-store",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Report {
@@ -323,7 +353,10 @@ mod tests {
         assert!(!RESTARTABLE_SERVICES.contains(&"agent"));
         for service in RESTARTABLE_SERVICES {
             assert!(
-                CORE_SERVICES.contains(service) || LOCAL_SERVICES.contains(service) || VIDEO_SERVICES.contains(service),
+                CORE_SERVICES.contains(service)
+                    || LOCAL_SERVICES.contains(service)
+                    || VIDEO_SERVICES.contains(service)
+                    || CLOUDTAK_SERVICES.contains(service),
                 "{service}"
             );
         }

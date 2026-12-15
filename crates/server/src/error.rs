@@ -148,6 +148,12 @@ api_errors! {
     MissionLocked => ("mission_locked", FORBIDDEN),
     /// The mission's default role only reads: no file can be added or taken out.
     MissionReadOnly => ("mission_read_only", CONFLICT),
+    /// CloudTAK is not installed (`CLOUDTAK=off`).
+    CloudTakOff => ("cloudtak_off", CONFLICT),
+    /// CloudTAK does not answer, or is not configured yet: it starts, or TAK Server does.
+    CloudTakUnavailable => ("cloudtak_unavailable", SERVICE_UNAVAILABLE),
+    /// CloudTAK refused the access: TAK Server does not accept it.
+    CloudTakRefused => ("cloudtak_refused", BAD_GATEWAY),
     Internal => ("internal", INTERNAL_SERVER_ERROR),
 }
 

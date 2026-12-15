@@ -26,10 +26,12 @@ The settings worth knowing:
 | `TAK_CLIENT_PORTS` | Ports of the machine TAK clients connect to, separated by commas (`8089` by default). See [Client ports](#client-ports) |
 | `TAK_ADMIN_PORT` | Port of the machine where the platform's administrators open TAK Server's own administration pages (`8444` by default; `off`: not published; never `8443`, which TAK clients need). See [TAK Server's administration](#tak-servers-administration) |
 | `VIDEO`, `VIDEO_RTSP_PORT`, `VIDEO_RTMP_PORT`, `VIDEO_SRT_PORT` | The video server: `on` or `off`, and the ports of the machine devices reach it on (8554/tcp, 1935/tcp, 8890/udp). See [Video server](#video-server) |
+| `CLOUDTAK`, `CLOUDTAK_HOST`, `CLOUDTAK_PORT` | CloudTAK: `on` or `off`, the name it answers on, and its port in local mode (8447). See [CloudTAK](#cloudtak) |
 | `SMTP_*`, `MAIL_FROM` | Outgoing e-mail; check it with `docker compose exec app teamtak send-test-mail you@example.org` |
 
 The settings `install.sh` asks for, or reads from its options, are used on the first run only;
-afterwards they live in this file.
+afterwards they live in this file. `--cloudtak` and `--cloudtak-host` are the exception: they are
+read at every run, and change this file.
 
 ## Client ports
 
@@ -156,6 +158,62 @@ VIDEO_SRT_PORT=8890
 - The configuration of MediaMTX itself is `deploy/mediamtx/mediamtx.yml`: RTSP over TCP only, no
   recording, no browser playback (HLS, WebRTC), and every device checked by the platform.
 
+## CloudTAK
+
+[CloudTAK](https://github.com/dfpc-coe/CloudTAK) is a TAK client in the browser, made by another
+project (AGPL-3.0) and run unmodified. Installed next to TeamTAK, people open it from their team's
+page, with the access they choose and no password to type
+([how it works](architecture.md#cloudtak)). It is optional, and off unless somebody asks for it.
+
+**On a new installation**, the install asks whether to install it (no by default; `--cloudtak on`
+without a terminal).
+
+**On an installation already in place**, an update never adds it. The **Monitoring** page says that
+it is not installed and shows this command, to run from TeamTAK's folder:
+
+```bash
+sudo ./install.sh --release current --cloudtak on
+```
+
+It asks for CloudTAK's name, downloads its images (2 GB), and starts it. TAK Server restarts once,
+so its clients are disconnected for about a minute. Everything else stays as it is, TeamTAK's
+version included (`--release current`). The command can be run again without harm, and an
+installation that cannot run CloudTAK is left as it was.
+
+What it needs:
+
+- about **1 GB of memory** and **7 GB of disk** more;
+- in production, **a name of its own**, `cloudtak.<domain>` unless another is given
+  (`--cloudtak-host map.example.org`): add a DNS record for it, pointing to the server like the
+  domain. It answers on the usual port 443, so there is no port to open. Caddy gets its Let's
+  Encrypt certificate by itself once the record works; until then the install says what is missing;
+- an amd64 processor, or an emulator (Docker Desktop and OrbStack have one): its project publishes
+  images for amd64 only.
+
+```
+CLOUDTAK=on
+CLOUDTAK_HOST=cloudtak.tak.example.org
+```
+
+- Another name: `sudo ./install.sh --release current --cloudtak-host map.example.org`.
+- Turned off: `sudo ./install.sh --release current --cloudtak off`. Its services and images are
+  removed and the team pages no longer show the button; its data stays in its Docker volumes and
+  comes back with `--cloudtak on`.
+- In local mode it answers on `http://cloudtak.localhost:8447` (browsers take every name under
+  `.localhost` to this computer), or on port 8447 of the address given with `--host`; another port:
+  `CLOUDTAK_PORT`.
+- `CLOUDTAK_URL` and the four secrets (`CLOUDTAK_SIGNING_SECRET`, `CLOUDTAK_DB_PASSWORD`,
+  `CLOUDTAK_STORE_SECRET`, `CLOUDTAK_STORE_RPC_SECRET`) are written by `install.sh`. Do not change the
+  secrets: CloudTAK's database and file store were created with them.
+
+The platform configures CloudTAK by itself and nobody administers it by hand. What it sets: its
+connection to TAK Server; the base maps IGN (plan and aerial photographs) and OpenTopoMap in place
+of Google's, which come with CloudTAK and call Google's servers against their terms; a sign-in that
+holds 72 hours without use instead of 30 days; no passkeys and no API tokens, which would outlive a
+regenerated access. Its certificate for TAK Server is valid two years, and the monitoring warns before it
+expires: to renew it, delete `deploy/data/tak/certs/teamtak-cloudtak*` and run `./install.sh` again. CloudTAK's video server is not installed:
+videos are watched in ATAK, through TeamTAK's ([Video server](#video-server)).
+
 ## Settings fixed at install
 
 Some values are written into the data on the first run: changing them in `deploy/.env` afterwards
@@ -165,6 +223,8 @@ is not enough, and for the secrets and the names it breaks the installation:
   `LDAP_MANAGER_PW`, `TAK_DB_PASSWORD`, `TAK_CERT_PASSWORD`): the databases, the directory and the
   keystores were created with them, and without `APP_SECRET` the stored TAK passwords and zip
   certificates cannot be read;
+- CloudTAK's secrets (`CLOUDTAK_SIGNING_SECRET`, `CLOUDTAK_DB_PASSWORD`, `CLOUDTAK_STORE_SECRET`,
+  `CLOUDTAK_STORE_RPC_SECRET`), from the day it is installed;
 - `LDAP_BASE_DN` and the certificate names (`ROOT_CA_NAME`, `INT_CA_NAME`, `SERVER_CERT_NAME`,
   `TAK_API_CERT_NAME`, `TAK_ADMIN_UI_CERT_NAME`);
 - `PUBLIC_HOST`: TAK Server's certificate names the host given at install, and `install.sh` does

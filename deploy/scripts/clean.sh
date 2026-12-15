@@ -38,6 +38,7 @@ if [ -f "$ENV_FILE" ]; then
 else
   (cd "$DEPLOY_DIR" && docker compose -p teamtak -f docker-compose.yml down -v --remove-orphans 2>/dev/null) || true
 fi
+remove_project_volumes
 # deploy/data holds files owned by container users: remove them from a container.
 if [ -d "$DATA_DIR" ]; then
   docker run --rm -u 0 --entrypoint sh -v "$DEPLOY_DIR:/deploy" "${TAK_IMAGE_NAME:-$(printf '%s\n' "$PLATFORM_IMAGES" | grep '^teamtak/app:' | head -n 1)}" -c 'rm -rf /deploy/data' 2>/dev/null || rm -rf "$DATA_DIR"

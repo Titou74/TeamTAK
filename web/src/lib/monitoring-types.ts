@@ -235,6 +235,19 @@ export interface Release {
   error: string | null;
 }
 
+/** CloudTAK, as the platform last saw it. */
+export interface CloudTakView {
+  /** Where browsers reach it. */
+  url: string;
+  status: {
+    /** Configured by the platform, and answering. */
+    ready: boolean;
+    /** Why it is not ready, in English, as CloudTAK or the network says it. */
+    error: string | null;
+    version: string | null;
+  };
+}
+
 export interface Monitoring {
   /** Null during the few seconds between a start of the platform and its first look. */
   snapshot: Snapshot | null;
@@ -245,6 +258,8 @@ export interface Monitoring {
     webhook_last: { at: string; ok: boolean; error: string | null } | null;
     reminder_hours: number;
   };
+  /** Null when CloudTAK is not installed. */
+  cloudtak: CloudTakView | null;
 }
 
 /** One point of a chart: the average of the samples it stands for, and the highest of them (`…_max`). */

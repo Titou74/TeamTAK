@@ -36,7 +36,8 @@ pub async fn with_request_ip(ConnectInfo(peer): ConnectInfo<std::net::SocketAddr
     REQUEST_IP.scope(ip, next.run(request)).await
 }
 
-fn request_ip() -> String {
+/// The address of the client of the request being handled; empty outside of a request.
+pub fn request_ip() -> String {
     REQUEST_IP.try_with(Clone::clone).unwrap_or_default()
 }
 
@@ -102,6 +103,8 @@ audit_actions! {
     AccessCredentialsViewed => "access_credentials_viewed",
     /// A connection zip was downloaded.
     AccessPackageDownloaded => "access_package_downloaded",
+    /// Somebody opened CloudTAK with the access.
+    AccessOpenedInCloudTak => "access_opened_in_cloudtak",
 
     EventCreated => "event_created",
     EventTeamInvited => "event_team_invited",

@@ -5,6 +5,15 @@
   },
   "datetime_format": "[day]/[month]/[year] à [hour]:[minute] UTC",
   "decimal_separator": ",",
+  "cloudtak_page": {
+    "title": "Ouverture de CloudTAK",
+    "opening": "Ouverture de CloudTAK…",
+    "expired": "Ce lien a déjà servi ou il est trop ancien. Rouvrez CloudTAK depuis la page de votre équipe.",
+    "blocked": "Un autre onglet CloudTAK garde le compte précédent. Fermez tous les onglets CloudTAK, puis rouvrez-le depuis la page de votre équipe.",
+    "failed": "CloudTAK n'a pas pu s'ouvrir. Réessayez depuis la page de votre équipe.",
+    "noscript": "CloudTAK a besoin de JavaScript.",
+    "back": "Retour à TeamTAK"
+  },
   "login_code": {
     "subject": "Votre code de connexion : {{code}}",
     "body": "Bonjour,\n\nVotre code de connexion à TeamTAK est :\n\n    {{code}}\n\nIl est valable {{minutes}} minutes et ne sert qu'une fois. Si vous ne l'avez pas demandé, ignorez ce message : personne ne peut se connecter sans ce code."
@@ -140,6 +149,7 @@
       "tak_server": "TAK Server",
       "platform_api": "l'accès de la plateforme à TAK Server",
       "tak_admin_ui": "l'accès à l'administration de TAK Server",
+      "cloudtak": "l'accès de CloudTAK à TAK Server",
       "enrollment": "le port d'enrôlement (8446)",
       "web": "le site web (Let's Encrypt)"
     },

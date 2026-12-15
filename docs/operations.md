@@ -63,7 +63,7 @@ docker compose exec app teamtak status
 ```
 
 Prints the version of TeamTAK, checks that the database, the directory and TAK Server are
-reachable, says whether the host agent answers, what GitHub last said about the latest release, and
+reachable, says whether CloudTAK can be opened (when it is installed) and whether the host agent answers, what GitHub last said about the latest release, and
 whether tak.gov has a newer TAK Server.
 
 ```bash
@@ -96,6 +96,22 @@ docker compose exec agent teamtak-agent report
 
 Prints what the host agent sees, as JSON: the machine, this stack's containers, TAK Server's
 processes, the backup archives.
+
+## CloudTAK
+
+```bash
+sudo ./install.sh --release current --cloudtak on
+```
+
+Run from the root of the repository: adds CloudTAK to this installation, or brings it back.
+`--cloudtak off` stops it and keeps its data ([CloudTAK](configuration.md#cloudtak)).
+
+```bash
+docker compose logs app cloudtak
+```
+
+Where to look when the monitoring says that it is not ready: the platform's log says what it tried,
+CloudTAK's what it answered.
 
 ## Start again from nothing
 

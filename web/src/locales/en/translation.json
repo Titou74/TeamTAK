@@ -170,6 +170,10 @@
       "notCreated": "No access yet",
       "create": "Create the access",
       "connect": "Connect a device",
+      "cloudtak": "Open in CloudTAK",
+      "cloudtakOpening": "Opening CloudTAK…",
+      "cloudtakHelp": "CloudTAK shows the team's map in the browser, with nothing to install. A browser holds one access at a time: opening CloudTAK with another one replaces the first.",
+      "cloudtakShared": "With the team access, everyone who opens CloudTAK is one and the same contact on the map.",
       "certificates_one": "{{count}} active certificate, expires {{relative}}",
       "certificates_other": "{{count}} active certificates, first expiry {{relative}}",
       "noCertificate": "no device connected yet",
@@ -1168,6 +1172,7 @@
       "tak_server": "TAK Server",
       "platform_api": "the platform's access to TAK Server",
       "tak_admin_ui": "the access to TAK Server's administration pages",
+      "cloudtak": "CloudTAK's access to TAK Server",
       "enrollment": "the enrollment port (8446)",
       "web": "the website (Let's Encrypt)"
     }
@@ -1297,7 +1302,13 @@
         "caddy": "This site becomes unreachable for a few seconds, then comes back. TAK clients are not affected.",
         "other": "The service stops for a few seconds and starts again.",
         "mailpit": "The mail catcher stops for a few seconds and forgets the messages it holds.",
-        "mediamtx": "Every stream stops for a few seconds; the drones, cameras and players reconnect by themselves. TAK clients are not affected."
+        "mediamtx": "Every stream stops for a few seconds; the drones, cameras and players reconnect by themselves. TAK clients are not affected.",
+        "cloudtak": "CloudTAK stops answering for about a minute, then comes back; the pages already open reconnect by themselves. TAK clients are not affected.",
+        "cloudtak-tiles": "CloudTAK shows no base map for a few seconds. TAK clients are not affected.",
+        "cloudtak-events": "The files being imported in CloudTAK have to be imported again. TAK clients are not affected.",
+        "cloudtak-retention": "Nothing visible: this service only deletes CloudTAK's old data, at night.",
+        "cloudtak-db": "CloudTAK stops working for a few seconds. TAK clients are not affected.",
+        "cloudtak-store": "The files kept by CloudTAK cannot be opened for a few seconds. TAK clients are not affected."
       },
       "restarted": "{{service}} was restarted.",
       "restartAccepted": "{{service}} is restarting: this page may stop answering for a moment."
@@ -1356,6 +1367,18 @@
       "streamWaiting": "nobody publishing",
       "help": "Teams declare their streams on their own page; their keys are not shown here. Each viewer costs the server as much upload as the stream's bitrate."
     },
+    "cloudtak": {
+      "title": "CloudTAK",
+      "notInstalled": "Not installed on this server",
+      "about": "CloudTAK is a TAK client in the browser. Once installed, people open it from their team's page with the access they choose, without typing a password.",
+      "addHelp": "To add it, run this command on the server, in TeamTAK's folder. It asks for CloudTAK's address, and can be run again without harm.",
+      "addLabel": "Copy the command that adds CloudTAK",
+      "addEffect": "CloudTAK needs about 1 GB of memory and 7 GB of disk more. TAK Server restarts once while it is added: its clients are disconnected for about a minute.",
+      "ready": "Working · version {{version}}",
+      "notReady": "Not ready",
+      "address": "Address",
+      "help": "People open it from their team's page, with one of their accesses. TeamTAK configures it by itself and looks at it every minute."
+    },
     "certs": {
       "title": "Certificates",
       "description": "A certificate is announced {{warning}} days before it expires, and again {{critical}} days before.",
@@ -1372,6 +1395,7 @@
         "tak_server": "TAK Server",
         "platform_api": "The platform's access to TAK Server",
         "tak_admin_ui": "Access to TAK Server's administration pages",
+        "cloudtak": "CloudTAK's access to TAK Server",
         "enrollment": "Enrollment port (8446)",
         "web": "Website (Let's Encrypt)"
       },
@@ -1652,6 +1676,7 @@
       "access_removed": "TAK access removed",
       "access_credentials_viewed": "Credentials and QR codes of an access shown",
       "access_package_downloaded": "Connection zip downloaded",
+      "access_opened_in_cloudtak": "CloudTAK opened with an access",
       "event_created": "Event created",
       "event_team_invited": "Team invited to an event",
       "event_team_assigned": "Team added to an event",
@@ -1878,6 +1903,9 @@
     "too_many_maps": "Too many maps for one channel.",
     "file_too_large": "This file is larger than this server takes.",
     "mission_locked": "This mission is protected: nothing of it can be shown or changed here.",
-    "mission_read_only": "This mission is read only."
+    "mission_read_only": "This mission is read only.",
+    "cloudtak_off": "CloudTAK is not installed on this server.",
+    "cloudtak_unavailable": "CloudTAK cannot be reached right now: it or the TAK server may be starting. Try again in a moment.",
+    "cloudtak_refused": "CloudTAK refused this access. Try again in a minute; if it goes on, an administrator can see why in the server's log."
   }
 }

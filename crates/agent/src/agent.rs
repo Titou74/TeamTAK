@@ -226,6 +226,9 @@ impl Agent {
         if parse::env_value(&env, "VIDEO").is_some_and(|v| parse::is_on(&v)) {
             expected.extend(VIDEO_SERVICES.iter().map(|s| s.to_string()));
         }
+        if parse::env_value(&env, "CLOUDTAK").is_some_and(|v| parse::is_on(&v)) {
+            expected.extend(CLOUDTAK_SERVICES.iter().map(|s| s.to_string()));
+        }
         let containers = match docker::project_containers(self.docker.as_ref(), &self.config.project).await {
             Ok(described) => {
                 let mut containers = docker::describe(self.docker.as_ref(), &described).await;
@@ -543,6 +546,20 @@ pub mod tests {
         let report = agent.report().await;
         assert!(report.containers.expected.contains(&"mediamtx".to_string()));
         assert!(!report.containers.expected.contains(&"mailpit".to_string()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn cloudtak_is_expected_when_it_is_installed() {
+        let docker = Arc::new(FakeDocker { leaky_filter: true, ..Default::default() });
+        let (agent, root) = test_agent(docker.clone(), "cloudtak");
+        for (env, installed) in [("MODE=production\nCLOUDTAK=on\n", true), ("MODE=production\nCLOUDTAK=off\n", false), ("MODE=production\n", false)] {
+            std::fs::write(root.join("repo/deploy/.env"), env).unwrap();
+            let report = agent.report().await;
+            for service in CLOUDTAK_SERVICES {
+                assert_eq!(report.containers.expected.contains(&service.to_string()), installed, "{service} with {env:?}");
+            }
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 

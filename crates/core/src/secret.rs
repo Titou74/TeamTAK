@@ -45,6 +45,12 @@ impl SecretBox {
         &self.mac_key
     }
 
+    /// A password made from the application secret, always the same for a `purpose`: for an
+    /// account of the platform's own, which no table has to hold.
+    pub fn derived_password(&self, purpose: &str) -> String {
+        crate::login::hash_code(&self.mac_key, "derived-password", purpose)[..40].to_string()
+    }
+
     /// Encrypts `plain`. `context` is authenticated with it (a column name, for example), so a
     /// value copied into another column does not decrypt.
     pub fn seal(&self, context: &str, plain: &[u8]) -> String {
@@ -109,6 +115,16 @@ mod tests {
         tampered.push(if sealed.ends_with('A') { 'B' } else { 'A' });
         assert!(b.open("c", &tampered).is_err());
         assert!(matches!(b.open("c", "nonsense"), Err(SecretError::Malformed)));
+    }
+
+    #[test]
+    fn a_derived_password_follows_the_secret_and_the_purpose() {
+        let b = SecretBox::new(b"k");
+        let password = b.derived_password("cloudtak");
+        assert_eq!(password.len(), 40);
+        assert_eq!(password, SecretBox::new(b"k").derived_password("cloudtak"));
+        assert_ne!(password, b.derived_password("another"));
+        assert_ne!(password, SecretBox::new(b"other").derived_password("cloudtak"));
     }
 
     #[test]
