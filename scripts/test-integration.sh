@@ -13,7 +13,7 @@
 # tests/monitoring.rs (the host agent, alerts, connected devices, the
 # audit log, backups), tests/tak_admin.rs (TAK Server's administration pages) and, when
 # VIDEO=on, tests/video.rs (the video server, with ffmpeg devices in containers). tests/cloudtak.rs
-# opens CloudTAK when CLOUDTAK=on, and checks that nothing of it shows when it is off. One of
+# signs in to CloudTAK when CLOUDTAK=on, and checks that nothing of it shows when it is off. One of
 # the event tests stops and restarts the platform's container; the monitoring tests stop
 # the reverse proxy for a minute, stop and restart the mail catcher, ask its registry for its
 # image (and move to it, the day a newer one is served), and write (then delete) two small

@@ -341,12 +341,6 @@ async fn access_context(state: &SharedState, access_id: Uuid, account: &Account)
     Ok((access, ctx, r))
 }
 
-/// An access the caller may use, with its team; not found for anybody else.
-pub(crate) async fn access_to_use(state: &SharedState, access_id: Uuid, account: &Account) -> ApiResult<(Access, Team)> {
-    let (access, ctx, _) = access_context(state, access_id, account).await?;
-    Ok((access, ctx.team))
-}
-
 #[derive(Serialize, sqlx::FromRow)]
 struct CertificateView {
     fingerprint: String,
@@ -577,9 +571,6 @@ pub async fn regenerate_access(
         .await?;
         cloudtak::note_regenerated(&mut tx, &access.username).await?;
         tx.commit().await?;
-        if let Some(cloudtak) = &state.cloudtak {
-            cloudtak.wake();
-        }
 
         // Revocations and the new password are applied now.
         let report = state.reconciler.run_locked(Trigger::Change).await.map_err(|_| ApiError::Internal)?;
@@ -596,6 +587,9 @@ pub async fn regenerate_access(
         if !report.directory_reachable {
             return Err(ApiError::DirectoryUnavailable);
         }
+    }
+    if let Some(cloudtak) = &state.cloudtak {
+        cloudtak.forget_now(&state, &access.username).await;
     }
     tracing::info!(username = %access.username, by = %account.email, "access regenerated");
     let details = Details::new().text(Detail::Kind, &access.kind);

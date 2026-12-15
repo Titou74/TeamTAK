@@ -1,7 +1,9 @@
 //! CloudTAK, a TAK client in the browser, when it is installed (`CLOUDTAK=on`).
 //!
 //! CloudTAK is another project's program, run unmodified in containers of its own: the platform
-//! only calls its HTTP API, over the Docker network. Here:
+//! only calls its HTTP API, over the Docker network. People sign in to it themselves, with the
+//! username and password of the access they choose on their team's page, which links to it: CloudTAK
+//! has TAK Server check them. Here:
 //!
 //! - **its first configuration** ([`CloudTak::settle`]): CloudTAK needs TAK Server's addresses, a
 //!   certificate TAK Server knows as administrator, and a TAK account that becomes its own
@@ -9,25 +11,14 @@
 //!   it has them it takes them from anybody, which is why Caddy lets nobody send them from
 //!   outside (`deploy/caddy/cloudtak.caddy`). The settings are sent again at each start of the
 //!   platform, so that a renewed certificate or a changed address follows;
-//! - **opening it with an access** ([`open`]): somebody in several teams has several accounts, so
-//!   they choose one on a team's page. The platform signs in to CloudTAK with the access's
-//!   password, which never reaches the browser, and keeps the session a minute under a one-time
-//!   code. The browser opens a small page of the platform on CloudTAK's own address
-//!   ([`handover_page`], under `/teamtak/`), trades the code for the session
-//!   ([`handover_session`]) and stores it where CloudTAK's pages look for it;
 //! - **what CloudTAK must forget** ([`note_removed`], [`note_regenerated`]): its sessions and
-//!   data belong to the TAK username and outlive the password and the certificates.
+//!   data belong to the TAK username and outlive the password and the certificates
+//!   ([`CloudTak::forget_now`]).
 
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, RwLock};
+use std::time::Duration;
 
-use axum::extract::{Path, Query, State};
-use axum::http::header::CONTENT_TYPE;
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
-use axum::Json;
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -35,18 +26,10 @@ use sqlx::PgPool;
 use teamtak_core::maps::SUGGESTIONS;
 use teamtak_core::reconcile::DesiredAccount;
 use teamtak_core::secret::SecretBox;
-use teamtak_core::{random_string, UNAMBIGUOUS};
 use time::OffsetDateTime;
 use tokio::sync::Notify;
-use uuid::Uuid;
 
-use crate::accesses::access_to_use;
-use crate::audit::{self, AuditAction, Detail, Details, Target};
-use crate::auth::CurrentAccount;
 use crate::config::{CloudTakConfig, Config};
-use crate::error::{ApiError, ApiResult};
-use crate::locale;
-use crate::reconciler::PASSWORD_CONTEXT;
 use crate::state::SharedState;
 
 /// The TAK account that administers CloudTAK, and the name on the certificate CloudTAK shows TAK
@@ -54,21 +37,13 @@ use crate::state::SharedState;
 /// reconciliation never revokes its certificates.
 pub const ACCOUNT: &str = "teamtak-cloudtak";
 
-/// How long the browser has to fetch the session opened for it.
-const HANDOVER_TTL: Duration = Duration::from_secs(60);
-/// Length of the one-time code of a hand-over.
-const HANDOVER_CODE_LEN: usize = 40;
-/// CloudTAK's first sign-in of an access enrolls a certificate with TAK Server.
+/// Its administrator's first sign-in enrolls a certificate with TAK Server.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// How often CloudTAK is looked at, once it works and until then.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 const RETRY_EVERY: Duration = Duration::from_secs(10);
-
-/// Hours a sign-in holds without CloudTAK being opened. CloudTAK's own value is 30 days; opening
-/// it again from a team's page asks nothing, so it can be short.
-const SESSION_HOURS: i64 = 72;
-/// Hours a session token holds; CloudTAK's pages renew it by themselves.
-const TOKEN_HOURS: i64 = 12;
+/// How long the regeneration of an access waits for CloudTAK to close its sessions.
+const FORGET_WITHIN: Duration = Duration::from_secs(10);
 
 /// Where CloudTAK's map opens for somebody new: France, like the base maps it is given.
 const MAP_CENTER: &str = "2.5,46.6";
@@ -98,54 +73,6 @@ impl From<sqlx::Error> for CloudTakError {
     }
 }
 
-impl From<CloudTakError> for ApiError {
-    fn from(e: CloudTakError) -> Self {
-        tracing::warn!(error = %e, "CloudTAK call failed");
-        match e {
-            CloudTakError::Unavailable(_) => ApiError::CloudTakUnavailable,
-            CloudTakError::Refused { .. } => ApiError::CloudTakRefused,
-            CloudTakError::Database(_) => ApiError::Internal,
-        }
-    }
-}
-
-/// A session of CloudTAK, as it gives it at sign-in and as its pages store it.
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Session {
-    token: String,
-    refresh: String,
-    /// The TAK username.
-    email: String,
-    session: String,
-}
-
-/// The browser a session is opened for, as CloudTAK lists it to the person.
-#[derive(Debug, Clone, Default)]
-pub struct Browser {
-    pub user_agent: String,
-    pub ip: String,
-}
-
-/// Sessions waiting for the browser they were opened for, by one-time code.
-#[derive(Default)]
-struct Handovers(Mutex<HashMap<String, (Session, Instant)>>);
-
-impl Handovers {
-    fn put(&self, session: Session, now: Instant) -> String {
-        let code = random_string(HANDOVER_CODE_LEN, UNAMBIGUOUS);
-        let mut waiting = self.0.lock().unwrap();
-        waiting.retain(|_, (_, at)| now.duration_since(*at) < HANDOVER_TTL);
-        waiting.insert(code.clone(), (session, now));
-        code
-    }
-
-    /// The session of a code, once, while it holds.
-    fn take(&self, code: &str, now: Instant) -> Option<Session> {
-        let (session, at) = self.0.lock().unwrap().remove(code)?;
-        (now.duration_since(at) < HANDOVER_TTL).then_some(session)
-    }
-}
-
 /// What the administration shows of CloudTAK.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Status {
@@ -170,7 +97,6 @@ pub struct CloudTak {
     tak_enroll_url: String,
     password: String,
     password_tag: String,
-    handovers: Handovers,
     status: RwLock<Status>,
     /// The certificate files as last sent to CloudTAK since the platform started, with the rest of
     /// its configuration: sent again when they change (a certificate renewed by install.sh).
@@ -197,7 +123,6 @@ impl CloudTak {
             tak_enroll_url: config.tak.enroll_url.clone(),
             password_tag: secrets.password_tag(ACCOUNT, &password),
             password,
-            handovers: Handovers::default(),
             status: RwLock::default(),
             sent: Mutex::default(),
             work: tokio::sync::Mutex::new(()),
@@ -217,11 +142,6 @@ impl CloudTak {
 
     pub fn status(&self) -> Status {
         self.status.read().unwrap().clone()
-    }
-
-    /// Has CloudTAK looked at now, without waiting for its turn.
-    pub fn wake(&self) {
-        self.wake.notify_one();
     }
 
     async fn call(&self, method: Method, path: &str, token: Option<&str>, body: Option<Value>) -> Result<Value, CloudTakError> {
@@ -250,20 +170,6 @@ impl CloudTak {
         answer(status, &text)
     }
 
-    /// Opens a session with a TAK account, as CloudTAK's sign-in page does. CloudTAK checks the
-    /// password with TAK Server, and enrolls a certificate when it holds no valid one.
-    pub async fn sign_in(&self, username: &str, password: &str, browser: &Browser) -> Result<Session, CloudTakError> {
-        let mut request = self.http.post(format!("{}/api/login", self.api_url));
-        if !browser.user_agent.is_empty() {
-            request = request.header("user-agent", &browser.user_agent);
-        }
-        if !browser.ip.is_empty() {
-            request = request.header("x-forwarded-for", &browser.ip);
-        }
-        let answer = self.send(request, None, Some(json!({ "username": username, "password": password }))).await?;
-        serde_json::from_value(answer).map_err(|e| CloudTakError::Unavailable(format!("unexpected answer to a sign-in: {e}")))
-    }
-
     /// Whether CloudTAK was given its configuration. It says so to anybody while it was not, and
     /// asks for a session afterwards.
     async fn is_configured(&self) -> Result<bool, CloudTakError> {
@@ -286,18 +192,23 @@ impl CloudTak {
         }
     }
 
+    /// Signs in as CloudTAK's administrator; returns the token of that session. CloudTAK has TAK
+    /// Server check the password, as for anybody.
     async fn administrator(&self) -> Result<String, CloudTakError> {
-        Ok(self.sign_in(ACCOUNT, &self.password, &Browser::default()).await?.token)
+        let credentials = json!({ "username": ACCOUNT, "password": self.password });
+        let session = self.call(Method::POST, "/api/login", None, Some(credentials)).await?;
+        let token = session["token"].as_str().map(str::to_string);
+        token.ok_or_else(|| CloudTakError::Unavailable("no token in CloudTAK's answer to a sign-in".to_string()))
     }
 
     /// Looks at CloudTAK and brings it to what the platform wants: configured, with the
     /// platform's settings, and rid of what it must forget.
-    async fn settle(&self, db: &PgPool) -> Result<(), CloudTakError> {
+    async fn settle(&self, state: &SharedState) -> Result<(), CloudTakError> {
         let _guard = self.work.lock().await;
         let configured = self.is_configured().await?;
-        let settings = self.send_configuration(db, configured).await;
+        let settings = self.send_configuration(&state.db, configured).await;
         // Whatever became of the settings: an expired certificate must not keep old sessions open.
-        let forgotten = if configured || settings.is_ok() { self.clean_up(db, None).await } else { Ok(()) };
+        let forgotten = if configured || settings.is_ok() { self.clean_up(state, None).await } else { Ok(()) };
         settings.and(forgotten)
     }
 
@@ -344,11 +255,10 @@ impl CloudTak {
             None => self.administrator().await?,
         };
         let settings = json!({
-            // A passkey would open CloudTAK without the platform, and after the access is
-            // regenerated.
+            // A passkey would still open CloudTAK once the access is regenerated.
             "passkey::enabled": false,
-            "login::token::expiry": TOKEN_HOURS,
-            "login::refresh::expiry": SESSION_HOURS,
+            // CloudTAK asks for a "Username or Email": only the access's username works.
+            "login::username": "Username",
             // The two links of its sign-in page lead where accounts and passwords really are.
             "login::signup": self.platform_url,
             "login::forgot": self.platform_url,
@@ -391,13 +301,18 @@ impl CloudTak {
 
     /// Has CloudTAK forget what it must of every access, or of `only` this one. One that fails
     /// does not hold the others back; the first failure is returned.
-    async fn clean_up(&self, db: &PgPool, only: Option<&str>) -> Result<(), CloudTakError> {
+    async fn clean_up(&self, state: &SharedState, only: Option<&str>) -> Result<(), CloudTakError> {
+        let db = &state.db;
+        // Not in the middle of a regeneration: closed before TAK Server refuses the old password,
+        // a session could be opened again with it.
+        let pass = state.reconciler.exclusive().await;
         let due: Vec<(String, bool, OffsetDateTime)> = sqlx::query_as(
             "SELECT username, erase, requested_at FROM cloudtak_cleanups WHERE $1::text IS NULL OR username = $1 ORDER BY requested_at",
         )
         .bind(only)
         .fetch_all(db)
         .await?;
+        drop(pass);
         if due.is_empty() {
             return Ok(());
         }
@@ -442,42 +357,21 @@ impl CloudTak {
         Ok(())
     }
 
-    /// Signs in with an access for a browser; returns the address that browser must open.
-    /// `password_enc` is the password as the database holds it, to see that it is still the one.
-    pub async fn open_for(
-        &self,
-        db: &PgPool,
-        username: &str,
-        (password, password_enc): (&str, &str),
-        browser: &Browser,
-        language: &str,
-    ) -> Result<String, CloudTakError> {
-        {
-            // Before anything gives the username a valid certificate again: an older session of
-            // it would come back to life.
+    /// Has CloudTAK close at once what was opened with an access that was just regenerated, before
+    /// anybody gets its new password: signing in with it gives the username a valid certificate
+    /// again, and brings older sessions back to life. What cannot be done now is tried again by
+    /// [`run_periodically`].
+    pub async fn forget_now(&self, state: &SharedState, username: &str) {
+        let forget = async {
             let _guard = self.work.lock().await;
-            self.clean_up(db, Some(username)).await?;
+            self.clean_up(state, Some(username)).await
+        };
+        match tokio::time::timeout(FORGET_WITHIN, forget).await {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => tracing::warn!(username, error = %e, "CloudTAK's sessions not closed yet"),
+            Err(_) => tracing::warn!(username, "CloudTAK's sessions not closed yet: it takes too long"),
         }
-        let session = self.sign_in(username, password, browser).await?;
-        // Regenerated or removed while CloudTAK was signing in, which takes seconds the first time:
-        // its sessions may have been closed before this one existed. After this check, they are
-        // closed with this one among them.
-        let (current,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM tak_accesses WHERE username = $1 AND password_enc = $2)
-                AND NOT EXISTS (SELECT 1 FROM cloudtak_cleanups WHERE username = $1)",
-        )
-        .bind(username)
-        .bind(password_enc)
-        .fetch_one(db)
-        .await?;
-        if !current {
-            self.call(Method::DELETE, &format!("/api/user/{username}/session/{}", session.session), Some(&session.token), None)
-                .await?;
-            return Err(CloudTakError::Unavailable(format!("{username} changed while CloudTAK was signing in")));
-        }
-        let code = self.handovers.put(session, Instant::now());
-        // After the #, the code stays in the browser: no server and no log sees it.
-        Ok(format!("{}/teamtak/open?lang={}#{code}", self.public_url, locale::resolve(language)))
+        self.wake.notify_one();
     }
 }
 
@@ -526,7 +420,7 @@ fn is_google(url: &str) -> bool {
 pub async fn run_periodically(state: SharedState) {
     let Some(cloudtak) = state.cloudtak.clone() else { return };
     loop {
-        let outcome = cloudtak.settle(&state.db).await;
+        let outcome = cloudtak.settle(&state).await;
         let version = match &outcome {
             Ok(()) => {
                 cloudtak.call(Method::GET, "/api", None, None).await.ok().and_then(|v| v["version"].as_str().map(str::to_string))
@@ -576,98 +470,9 @@ async fn note(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, username: &str, er
     Ok(())
 }
 
-// -------------------------------------------------------------------------------- the API
-
-/// `POST /api/accesses/{id}/cloudtak`: opens CloudTAK with an access the caller may use. The
-/// answer is the address the browser must open, good for a minute and for one visit.
-pub async fn open(
-    State(state): State<SharedState>,
-    CurrentAccount(account): CurrentAccount,
-    Path(access_id): Path<Uuid>,
-    headers: HeaderMap,
-) -> ApiResult<Json<Value>> {
-    let (access, team) = access_to_use(&state, access_id, &account).await?;
-    let cloudtak = state.cloudtak.as_ref().ok_or(ApiError::CloudTakOff)?;
-    team.require_active()?;
-    let password = state.secrets.open_string(PASSWORD_CONTEXT, &access.password_enc)?;
-    let browser = Browser {
-        user_agent: headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string(),
-        ip: audit::request_ip(),
-    };
-    let url =
-        cloudtak.open_for(&state.db, &access.username, (&password, &access.password_enc), &browser, &account.language).await?;
-    tracing::info!(username = %access.username, by = %account.email, "CloudTAK opened");
-    let details = Details::new().text(Detail::Kind, &access.kind);
-    audit::record(
-        &state.db,
-        audit::Actor::Account(&account),
-        AuditAction::AccessOpenedInCloudTak,
-        Target::in_team(&team, &access.username),
-        details,
-    )
-    .await;
-    Ok(Json(json!({ "url": url })))
-}
-
-#[derive(Deserialize, Default)]
-pub struct HandoverQuery {
-    #[serde(default)]
-    lang: String,
-}
-
-/// `GET /api/cloudtak/open`, which browsers see as `/teamtak/open` on CloudTAK's address.
-pub async fn handover_page(State(state): State<SharedState>, Query(query): Query<HandoverQuery>) -> Response {
-    if state.cloudtak.is_none() {
-        return ApiError::NotFound.into_response();
-    }
-    let page = locale::cloudtak_page(&query.lang, &state.config.public_url);
-    ([(CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
-}
-
-/// `GET /api/cloudtak/open.js`: what that page runs.
-pub async fn handover_script(State(state): State<SharedState>) -> Response {
-    if state.cloudtak.is_none() {
-        return ApiError::NotFound.into_response();
-    }
-    ([(CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("cloudtak/open.js")).into_response()
-}
-
-#[derive(Deserialize)]
-pub struct HandoverBody {
-    code: String,
-}
-
-/// `POST /api/cloudtak/session`: the session of a one-time code. Whoever has the code is the
-/// browser it was given to: CloudTAK's address may not share the platform's cookie.
-pub async fn handover_session(State(state): State<SharedState>, Json(body): Json<HandoverBody>) -> ApiResult<Json<Session>> {
-    let cloudtak: &Arc<CloudTak> = state.cloudtak.as_ref().ok_or(ApiError::NotFound)?;
-    cloudtak.handovers.take(&body.code, Instant::now()).map(Json).ok_or(ApiError::NotFound)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn session(username: &str) -> Session {
-        Session { token: "t".into(), refresh: "r".into(), email: username.into(), session: "s".into() }
-    }
-
-    #[test]
-    fn a_session_is_handed_over_once_and_within_a_minute() {
-        let handovers = Handovers::default();
-        let start = Instant::now();
-        let code = handovers.put(session("alpha-shared"), start);
-        assert_eq!(code.len(), HANDOVER_CODE_LEN);
-        assert!(handovers.take("another", start).is_none());
-        assert_eq!(handovers.take(&code, start + Duration::from_secs(5)).unwrap().email, "alpha-shared");
-        assert!(handovers.take(&code, start + Duration::from_secs(6)).is_none(), "a code serves once");
-
-        let late = handovers.put(session("alpha-shared"), start);
-        assert!(handovers.take(&late, start + HANDOVER_TTL).is_none(), "nor after a minute");
-        handovers.put(session("bravo-shared"), start);
-        handovers.put(session("bravo-shared"), start + HANDOVER_TTL);
-        assert_eq!(handovers.0.lock().unwrap().len(), 1, "what nobody fetched does not pile up");
-    }
 
     #[test]
     fn an_answer_says_whether_to_wait_or_to_give_up() {

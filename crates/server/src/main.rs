@@ -249,11 +249,6 @@ fn api_router(state: SharedState) -> Router {
         .route("/accesses/{id}", get(accesses::access_detail).delete(accesses::delete_access))
         .route("/accesses/{id}/package/{form}", get(accesses::access_package))
         .route("/accesses/{id}/regenerate", post(accesses::regenerate_access))
-        .route("/accesses/{id}/cloudtak", post(cloudtak::open))
-        // Reached by browsers on CloudTAK's own address, under /teamtak/ (deploy/caddy/cloudtak.caddy).
-        .route("/cloudtak/open", get(cloudtak::handover_page))
-        .route("/cloudtak/open.js", get(cloudtak::handover_script))
-        .route("/cloudtak/session", post(cloudtak::handover_session))
         .route("/admin/teams", get(admin::list_teams).post(admin::create_virtual_team))
         .route("/admin/teams/{id}", patch(admin::update_team))
         .route("/admin/teams/{id}/decision", post(admin::decide_team))

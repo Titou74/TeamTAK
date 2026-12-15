@@ -170,10 +170,6 @@
       "notCreated": "No access yet",
       "create": "Create the access",
       "connect": "Connect a device",
-      "cloudtak": "Open in CloudTAK",
-      "cloudtakOpening": "Opening CloudTAK…",
-      "cloudtakHelp": "CloudTAK shows the team's map in the browser, with nothing to install. A browser holds one access at a time: opening CloudTAK with another one replaces the first.",
-      "cloudtakShared": "With the team access, everyone who opens CloudTAK is one and the same contact on the map.",
       "certificates_one": "{{count}} active certificate, expires {{relative}}",
       "certificates_other": "{{count}} active certificates, first expiry {{relative}}",
       "noCertificate": "no device connected yet",
@@ -240,7 +236,8 @@
     "tabs": {
       "qr": "QR code",
       "zip": "Zip file",
-      "manual": "Username and password"
+      "manual": "Username and password",
+      "cloudtak": "CloudTAK"
     },
     "qr": {
       "atakTitle": "ATAK (Android)",
@@ -269,6 +266,14 @@
       "hide": "Hide the password",
       "help": "For a manual setup: add a TAK server with this address and port over SSL, tick “Enroll for client certificate”, and enter the username and password.",
       "alternativeHelp": "If port {{port}} is blocked on the device's network, use one of the alternative ports instead."
+    },
+    "cloudtak": {
+      "intro": "CloudTAK shows the team's map in the browser, with nothing to install. Open it, then sign in with this username and password.",
+      "address": "CloudTAK address",
+      "open": "Open CloudTAK",
+      "mobile": "In the CloudTAK app for phones, choose “Manual Entry” the first time and enter this address, then sign in the same way.",
+      "switch": "A browser holds one account at a time: to use another access, sign out of CloudTAK first.",
+      "shared": "With the team access, everyone who opens CloudTAK is one and the same contact on the map."
     },
     "certificates": {
       "none": "No certificate issued yet.",
@@ -1370,14 +1375,14 @@
     "cloudtak": {
       "title": "CloudTAK",
       "notInstalled": "Not installed on this server",
-      "about": "CloudTAK is a TAK client in the browser. Once installed, people open it from their team's page with the access they choose, without typing a password.",
+      "about": "CloudTAK is a TAK client in the browser. Once installed, each access on the team pages links to it, with the username and password to sign in with.",
       "addHelp": "To add it, run this command on the server, in TeamTAK's folder. It asks for CloudTAK's name, and can be run again without harm. With a domain name, first add a DNS record for CloudTAK, cloudtak.<your domain> for example, pointing to this server.",
       "addLabel": "Copy the command that adds CloudTAK",
       "addEffect": "CloudTAK needs about 1 GB of memory and 7 GB of disk more. TAK Server restarts once while it is added: its clients are disconnected for about a minute.",
       "ready": "Working · version {{version}}",
       "notReady": "Not ready",
       "address": "Address",
-      "help": "People open it from their team's page, with one of their accesses. TeamTAK configures it by itself and looks at it every minute."
+      "help": "People reach it from their team's page and sign in with one of their accesses. TeamTAK configures it by itself and looks at it every minute."
     },
     "certs": {
       "title": "Certificates",
@@ -1676,7 +1681,6 @@
       "access_removed": "TAK access removed",
       "access_credentials_viewed": "Credentials and QR codes of an access shown",
       "access_package_downloaded": "Connection zip downloaded",
-      "access_opened_in_cloudtak": "CloudTAK opened with an access",
       "event_created": "Event created",
       "event_team_invited": "Team invited to an event",
       "event_team_assigned": "Team added to an event",
@@ -1903,9 +1907,6 @@
     "too_many_maps": "Too many maps for one channel.",
     "file_too_large": "This file is larger than this server takes.",
     "mission_locked": "This mission is protected: nothing of it can be shown or changed here.",
-    "mission_read_only": "This mission is read only.",
-    "cloudtak_off": "CloudTAK is not installed on this server.",
-    "cloudtak_unavailable": "CloudTAK cannot be reached right now: it or the TAK server may be starting. Try again in a moment.",
-    "cloudtak_refused": "CloudTAK refused this access. Try again in a minute; if it goes on, an administrator can see why in the server's log."
+    "mission_read_only": "This mission is read only."
   }
 }

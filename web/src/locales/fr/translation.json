@@ -173,10 +173,6 @@
       "notCreated": "Pas encore d'accès",
       "create": "Créer l'accès",
       "connect": "Connecter un appareil",
-      "cloudtak": "Ouvrir dans CloudTAK",
-      "cloudtakOpening": "Ouverture de CloudTAK…",
-      "cloudtakHelp": "CloudTAK affiche la carte de l'équipe dans le navigateur, sans rien installer. Un navigateur garde un seul accès à la fois : ouvrir CloudTAK avec un autre remplace le premier.",
-      "cloudtakShared": "Avec l'accès de l'équipe, toutes les personnes qui ouvrent CloudTAK sont un seul et même contact sur la carte.",
       "certificates_one": "{{count}} certificat actif, expire {{relative}}",
       "certificates_many": "{{count}} certificats actifs, première expiration {{relative}}",
       "certificates_other": "{{count}} certificats actifs, première expiration {{relative}}",
@@ -248,7 +244,8 @@
     "tabs": {
       "qr": "QR code",
       "zip": "Fichier zip",
-      "manual": "Identifiant et mot de passe"
+      "manual": "Identifiant et mot de passe",
+      "cloudtak": "CloudTAK"
     },
     "qr": {
       "atakTitle": "ATAK (Android)",
@@ -277,6 +274,14 @@
       "hide": "Masquer le mot de passe",
       "help": "Pour une configuration manuelle : ajoutez un serveur TAK avec cette adresse et ce port en SSL, cochez « Enroll for client certificate », puis saisissez l'identifiant et le mot de passe.",
       "alternativeHelp": "Si le port {{port}} est bloqué sur le réseau de l'appareil, utilisez plutôt l'un des ports alternatifs."
+    },
+    "cloudtak": {
+      "intro": "CloudTAK affiche la carte de l'équipe dans le navigateur, sans rien installer. Ouvrez-le, puis connectez-vous avec cet identifiant et ce mot de passe.",
+      "address": "Adresse de CloudTAK",
+      "open": "Ouvrir CloudTAK",
+      "mobile": "Dans l'application CloudTAK pour téléphone, choisissez « Manual Entry » la première fois et saisissez cette adresse, puis connectez-vous de la même façon.",
+      "switch": "Un navigateur garde un seul compte à la fois : pour utiliser un autre accès, déconnectez-vous d'abord de CloudTAK.",
+      "shared": "Avec l'accès de l'équipe, toutes les personnes qui ouvrent CloudTAK sont un seul et même contact sur la carte."
     },
     "certificates": {
       "none": "Aucun certificat émis pour l'instant.",
@@ -1414,14 +1419,14 @@
     "cloudtak": {
       "title": "CloudTAK",
       "notInstalled": "Pas installé sur ce serveur",
-      "about": "CloudTAK est un client TAK dans le navigateur. Une fois installé, il s'ouvre depuis la page d'une équipe, avec l'accès choisi, sans mot de passe à saisir.",
+      "about": "CloudTAK est un client TAK dans le navigateur. Une fois installé, chaque accès des pages d'équipe y mène, avec l'identifiant et le mot de passe pour se connecter.",
       "addHelp": "Pour l'ajouter, lancez cette commande sur le serveur, dans le dossier de TeamTAK. Elle demande le nom de CloudTAK et peut être relancée sans risque. Avec un nom de domaine, ajoutez d'abord un enregistrement DNS pour CloudTAK, par exemple cloudtak.<votre domaine>, qui pointe vers ce serveur.",
       "addLabel": "Copier la commande qui ajoute CloudTAK",
       "addEffect": "CloudTAK demande environ 1 Go de mémoire et 7 Go de disque en plus. TAK Server redémarre une fois pendant l'ajout : ses clients sont déconnectés une minute environ.",
       "ready": "En service · version {{version}}",
       "notReady": "Pas prêt",
       "address": "Adresse",
-      "help": "Il s'ouvre depuis la page d'une équipe, avec un de ses accès. TeamTAK le configure lui-même et le vérifie toutes les minutes."
+      "help": "On y va depuis la page de son équipe et on s'y connecte avec un de ses accès. TeamTAK le configure lui-même et le vérifie toutes les minutes."
     },
     "certs": {
       "title": "Certificats",
@@ -1736,7 +1741,6 @@
       "access_removed": "Accès TAK supprimé",
       "access_credentials_viewed": "Identifiants et QR codes d'un accès affichés",
       "access_package_downloaded": "Zip de connexion téléchargé",
-      "access_opened_in_cloudtak": "CloudTAK ouvert avec un accès",
       "event_created": "Événement créé",
       "event_team_invited": "Équipe invitée à un événement",
       "event_team_assigned": "Équipe ajoutée à un événement",
@@ -1963,9 +1967,6 @@
     "too_many_maps": "Trop de cartes pour un seul canal.",
     "file_too_large": "Ce fichier dépasse la taille acceptée par ce serveur.",
     "mission_locked": "Cette mission est protégée : rien d'elle ne peut être affiché ni modifié ici.",
-    "mission_read_only": "Cette mission est en lecture seule.",
-    "cloudtak_off": "CloudTAK n'est pas installé sur ce serveur.",
-    "cloudtak_unavailable": "CloudTAK est injoignable pour le moment : lui ou le serveur TAK est peut-être en train de démarrer. Réessayez dans un instant.",
-    "cloudtak_refused": "CloudTAK a refusé cet accès. Réessayez dans une minute ; si cela continue, un administrateur peut en voir la raison dans le journal du serveur."
+    "mission_read_only": "Cette mission est en lecture seule."
   }
 }

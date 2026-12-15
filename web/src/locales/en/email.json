@@ -5,15 +5,6 @@
   },
   "datetime_format": "[year]-[month]-[day] [hour]:[minute] UTC",
   "decimal_separator": ".",
-  "cloudtak_page": {
-    "title": "Opening CloudTAK",
-    "opening": "Opening CloudTAK…",
-    "expired": "This link has already been used or is too old. Open CloudTAK again from your team's page.",
-    "blocked": "Another CloudTAK tab still holds the previous account. Close every CloudTAK tab, then open it again from your team's page.",
-    "failed": "CloudTAK could not be opened. Try again from your team's page.",
-    "noscript": "CloudTAK needs JavaScript.",
-    "back": "Back to TeamTAK"
-  },
   "login_code": {
     "subject": "Your sign-in code: {{code}}",
     "body": "Hello,\n\nYour sign-in code for TeamTAK is:\n\n    {{code}}\n\nIt is valid for {{minutes}} minutes and can be used once. If you did not ask for it, ignore this message: nobody can sign in without the code."

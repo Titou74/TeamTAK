@@ -268,7 +268,7 @@ is not retried; the next event is sent normally.
 
 **Monitoring, Audit log** lists who did what, when, on which team or object, and from which
 address: every state-changing action (requests and approvals, invitations, roles, modes, accesses
-created, regenerated or removed, credentials shown, zips downloaded and CloudTAK opened, events, video streams,
+created, regenerated or removed, credentials shown and zips downloaded, events, video streams,
 map sources and the maps of each channel, team files sent, downloaded and removed), map sources
 that stop or start working, administrator
 sign-ins, visits to [TAK Server's administration](configuration.md#tak-servers-administration) (at

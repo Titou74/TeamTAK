@@ -2,8 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
   CalendarClockIcon,
-  ExternalLinkIcon,
   FolderIcon,
+  GlobeIcon,
   KeyRoundIcon,
   MailIcon,
   MapIcon,
@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
-import { AccessDialog } from "@/components/access-dialog";
+import { AccessDialog, type AccessTab } from "@/components/access-dialog";
 import { PageHeader } from "@/components/app-shell";
 import { ModeBadge, RoleBadge, StatusBadge, VirtualBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -67,16 +67,16 @@ function AccessRow({
   canCreate: boolean;
   onCreate: () => Promise<unknown>;
   onOpen: (access: AccessSummary, title: string) => void;
-  /** Absent when CloudTAK is not installed, or when the team is not active. */
-  onOpenCloudTak?: (access: AccessSummary) => Promise<unknown>;
+  /** Shows how to open CloudTAK with the access. Absent when it is not installed, or the team not active. */
+  onOpenCloudTak?: (access: AccessSummary, title: string) => void;
 }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
 
-  async function run(action: () => Promise<unknown>) {
+  async function create() {
     setPending(true);
     try {
-      await action();
+      await onCreate();
     } finally {
       setPending(false);
     }
@@ -108,9 +108,9 @@ function AccessRow({
       {access ? (
         <div className="flex flex-wrap gap-2">
           {onOpenCloudTak && (
-            <Button key="cloudtak" size="sm" variant="outline" disabled={pending} onClick={() => void run(() => onOpenCloudTak(access))}>
-              <ExternalLinkIcon />
-              {pending ? t("team.access.cloudtakOpening") : t("team.access.cloudtak")}
+            <Button key="cloudtak" size="sm" variant="outline" onClick={() => onOpenCloudTak(access, title)}>
+              <GlobeIcon />
+              {t("access.tabs.cloudtak")}
             </Button>
           )}
           <Button key="open" size="sm" onClick={() => onOpen(access, title)}>
@@ -120,7 +120,7 @@ function AccessRow({
         </div>
       ) : (
         canCreate && (
-          <Button key="create" size="sm" variant="outline" disabled={pending} onClick={() => void run(onCreate)}>
+          <Button key="create" size="sm" variant="outline" disabled={pending} onClick={() => void create()}>
             <PlusIcon />
             {pending ? t("common.working") : t("team.access.create")}
           </Button>
@@ -130,38 +130,10 @@ function AccessRow({
   );
 }
 
-/** Name of the one tab CloudTAK opens in: a browser holds one CloudTAK account at a time. */
-const CLOUDTAK_TAB = "teamtak-cloudtak";
-
-/** Opens CloudTAK with an access, in the tab it already has or in a new one. */
-async function openCloudTak(access: AccessSummary, waiting: string) {
-  // In the click itself: a tab opened once the platform has answered is blocked as a pop-up.
-  const tab = window.open("", CLOUDTAK_TAB);
-  let isNew = false;
-  try {
-    isNew = tab?.location.href === "about:blank";
-    if (isNew && tab) tab.document.body.textContent = waiting;
-  } catch {
-    // The tab already shows CloudTAK, which is another site: its content cannot be read.
-  }
-  try {
-    const { url } = await api.openCloudTak(access.id);
-    if (tab) {
-      tab.location.href = url;
-      tab.focus();
-    } else {
-      window.location.assign(url);
-    }
-  } catch (e) {
-    if (isNew) tab?.close();
-    throw e;
-  }
-}
-
 function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; reload: Reload }) {
   const { t } = useTranslation();
   const notifyError = useNotifyError();
-  const [open, setOpen] = useState<{ id: string; title: string } | null>(null);
+  const [open, setOpen] = useState<{ id: string; title: string; tab?: AccessTab } | null>(null);
   const [label, setLabel] = useState("");
   const [adding, setAdding] = useState(false);
   const { team, accesses, members, permissions } = detail;
@@ -189,10 +161,8 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
   }
 
   const openAccess = (access: AccessSummary, title: string) => setOpen({ id: access.id, title });
-  const withCloudTak = me.cloudtak && team.status === "active";
-  const onOpenCloudTak = withCloudTak
-    ? (access: AccessSummary) => openCloudTak(access, t("team.access.cloudtakOpening")).catch(notifyError)
-    : undefined;
+  const openCloudTak = (access: AccessSummary, title: string) => setOpen({ id: access.id, title, tab: "cloudtak" });
+  const onOpenCloudTak = me.cloudtak_url && team.status === "active" ? openCloudTak : undefined;
   const shared = accesses.find((a) => a.kind === "shared");
   const externals = accesses.filter((a) => a.kind === "external");
   // A leader sees every member's access; a member only their own.
@@ -245,12 +215,6 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
             />
           ))}
         </ul>
-        {withCloudTak && accesses.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {t("team.access.cloudtakHelp")}
-            {shared && <> {t("team.access.cloudtakShared")}</>}
-          </p>
-        )}
         {permissions.create_external_access && (
           <form onSubmit={(e) => void addExternal(e)} className="flex flex-wrap items-end gap-2 border-t pt-4">
             <div className="min-w-52 flex-1 space-y-1.5">
@@ -271,7 +235,14 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
           </form>
         )}
       </CardContent>
-      <AccessDialog accessId={open?.id ?? null} title={open?.title ?? ""} teamId={team.id} onClose={() => setOpen(null)} />
+      <AccessDialog
+        accessId={open?.id ?? null}
+        title={open?.title ?? ""}
+        teamId={team.id}
+        cloudtakUrl={me.cloudtak_url}
+        initialTab={open?.tab}
+        onClose={() => setOpen(null)}
+      />
     </Card>
   );
 }

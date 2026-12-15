@@ -103,15 +103,12 @@ and the same key, which still publishes; only the organisers show it to every gr
 added while the event runs included, and back; the stream of a team that observes is listed to
 every group; the platform's answers to the video server cannot be reached through the web port.
 
-For CloudTAK (`tests/cloudtak.rs`), installed with `--cloudtak on`, they prove that a member opens it
-with their team's access and lands signed in as that access, in the team's channel and no other; that
-the address given to the browser serves once and carries no password; that nobody opens it with an
-access they may not use, nor for a suspended team; that somebody in two teams goes from one account to
-the other; that after an access is regenerated, a session opened before stays dead even once
-CloudTAK is opened again with it, and that removing the access closes the rest; and that nobody
-configures CloudTAK from outside or makes an API token, however the request is written. Without CloudTAK, that the platform
-says so and refuses to open it. What the browser does is not in these tests:
-[A new version of CloudTAK](#a-new-version-of-cloudtak).
+For CloudTAK (`tests/cloudtak.rs`), installed with `--cloudtak on`, they prove that the username and
+password the platform shows a member sign in to CloudTAK, as a plain user, in the team's channel and no
+other, and that somebody in two teams has two accounts, each in its channel; that once an access is
+regenerated, a session opened before stays dead even when somebody signs in at once with the new
+password, and that removing the access closes the rest; and that nobody configures CloudTAK from outside
+or makes an API token, however the request is written. Without CloudTAK, that the platform says so.
 
 For the maps they prove that the catalogue takes an ATAK data package of map sources as it is and
 refuses what is not a map source, a source whose tiles do not come back (with the provider's
@@ -233,23 +230,14 @@ test was handed over), or on a large TAK Server database.
 ## A new version of CloudTAK
 
 CloudTAK's version is written in `deploy/docker-compose.cloudtak.yml` (four images with the same tag).
-The page that opens its session in the browser (`crates/server/src/cloudtak/open.js`) leans on where
-CloudTAK's pages keep theirs, which may change without notice. Before moving to a new version, on a
-local installation with CloudTAK:
+Before moving to a new one, on a local installation with CloudTAK:
 
-1. **Read its changelog** for the sign-in, `docker-compose.yml` and `.env.example` (a new service or
-   variable), and whether the hand-over through `/login#sso=` (dfpc-coe/CloudTAK#2130) is released: it
-   would replace what `open.js` writes.
+1. **Read its changelog** for the sign-in, its administration API (`crates/server/src/cloudtak.rs` calls
+   it), `docker-compose.yml` and `.env.example` (a new service or variable).
 2. **Update an installation that has data**, so that CloudTAK's database migrations run, then run the
    integration tests.
-3. **Open it in a real browser**, which the script does with Chrome, Chromium or Edge:
-
-   ```bash
-   node scripts/check-cloudtak.mjs
-   ```
-
-   It opens CloudTAK from the pages of two teams in turn, in the same tab, and checks that the map comes
-   up signed in as the right access, in its channel, with nothing left of the other.
+3. **Open it in a browser** from a team's page: sign in, see the map and the team's channel, regenerate
+   the access and see the page signed out.
 
 The installer was checked on throwaway installations, in a Debian 13 container running its own Docker
 daemon: an installation of 1.11.1 updated without CloudTAK, then CloudTAK added with the command the

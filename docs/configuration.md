@@ -161,9 +161,8 @@ VIDEO_SRT_PORT=8890
 ## CloudTAK
 
 [CloudTAK](https://github.com/dfpc-coe/CloudTAK) is a TAK client in the browser, made by another
-project (AGPL-3.0) and run unmodified. Installed next to TeamTAK, people open it from their team's
-page, with the access they choose and no password to type
-([how it works](architecture.md#cloudtak)). It is optional, and off unless somebody asks for it.
+project (AGPL-3.0) and run unmodified. Installed next to TeamTAK, each access on the team pages links to
+it, with the username and password to sign in with ([how it works](architecture.md#cloudtak)). It is optional, and off unless somebody asks for it.
 
 **On a new installation**, the install asks whether to install it (no by default; `--cloudtak on`
 without a terminal).
@@ -207,12 +206,12 @@ CLOUDTAK_HOST=cloudtak.tak.example.org
   secrets: CloudTAK's database and file store were created with them.
 
 The platform configures CloudTAK by itself and nobody administers it by hand. What it sets: its
-connection to TAK Server; the base maps IGN (plan and aerial photographs) and OpenTopoMap in place
-of Google's, which come with CloudTAK and call Google's servers against their terms; a sign-in that
-holds 72 hours without use instead of 30 days; no passkeys and no API tokens, which would outlive a
-regenerated access. Its certificate for TAK Server is valid two years, and the monitoring warns before it
-expires: to renew it, delete `deploy/data/tak/certs/teamtak-cloudtak*` and run `./install.sh` again. CloudTAK's video server is not installed:
-videos are watched in ATAK, through TeamTAK's ([Video server](#video-server)).
+connection to TAK Server; the base maps IGN (plan and aerial photographs) and OpenTopoMap in place of
+Google's, which come with CloudTAK and call Google's servers against their terms; the links of its
+sign-in page, which lead to TeamTAK; no passkeys and no API tokens, which would outlive a regenerated
+access. Its certificate for TAK Server is valid two years, and the monitoring warns before it expires: to
+renew it, delete `deploy/data/tak/certs/teamtak-cloudtak*` and run `./install.sh` again. CloudTAK's video
+server is not installed: videos are watched in ATAK, through TeamTAK's ([Video server](#video-server)).
 
 ## Settings fixed at install
 

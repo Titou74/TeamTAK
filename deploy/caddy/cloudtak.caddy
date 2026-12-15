@@ -7,14 +7,6 @@
 
 	# In the order written: the first block that matches answers.
 	route {
-		# TeamTAK's hand-over page: it trades the one-time code the platform gave the browser for
-		# the session the platform opened in CloudTAK. On CloudTAK's address because that is where
-		# CloudTAK's pages look for their session.
-		handle_path /teamtak/* {
-			rewrite * /api/cloudtak{uri}
-			reverse_proxy app:8080
-		}
-
 		# Where CloudTAK's connection to TAK Server is set. Until it is, CloudTAK lets anybody set
 		# it and makes the account sent there its administrator. The platform does it from inside
 		# the network; nobody does from outside, before or after.

@@ -442,38 +442,33 @@ runs unmodified, from the images its project publishes, and TeamTAK only calls i
 Docker network. None of its code is in TeamTAK. It is optional
 ([how to install it](configuration.md#cloudtak)).
 
-**Opening it.** Somebody in several teams has several TAK accounts, so CloudTAK opens from a team's
-page, with one access: the **Open in CloudTAK** button is beside **Connect a device**, on every access
-the person may use. What happens on a click (`crates/server/src/cloudtak.rs`):
+**Opening it.** Somebody in several teams has several TAK accounts, so CloudTAK is reached from a team's
+page, with one access: the **CloudTAK** button beside **Connect a device**, on every access the person
+may use, shows a link to CloudTAK with the username and the password to copy. People sign in on
+CloudTAK's own page. CloudTAK has TAK Server check the password (port 8446) and, the first time,
+enrolls a certificate for that username, as a phone does: TeamTAK lists it among the access's
+certificates and devices. Nothing of this goes through TeamTAK; the audit log records who was shown the
+credentials.
 
-1. The platform signs in to CloudTAK with the access's username and password. CloudTAK checks them
-   with TAK Server (port 8446) and, the first time, enrolls a certificate for that username, as a
-   phone does. TeamTAK then lists it among the access's certificates and devices.
-2. The platform keeps the session it got for a minute, under a one-time code, and answers the
-   browser with an address on CloudTAK's own name: `https://cloudtak.…/teamtak/open#<code>`. What
-   follows the `#` stays in the browser; the password never reaches it.
-3. Caddy serves that page from the platform. Its script trades the code for the session, erases what
-   another account left in this browser, stores the session where CloudTAK's pages look for theirs,
-   and goes to the map.
+The same username and password open CloudTAK's application for phones, which asks for the server's
+address the first time (read in its code, not tried on a phone). It needs HTTPS with a publicly trusted
+certificate, which a production installation has.
 
-The audit log records who opened CloudTAK, and with which access.
+**The limits people see**, said where the link is:
 
-**The limits people see.** The team page says the first two:
-
-- A browser holds one CloudTAK account at a time: opening it with another access replaces the first,
-  and what it had stored in the browser. CloudTAK opens in a tab of its own, which is used again.
+- A browser holds one CloudTAK account at a time: to use another access, sign out of CloudTAK first.
 - Everybody who opens CloudTAK with a shared access is one and the same contact on the map
   (`ANDROID-CloudTAK-<username>`), with one callsign and one set of drawings and settings.
 - The first time, CloudTAK asks for a callsign, a colour and a role.
 
 **What outlives an access.** CloudTAK keeps its own sessions, tied to the TAK username. After
-**Regenerate**, they would work again as soon as anybody opened CloudTAK with the new password:
-somebody who left the team would be back on the map. So the platform has CloudTAK close them all
-before it opens it again for that access; the drawings and settings stay. CloudTAK's API tokens, and the
-connections opened with them, could not be closed this way: Caddy lets nobody make any. When an access is removed,
-CloudTAK deletes everything it keeps of it. What is to be done is noted in the platform's database
-(`cloudtak_cleanups`) with the change itself, and tried again every minute while CloudTAK does not
-answer, or the day it is turned on again.
+**Regenerate**, they would work again as soon as anybody signed in with the new password: somebody who
+left the team would be back on the map. So the platform has CloudTAK close them all as part of the
+regeneration, before it shows the new password; the drawings and settings stay. CloudTAK's API tokens,
+and the connections opened with them, could not be closed this way: Caddy lets nobody make any. When an
+access is removed, CloudTAK deletes everything it keeps of it, within a minute. What is to be done is
+noted in the platform's database (`cloudtak_cleanups`) with the change itself, and tried again while
+CloudTAK does not answer, or the day it is turned on again.
 
 **Its configuration** is the platform's doing, when CloudTAK starts for the first time and again at
 each start of the platform: TAK Server's addresses, a certificate TAK Server knows as administrator

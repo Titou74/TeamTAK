@@ -8,8 +8,8 @@
 #
 # Caddy serves it on an address of its own, CLOUDTAK_URL (caddy/cloudtak.caddy): the web
 # application and its API (cloudtak:5000), and the map tiles (cloudtak-tiles:5002). People reach
-# it from their team's page: the platform signs in for them with the access they choose, and
-# makes CloudTAK's first configuration itself (crates/server/src/cloudtak.rs).
+# it from their team's page, and sign in with the username and password of one of their accesses.
+# The platform makes CloudTAK's first configuration itself (crates/server/src/cloudtak.rs).
 #
 # Everything sits on a network of its own ("cloudtak"), which only Caddy, the platform and TAK
 # Server join: CloudTAK reaches neither the directory nor the databases of TeamTAK. No port is

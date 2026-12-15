@@ -1459,15 +1459,20 @@ the tak.gov licence is not involved. What follows for TeamTAK:
     provider, TAK Server trusting it, and a TAK username passed off as an e-mail address. The way in
     below needs none of that.
 
-**CloudTAK from a team's page — decided by the user on 2026-12-15, built the same day** on v14.17.2. A
-person signed in to TeamTAK opens CloudTAK in a new tab without typing anything, like the
-administrators' *TAK Server* button. How it works is in
+**CloudTAK from a team's page — decided by the user on 2026-12-15, built the same day** on v14.17.2. Each
+access on a team's page links to CloudTAK, with the username and password to copy. How it works is in
 [architecture](architecture.md#cloudtak), how it is installed in
 [configuration](configuration.md#cloudtak).
 
 Decided by the user:
 - **From the team's page, on the account they choose**, not from the top bar: somebody in several teams
   has several accounts.
+- **A link and the credentials, no automatic sign-in for now.** The automatic one was built and worked
+  (commit 7597f6b: TeamTAK signed in for the person and handed the session to the browser through a page of
+  its own on CloudTAK's address). The user preferred the link: simpler, and nothing that leans on where
+  CloudTAK's pages keep their session. To look at again if people ask for it, once
+  dfpc-coe/CloudTAK#2130 is in a release: CloudTAK's sign-in page would then read a session from
+  `/login#sso=<base64url JSON>`.
 - **Optional.** A new installation asks, with a matching option. An update never adds it, unlike the
   video server, which an update turned on: the administration says that it is not installed and gives the
   command that adds it, which can be run again without harm.
@@ -1475,30 +1480,21 @@ Decided by the user:
   which some networks block. Only local mode uses a port.
 
 My choices:
-- **The button is on each access the person may use** (`Action::UseAccess`, the rule of *Connect*), and
-  opening is recorded in the audit log, like credentials shown.
-- **TeamTAK signs in for them**, server to server, with the access's stored password, and hands the
-  session to the browser through a small page of its own on CloudTAK's address, against a one-time code.
-  #2130 also makes CloudTAK's sign-in page read a session from `/login#sso=<base64url JSON>`: once that is
-  in a release, it can replace what `open.js` writes in the browser's storage.
-- **What outlives an access.** Found while building: CloudTAK's sessions belong to the TAK username and only fail while its certificate is refused. After *Regenerate*, they came back to life as
-  soon as anybody opened CloudTAK with the new password, so somebody who had left the team was back on
-  the map. The platform now has CloudTAK close them before it opens it again (`cloudtak_cleanups`), and
-  delete the user when the access is removed. Passkeys and API tokens are off for the same reason.
-- **A session holds 72 hours without use**, not 30 days: opening CloudTAK again asks nothing.
+- **What outlives an access.** Found while building: CloudTAK's sessions belong to the TAK username and
+  only fail while its certificate is refused. After *Regenerate*, they came back to life as soon as
+  anybody signed in with the new password, so somebody who had left the team was back on the map. The
+  platform now has CloudTAK close them within the regeneration (`cloudtak_cleanups`), and delete the user
+  when the access is removed. Passkeys and API tokens are off for the same reason.
 - **The platform configures CloudTAK**, with an account and a certificate of its own, and nobody else
-  administers it: there is no way into CloudTAK's administration yet. Caddy refuses `PATCH /api/server`
-  from outside, since an unconfigured CloudTAK takes its configuration from anybody.
+  administers it. Caddy refuses `PATCH /api/server` from outside, since an unconfigured CloudTAK takes its
+  configuration from anybody. `oidc::enforced` must stay off: it refuses sign-ins with a password.
 - **Base maps**: the three sources TeamTAK suggests for its own catalogue replace Google's.
 - **No by default** in the installer's question: it takes about 1 GB of memory (measured at 1 GB with
   one user, the images being emulated on an arm64 machine) and 7 GB of disk, and needs a DNS record.
 - Its video server is left out: TeamTAK's has the same ports, and CloudTAK's is not needed for the map.
 
 Not checked: a real Let's Encrypt certificate on the second name, an amd64 server, CloudTAK under load,
-Safari and Firefox, a phone's browser.
-
-Possible next, not asked for: a way for TeamTAK's administrators into CloudTAK's administration; the
-platform's map catalogue as CloudTAK's base maps.
+Safari and Firefox, a phone's browser, CloudTAK's application for phones.
 
 - **Not covered by the licence**: CloudTAK's name and logo (no trademark grant: say "includes
   CloudTAK", never present a fork as the official one), and the Google basemaps shipped in its data,

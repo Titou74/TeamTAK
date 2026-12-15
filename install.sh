@@ -51,7 +51,7 @@ Settings (first run only):
   --video <on|off>           The video server (MediaMTX): drones, cameras and phones stream
                              to the teams' channels, and ATAK lists the streams by itself
                              (default: on). Ports 8554/tcp, 1935/tcp and 8890/udp.
-  --cloudtak <on|off>        CloudTAK, a TAK client in the browser, opened from the team pages
+  --cloudtak <on|off>        CloudTAK, a TAK client in the browser, linked from the team pages
                              (default: off). See "CloudTAK" below.
   --cloudtak-host <name>     The name CloudTAK answers on (production; default:
                              cloudtak.<domain>). Needs a DNS record pointing to this machine.
@@ -274,8 +274,8 @@ check_zip_path() {
 explain_cloudtak() {
   local memory
   memory="$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)"
-  say "CloudTAK: a TAK client in the browser. People open it from their team's page, with the"
-  say "access they choose and no password to type. It needs about 1 GB of memory (here: $((memory / 1000000000)) GB in"
+  say "CloudTAK: a TAK client in the browser. Each access on the team pages links to it, with the"
+  say "username and password to sign in with. It needs about 1 GB of memory (here: $((memory / 1000000000)) GB in"
   say "all, TAK Server alone takes 3 to 4) and 7 GB of disk more$([ "$1" != production ] || printf ', and a name of its own')."
 }
 # Asks for the name CloudTAK answers on, in production, into CLOUDTAK_HOST.
@@ -675,7 +675,7 @@ VIDEO_RTSP_PORT=$VIDEO_RTSP_PORT_DEFAULT
 VIDEO_RTMP_PORT=$VIDEO_RTMP_PORT_DEFAULT
 VIDEO_SRT_PORT=$VIDEO_SRT_PORT_DEFAULT
 
-# --- CloudTAK, a TAK client in the browser, opened from the team pages.
+# --- CloudTAK, a TAK client in the browser, linked from the team pages.
 # on: started with the stack; off: not run. Turned on and off with ./install.sh --cloudtak on
 # (or off), at any time.
 CLOUDTAK=$CLOUDTAK

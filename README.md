@@ -97,8 +97,8 @@ to invited addresses: two switches in the settings.
    and its observers theirs, from the event's page.
 
 9. **Open the map in the browser.** With [CloudTAK](https://github.com/dfpc-coe/CloudTAK), an
-   optional service, people open the team's map from the team page, with the access they choose:
-   nothing to install, no password to type ([CloudTAK](docs/configuration.md#cloudtak)).
+   optional service, people see the team's map in the browser, with nothing to install: each access on
+   the team page links to it, with the username and password to sign in with ([CloudTAK](docs/configuration.md#cloudtak)).
 
 The UI and the e-mails are in English and French; other languages are two files away. The UI is
 light or dark like the device it is opened on, and each user can force one in their profile.
@@ -183,7 +183,7 @@ It asks its questions one by one, with the default in brackets (Enter keeps it):
 | Mode | `1`, production |
 | Domain name | `tak.example.org` |
 | Install the video server | `y` by default: drones, cameras and phones stream to the teams' channels ([Video server](docs/configuration.md#video-server)) |
-| Install CloudTAK | `n` by default: a TAK client in the browser, opened from the team pages ([CloudTAK](docs/configuration.md#cloudtak)). If yes, the name it answers on, `cloudtak.tak.example.org` by default. Can be added later |
+| Install CloudTAK | `n` by default: a TAK client in the browser, linked from the team pages ([CloudTAK](docs/configuration.md#cloudtak)). If yes, the name it answers on, `cloudtak.tak.example.org` by default. Can be added later |
 | Ports for TAK clients | `8089` by default; add others, separated by commas, for networks that block 8089, or replace it if another program uses it ([Client ports](docs/configuration.md#client-ports)) |
 | E-mail address of the first administrator | your address |
 | Contact address given to Let's Encrypt | the administrator's by default |
