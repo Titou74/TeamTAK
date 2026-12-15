@@ -1172,18 +1172,26 @@ fi
 
 # Caddy, the video server and CloudTAK's file store read settings mounted as single files: one put
 # in its place by an update stays unseen by a running container, which Compose leaves as it is
-# (same image, same settings). It is restarted when a file it sees differs from this checkout's.
+# (same image, same settings). It is restarted when it has not read this checkout's file.
 #
-# What it sees is read through its own file system, /proc/<pid>/root. docker cp does not say:
-# it follows the mount to the file of the machine, the new one, and finds no difference (1.5.2
-# did that, and left the video server on its previous settings). Outside Linux (Docker
-# Desktop) the container is not a process of this machine, and its mount follows the path:
-# there docker cp reads what the container reads.
-container_sees() { # <container> <path of the file in it>
+# On Linux, what it sees is read through its own file system, /proc/<pid>/root. docker cp does not
+# say: it follows the mount to the file of the machine, the new one, and finds no difference (1.5.2
+# did that, and left the video server on its previous settings).
+#
+# Elsewhere (Docker Desktop or OrbStack on a Mac) the container is not a process of this machine:
+# the dates tell. Its service read the file when the container started, so a file written since is
+# one it has not read. At worst, one written again as it was costs a restart of a few seconds.
+reads_current_file() { # <container> <path of the file in it> <the file of this checkout>
   if [ "$(uname -s)" = Linux ]; then
-    cat "/proc/$(docker inspect -f '{{.State.Pid}}' "$1")/root$2"
+    cat "/proc/$(docker inspect -f '{{.State.Pid}}' "$1")/root$2" 2>/dev/null | cmp -s - "$3"
   else
-    docker cp "$1:$2" - | tar -xOf -
+    local started mark newer=0
+    # 2026-12-15T11:16:09.617762402Z, as touch -t takes it: 202612151116.09
+    started="$(docker inspect -f '{{.State.StartedAt}}' "$1" | sed -E 's/^(.{4})-(..)-(..)T(..):(..):(..).*$/\1\2\3\4\5.\6/')"
+    mark="$(mktemp)"
+    TZ=UTC0 touch -t "$started" "$mark" && [ ! "$3" -nt "$mark" ] || newer=1
+    rm -f "$mark"
+    return "$newer"
   fi
 }
 # The running container of a service that reads an older version of one of its files; empty when
@@ -1196,7 +1204,7 @@ outdated_container() {
   shift
   for pair in "$@"; do
     docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$id" | tr ' ' '\n' | grep -qx "${pair%%=*}" || continue
-    if ! container_sees "$id" "${pair%%=*}" 2>/dev/null | cmp -s - "$DEPLOY_DIR/${pair#*=}"; then
+    if ! reads_current_file "$id" "${pair%%=*}" "$DEPLOY_DIR/${pair#*=}"; then
       printf '%s' "$id"
       return 0
     fi
