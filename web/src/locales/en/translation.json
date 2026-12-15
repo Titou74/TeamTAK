@@ -297,6 +297,13 @@
       "pending": "Access removed. The TAK server could not be reached: the revocation will be applied automatically as soon as it answers."
     }
   },
+  "cloudtak": {
+    "title": "Before you open CloudTAK",
+    "text": "CloudTAK asks for a username and a password. They are not those of your TeamTAK account, which you sign in to with your e-mail address and a code: they are those of a TAK access, shown on your team's page.",
+    "where": "Where to find the username and password",
+    "yourTeam": "your team",
+    "newTab": "CloudTAK opens in a new tab: this one stays open for you to go and copy them."
+  },
   "events": {
     "title": "Cross-team events",
     "description": "During an event, your team and the other participating teams see each other on the TAK server through a dedicated channel. It appears on the devices at the start and disappears at the end, by itself. Outside events, teams never see each other.",
@@ -1379,7 +1386,7 @@
       "ready": "Working · version {{version}}",
       "notReady": "Not ready",
       "address": "Address",
-      "help": "People reach it from their team's page and sign in with one of their accesses. TeamTAK configures it by itself and looks at it every minute."
+      "help": "People reach it from the menu at the top or from their team's page, and sign in with one of the team's accesses. TeamTAK configures it by itself and looks at it every minute."
     },
     "certs": {
       "title": "Certificates",

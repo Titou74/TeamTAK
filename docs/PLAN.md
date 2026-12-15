@@ -1469,8 +1469,11 @@ access on a team's page links to CloudTAK, with the username and password to cop
 [configuration](configuration.md#cloudtak).
 
 Decided by the user:
-- **From the team's page, on the account they choose**, not from the top bar: somebody in several teams
-  has several accounts.
+- **From the team's page, on the account they choose**: somebody in several teams has several accounts.
+- **And from the menu at the top, for everybody signed in** (asked the same evening, after 1.12.0; it was
+  left out at first for the reason above). That button opens a dialog which says that the username and
+  password are those of a team's access, not of the TeamTAK account, and gives the path to them. From an
+  access, where they are on screen, CloudTAK opens at once, without the dialog.
 - **A link and the credentials, no automatic sign-in for now.** The automatic one was built and worked
   (commit 7597f6b: TeamTAK signed in for the person and handed the session to the browser through a page of
   its own on CloudTAK's address). The user preferred the link: simpler, and nothing that leans on where
