@@ -364,7 +364,11 @@ do not see each other.
   only what was sent from the event's page is listed there; a package can be sent before the
   start (TAK Server keeps it for groups it does not know yet, checked on 5.8), so a channel a
   package went to is never given back; a team sees its group's package as sent by the
-  organisers and does not remove it. See "Team files" in `docs/architecture.md`.
+  organisers and does not remove it. See "Team files" in `docs/architecture.md`. On the page,
+  since 2026-12-15 and at the user's request, the data packages of a group are in the group's
+  card, under its teams, rather than in a list of their own further down; the cards go two on a
+  line, and the observers come after them in one card over the whole width, in another colour,
+  which also holds the box that lets them send data to the groups.
 - **Dates** are stored in UTC and entered and shown in the browser's time zone. An event may start
   at once, lasts between one minute and 366 days, and once it runs only its end can move.
 - **E-mails**, to team leaders, in their saved language: invitation; answer (accepted, declined,

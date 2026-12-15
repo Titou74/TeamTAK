@@ -1,136 +1,48 @@
-// The data packages of an event, group by group: each group has its own, and the observers
-// theirs. Those who run the event send them from here, instead of going through a team of
-// each group.
+// The data packages of an event, as each card of its board shows them: every group has its
+// own, and the observers theirs. Those who run the event send them from here, instead of
+// going through a team of each group.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { DownloadIcon, EyeIcon, FileArchiveIcon, Trash2Icon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { DownloadIcon, FileArchiveIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import type { Board } from "@/components/event-groups";
-import { UploadButton } from "@/components/files-section";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { UploadButton } from "@/components/upload-button";
 import type { EventFilesApi } from "@/lib/api";
 import { saveBlob } from "@/lib/download";
-import { formatBytes, formatDateTime, formatList, formatMegabytes } from "@/lib/format";
-import { useErrorText, useNotifyError } from "@/lib/hooks";
-import type { EventDataPackage, EventFiles, TeamEvent } from "@/lib/types";
+import { formatBytes, formatDateTime, formatMegabytes } from "@/lib/format";
+import { useNotifyError } from "@/lib/hooks";
+import type { EventDataPackage, EventFiles } from "@/lib/types";
 
 /** What names the observers where a group has its identifier. */
 const OBSERVERS = "observers";
 
-/** Who plays in each group, by the group's identifier, and who observes: who a package reaches. */
-function whoIsWhere(board: Board, groups: EventFiles["groups"]): { players: Map<string, string[]>; observers: string[] } {
-  const first = groups[0]?.id;
-  const known = (id: string | null | undefined) => (id && groups.some((group) => group.id === id) ? id : first);
-  const players = new Map<string, string[]>();
-  const observers: string[] = [];
-  for (const team of board.teams) {
-    if (team.status !== "host" && team.status !== "accepted") continue;
-    if (team.placement?.role === "observer") observers.push(team.name);
-    else {
-      // A team nobody placed plays in the first group.
-      const group = known(team.placement?.group_id);
-      if (group) players.set(group, [...(players.get(group) ?? []), team.name]);
-    }
-    // Its accesses placed apart from it, among the observers.
-    for (const access of team.accesses) {
-      if (access.placement?.role === "observer") observers.push(access.username);
-    }
-  }
-  return { players, observers };
+/** The data packages of an event, and what can be done with them. */
+export interface EventPackages {
+  /** Undefined until they are read, or when they cannot be. */
+  files: EventFiles | undefined;
+  pending: boolean;
+  error: unknown;
+  /** Sends a file to one group (its identifier) or to the observers; `said` is what the confirmation reads. */
+  send: (file: File, group: string, said: (name: string) => string) => Promise<void>;
+  download: (file: EventDataPackage) => Promise<void>;
+  remove: (file: EventDataPackage) => Promise<void>;
 }
 
-function PackageRow({ file, onDownload, onRemove }: { file: EventDataPackage; onDownload: () => void; onRemove: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <li className="flex flex-wrap items-center gap-3 py-2">
-      <FileArchiveIcon className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="truncate text-sm font-medium">{file.name}</p>
-        <p className="text-xs text-muted-foreground">
-          {formatBytes(file.size)} · {formatDateTime(file.submitted_at)}
-          {file.sender && <> · {t("events.page.files.sentBy", { name: file.sender })}</>}
-        </p>
-      </div>
-      {file.shared && (
-        <Badge variant="secondary" title={t("events.page.files.sharedHelp")}>
-          {t("events.page.files.shared")}
-        </Badge>
-      )}
-      <Button variant="ghost" size="icon-sm" aria-label={t("files.download", { name: file.name })} title={t("files.download", { name: file.name })} onClick={onDownload}>
-        <DownloadIcon />
-      </Button>
-      <Button variant="ghost" size="icon-sm" aria-label={t("files.delete.action", { name: file.name })} title={t("files.delete.action", { name: file.name })} onClick={onRemove}>
-        <Trash2Icon />
-      </Button>
-    </li>
-  );
-}
-
-/** One group of the event, or its observers: who it is, its data packages, and the sending of one. */
-function Section({
-  title,
-  who,
-  note,
-  packages,
-  empty,
-  send,
-  onDownload,
-  onRemove,
-}: {
-  title: ReactNode;
-  /** Who gets its packages. */
-  who: string;
-  note?: ReactNode;
-  packages: EventDataPackage[];
-  empty: string;
-  /** Absent once nothing more can be sent. */
-  send?: ReactNode;
-  onDownload: (file: EventDataPackage) => void;
-  onRemove: (file: EventDataPackage) => void;
-}) {
-  return (
-    <section className="space-y-1 rounded-lg border p-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold">{title}</h3>
-          <p className="text-xs text-muted-foreground">{who}</p>
-        </div>
-        {send}
-      </div>
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
-      {packages.length === 0 ? (
-        <p className="py-1 text-sm text-muted-foreground">{empty}</p>
-      ) : (
-        <ul className="divide-y">
-          {packages.map((file) => (
-            <PackageRow key={file.key} file={file} onDownload={() => onDownload(file)} onRemove={() => onRemove(file)} />
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** The data packages of each group of the event and of its observers, for those who run it. */
-export function EventFilesCard({ event, board, filesApi, scope }: { event: TeamEvent; board: Board; filesApi: EventFilesApi; scope: string }) {
+/** Reads the data packages of an event for those who run it; undefined for everyone else. */
+export function useEventPackages({ eventId, filesApi, scope, enabled }: { eventId: string; filesApi: EventFilesApi; scope: string; enabled: boolean }): EventPackages | undefined {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const errorText = useErrorText();
   const notifyError = useNotifyError();
-  const [removing, setRemoving] = useState<EventDataPackage | null>(null);
-  const queryKey = ["event-files", scope, event.id];
-  const query = useQuery({ queryKey, queryFn: filesApi.list, retry: false, refetchInterval: 60_000 });
+  const queryKey = ["event-files", scope, eventId];
+  const query = useQuery({ queryKey, queryFn: filesApi.list, enabled, retry: false, refetchInterval: 60_000 });
   const files = query.data;
   // The team pages list them too, for the teams of the group they went to.
   const reload = () => Promise.all([queryClient.invalidateQueries({ queryKey }), queryClient.invalidateQueries({ queryKey: ["files"] })]);
 
-  /** Sends a file to one group (its identifier) or to the observers; `said` is what the confirmation reads. */
   async function send(file: File, group: string, said: (name: string) => string) {
     if (!files) return;
     if (file.size > files.max_bytes) {
@@ -167,87 +79,49 @@ export function EventFilesCard({ event, board, filesApi, scope }: { event: TeamE
     }
   }
 
-  const where = files ? whoIsWhere(board, files.groups) : null;
+  return enabled ? { files, pending: query.isPending, error: query.error, send, download, remove } : undefined;
+}
+
+function PackageRow({ file, onDownload, onRemove }: { file: EventDataPackage; onDownload: () => void; onRemove: () => void }) {
+  const { t } = useTranslation();
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("events.page.files.title")}</CardTitle>
-        <CardDescription>{t("events.page.files.description")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {query.isPending && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
-        {query.isError && (
-          <Alert variant="destructive">
-            <AlertDescription>{errorText(query.error)}</AlertDescription>
-          </Alert>
+    <li className="flex items-start gap-2 py-2">
+      <FileArchiveIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium wrap-anywhere">{file.name}</p>
+        <p className="text-xs text-muted-foreground">
+          {formatBytes(file.size)} · {formatDateTime(file.submitted_at)}
+          {file.sender && <> · {t("events.page.files.sentBy", { name: file.sender })}</>}
+        </p>
+        {file.shared && (
+          <Badge variant="secondary" className="mt-1" title={t("events.page.files.sharedHelp")}>
+            {t("events.page.files.shared")}
+          </Badge>
         )}
-        {files &&
-          where &&
-          files.groups.map((group) => {
-            const playing = where.players.get(group.id) ?? [];
-            return (
-              <Section
-                key={group.id}
-                title={group.name}
-                who={playing.length > 0 ? formatList(playing) : t("events.page.files.group.noTeam")}
-                packages={group.packages}
-                empty={t("events.page.files.group.none")}
-                send={
-                  files.can_send && (
-                    <UploadButton
-                      label={t("events.page.files.group.send", { group: group.name })}
-                      busyLabel={t("files.sending")}
-                      onFile={(file) => send(file, group.id, (name) => t("events.page.files.sent", { name, group: group.name }))}
-                    />
-                  )
-                }
-                onDownload={(file) => void download(file)}
-                onRemove={setRemoving}
-              />
-            );
-          })}
-        {files?.observers && where && (
-          <Section
-            title={
-              <>
-                <EyeIcon className="size-4 text-muted-foreground" />
-                {t("events.page.files.observers.title")}
-              </>
-            }
-            who={where.observers.length > 0 ? formatList(where.observers) : t("events.page.files.observers.nobody")}
-            note={
-              <>
-                {t("events.page.files.observers.help")} <span className="font-mono wrap-anywhere text-foreground">{files.observers.channel}</span>
-              </>
-            }
-            packages={files.observers.packages}
-            empty={t("events.page.files.observers.none")}
-            send={
-              files.can_send && (
-                <UploadButton
-                  label={t("events.page.files.observers.send")}
-                  busyLabel={t("files.sending")}
-                  onFile={(file) => send(file, OBSERVERS, (name) => t("events.page.files.sentObservers", { name }))}
-                />
-              )
-            }
-            onDownload={(file) => void download(file)}
-            onRemove={setRemoving}
-          />
-        )}
-        {files && files.orphaned.length > 0 && (
-          <Section
-            title={t("events.page.files.orphaned.title")}
-            who={t("events.page.files.orphaned.help")}
-            packages={files.orphaned}
-            empty=""
-            onDownload={(file) => void download(file)}
-            onRemove={setRemoving}
-          />
-        )}
-        {files && event.phase === "scheduled" && <p className="text-xs text-muted-foreground">{t("events.page.files.scheduledHelp")}</p>}
-        {files?.can_send && <p className="text-xs text-muted-foreground">{t("events.page.files.help", { size: formatMegabytes(files.max_mb) })}</p>}
-      </CardContent>
+      </div>
+      <div className="flex shrink-0 gap-0.5">
+        <Button variant="ghost" size="icon-sm" aria-label={t("files.download", { name: file.name })} title={t("files.download", { name: file.name })} onClick={onDownload}>
+          <DownloadIcon />
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label={t("files.delete.action", { name: file.name })} title={t("files.delete.action", { name: file.name })} onClick={onRemove}>
+          <Trash2Icon />
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/** Some data packages, each to download or to remove, after a confirmation. */
+function PackageList({ packages, from }: { packages: EventDataPackage[]; from: EventPackages }) {
+  const { t } = useTranslation();
+  const [removing, setRemoving] = useState<EventDataPackage | null>(null);
+  return (
+    <>
+      <ul className="divide-y">
+        {packages.map((file) => (
+          <PackageRow key={file.key} file={file} onDownload={() => void from.download(file)} onRemove={() => setRemoving(file)} />
+        ))}
+      </ul>
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}
@@ -255,8 +129,70 @@ export function EventFilesCard({ event, board, filesApi, scope }: { event: TeamE
         description={<p>{removing?.shared ? t("events.page.files.deleteSharedText") : t("events.page.files.deleteText")}</p>}
         confirmLabel={t("files.delete.confirm")}
         destructive
-        onConfirm={() => (removing ? remove(removing) : Promise.resolve())}
+        onConfirm={() => (removing ? from.remove(removing) : Promise.resolve())}
       />
-    </Card>
+    </>
+  );
+}
+
+/**
+ * The data packages of one card of the board, a group's or the observers', and the sending of
+ * one: whoever prepares a group finds its teams and its files in the same place.
+ */
+export function ColumnPackages({ from, group }: { from: EventPackages; /** Null for the observers. */ group: { id: string; name: string } | null }) {
+  const { t } = useTranslation();
+  const { files } = from;
+  const own = group ? files?.groups.find((known) => known.id === group.id) : files?.observers;
+  return (
+    <div className="space-y-1 px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <h4 className="text-xs font-medium text-muted-foreground">{group ? t("events.page.files.title") : t("events.page.files.observers.title")}</h4>
+        {own && files?.can_send && (
+          <UploadButton
+            label={t("files.packages.send")}
+            name={group ? t("events.page.files.group.send", { group: group.name }) : t("events.page.files.observers.send")}
+            busyLabel={t("files.sending")}
+            onFile={(file) =>
+              group
+                ? from.send(file, group.id, (name) => t("events.page.files.sent", { name, group: group.name }))
+                : from.send(file, OBSERVERS, (name) => t("events.page.files.sentObservers", { name }))
+            }
+          />
+        )}
+      </div>
+      {!own ? (
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+      ) : own.packages.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("events.page.files.none")}</p>
+      ) : (
+        <PackageList packages={own.packages} from={from} />
+      )}
+    </div>
+  );
+}
+
+/** The data packages of the groups that were deleted since: they only wait to be removed. */
+export function OrphanedPackages({ from }: { from: EventPackages }) {
+  const { t } = useTranslation();
+  const orphaned = from.files?.orphaned ?? [];
+  if (orphaned.length === 0) return null;
+  return (
+    <section className="space-y-1 rounded-lg border border-dashed p-3">
+      <h3 className="text-sm font-semibold">{t("events.page.files.orphaned.title")}</h3>
+      <p className="text-xs text-muted-foreground">{t("events.page.files.orphaned.help")}</p>
+      <PackageList packages={orphaned} from={from} />
+    </section>
+  );
+}
+
+/** What a data package is here, said once for every card. */
+export function PackagesHelp({ from, scheduled }: { from: EventPackages; scheduled: boolean }) {
+  const { t } = useTranslation();
+  if (!from.files) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      {t("events.page.files.description")} {from.files.can_send && t("events.page.files.help", { size: formatMegabytes(from.files.max_mb) })}{" "}
+      {scheduled && t("events.page.files.scheduledHelp")}
+    </p>
   );
 }
