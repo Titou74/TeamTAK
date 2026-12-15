@@ -445,7 +445,7 @@ Docker network. None of its code is in TeamTAK. It is optional
 ([how to install it](configuration.md#cloudtak)).
 
 **Opening it.** Somebody in several teams has several TAK accounts, so CloudTAK is reached from a team's
-page, with one access: the **CloudTAK** button beside **Connect a device**, on every access the person
+page, with one access: the **CloudTAK** button beside **Show the access**, on every access the person
 may use, shows a link to CloudTAK with the username and the password to copy. People sign in on
 CloudTAK's own page. CloudTAK has TAK Server check the password (port 8446) and, the first time,
 enrolls a certificate for that username, as a phone does: TeamTAK lists it among the access's

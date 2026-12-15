@@ -172,7 +172,7 @@
       "externalTitle": "Externe — {{label}}",
       "notCreated": "Pas encore d'accès",
       "create": "Créer l'accès",
-      "connect": "Connecter un appareil",
+      "show": "Afficher l'accès",
       "certificates_one": "{{count}} certificat actif, expire {{relative}}",
       "certificates_many": "{{count}} certificats actifs, première expiration {{relative}}",
       "certificates_other": "{{count}} certificats actifs, première expiration {{relative}}",
