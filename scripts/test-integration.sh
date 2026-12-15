@@ -5,7 +5,7 @@
 # through its HTTP API, read the login codes in the mail catcher, look at what was written
 # to OpenLDAP, and connect scripted TAK clients to TAK Server.
 #
-#   scripts/test-integration.sh                       the whole suite (about ten minutes)
+#   scripts/test-integration.sh                       the whole suite (about twenty minutes)
 #   scripts/test-integration.sh regenerating          the tests whose name contains a word
 #
 # The files: tests/e2e.rs (accounts, teams, TAK accesses, reconciliation), tests/events.rs

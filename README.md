@@ -12,7 +12,9 @@ Server as for the rest, with the command that applies it.
 On top of that server, TeamTAK adds what a community needs (an association, a network of volunteer
 teams, a group of clubs or units): people sign in with their e-mail, teams form and run themselves,
 connection files are generated ready to import into ATAK and iTAK, and events bring teams together
-for a time.
+for a time. Without ATAK or iTAK, a browser is enough: as an option, TeamTAK also installs
+[CloudTAK](https://github.com/dfpc-coe/CloudTAK), a TAK client made by another project, and links each
+team's accesses to it.
 
 ## Install, watch, update
 
@@ -22,9 +24,9 @@ reading its whole installation guide, and keeping it healthy and current afterwa
 - **A guided install.** One script, questions with a default for each, and nothing written before
   you confirm the summary. It builds the TAK Server images from the ZIP you downloaded from tak.gov
   (the version is read from the ZIP), creates the certificate authority, TAK Server's certificates
-  and its configuration, puts HTTPS in front with Let's Encrypt, starts everything with Docker
-  Compose and creates the first administrator. If a step fails, it says which and resumes from
-  there on the next run.
+  and its configuration, puts HTTPS in front with Let's Encrypt, adds the video server and CloudTAK if
+  you want them, starts everything with Docker Compose and creates the first administrator. If a step
+  fails, it says which and resumes from there on the next run.
 - **Guided TAK Server upgrades.** Put the ZIP of a newer version next to the installed one and run
   `sudo ./install.sh --upgrade-tak`: it takes a backup, builds the new images, checks that the
   database can follow before changing anything, restarts and checks that TAK Server answers.
@@ -32,7 +34,7 @@ reading its whole installation guide, and keeping it healthy and current afterwa
   Server, the other images, the server's packages) with the command for each, and an e-mail goes
   out when a new TeamTAK release is out. One thing is updated from the web UI, when an
   administrator asks for it: the image of a service pulled from a registry (Caddy, PostgreSQL,
-  the mail catcher, the video server). Everything else is a command, on purpose.
+  the mail catcher, the video server, CloudTAK's database). Everything else is a command, on purpose.
 - **Monitoring and alerts**: the machine, the services, TAK Server, the certificates and the
   connected devices, with e-mail alerts and an optional webhook.
 - **Daily backups**, optionally encrypted, and a tested restore.
@@ -216,7 +218,7 @@ versioned, and none should ever be shared:
 |---|---|
 | `deploy/.env` | Settings and every secret, `APP_SECRET` among them |
 | `deploy/data/` | The certificate authority, TAK Server's certificates and configuration, Caddy's certificates |
-| `deploy/backups/` | The daily archives, which contain the two above and the three databases |
+| `deploy/backups/` | The daily archives, which contain the two above and the databases |
 
 In **Monitoring, Settings**, set a backup passphrase, then arrange for the archives to leave the
 server ([Copying the archives elsewhere](docs/backups.md#copying-the-archives-elsewhere)).
@@ -342,7 +344,7 @@ certificate authority and the TAK Server images, adds to `deploy/.env` the setti
 introduces, rebuilds the platform and agent images, tagged with the new version taken from git
 (`teamtak/app:<version>`), and restarts the services that changed. At the end, once everything is
 healthy, it removes the images the stack no longer runs: the platform and agent of the previous
-version, and those of Caddy, PostgreSQL or the video server that the new version no longer names.
+version, and those of Caddy, PostgreSQL, the video server or CloudTAK that the new version no longer names.
 The images of the previous TAK Server version are kept ([Upgrading TAK Server](#upgrading-tak-server)).
 In production it also empties Docker's build cache ([Disk space](docs/operations.md#disk-space)). The
 platform applies its database migrations by itself when it starts. The script then runs the same
