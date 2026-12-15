@@ -12,3 +12,7 @@
 :8444 {
 	import tak-admin.caddy
 }
+
+# CloudTAK, when it is installed (CLOUDTAK=on): the file is only there then. The pattern lets
+# Caddy start without it.
+import cloudtak*.caddy

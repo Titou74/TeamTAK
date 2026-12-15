@@ -1,0 +1,47 @@
+# CloudTAK, when CLOUDTAK=on (docker-compose.cloudtak.yml mounts this file, which the Caddyfile of
+# each mode imports when it is there). Its address, CLOUDTAK_URL, is a name of its own on the usual
+# port (https://cloudtak.tak.example.org) or the web interface's name on a port of its own
+# (https://tak.example.org:8447, http://localhost:8447 in local mode).
+{$CLOUDTAK_URL} {
+	encode zstd gzip
+
+	# In the order written: the first block that matches answers.
+	route {
+		# Where CloudTAK's connection to TAK Server is set. Until it is, CloudTAK lets anybody set
+		# it and makes the account sent there its administrator. The platform does it from inside
+		# the network; nobody does from outside, before or after.
+		@server_settings {
+			method PATCH
+			path /api/server /api/server/
+		}
+		handle @server_settings {
+			respond 403
+		}
+
+		# API tokens, which people could make in CloudTAK's settings: they hold for ever, and so does a
+		# connection opened with one, even once the access is regenerated. Nobody makes any.
+		@new_token {
+			method POST
+			path /api/profile/token /api/profile/token/
+		}
+		handle @new_token {
+			respond 403
+		}
+
+		# CloudTAK has no use for the platform's session, which the browser also sends here when
+		# the two share a name.
+		handle /tiles* {
+			reverse_proxy cloudtak-tiles:5002 {
+				header_up Cookie "tm_session=[^;]*;?\s*" ""
+			}
+		}
+		handle {
+			reverse_proxy cloudtak:5000 {
+				header_up Cookie "tm_session=[^;]*;?\s*" ""
+				# CloudTAK asks browsers for HTTPS on every subdomain of its name too: not its call
+				# when that name is the platform's.
+				header_down Strict-Transport-Security "; includeSubDomains; preload" ""
+			}
+		}
+	}
+}

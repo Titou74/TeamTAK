@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::audit::{self, AuditAction, Detail, Details, Target};
 use crate::auth::{Account, CurrentAccount};
+use crate::cloudtak;
 use crate::error::{ApiError, ApiResult};
 use crate::reconciler::{sync_certificates, Trigger, PASSWORD_CONTEXT};
 use crate::state::SharedState;
@@ -194,6 +195,7 @@ pub async fn retire_accesses(
             .bind(username)
             .execute(&mut **tx)
             .await?;
+        cloudtak::note_removed(tx, username).await?;
     }
     Ok(usernames.len() as u64)
 }
@@ -567,6 +569,7 @@ pub async fn regenerate_access(
         .bind(state.secrets.seal(PASSWORD_CONTEXT, password.as_bytes()))
         .execute(&mut *tx)
         .await?;
+        cloudtak::note_regenerated(&mut tx, &access.username).await?;
         tx.commit().await?;
 
         // Revocations and the new password are applied now.
@@ -584,6 +587,9 @@ pub async fn regenerate_access(
         if !report.directory_reachable {
             return Err(ApiError::DirectoryUnavailable);
         }
+    }
+    if let Some(cloudtak) = &state.cloudtak {
+        cloudtak.forget_now(&state, &access.username).await;
     }
     tracing::info!(username = %access.username, by = %account.email, "access regenerated");
     let details = Details::new().text(Detail::Kind, &access.kind);

@@ -1,0 +1,185 @@
+# CloudTAK (https://github.com/dfpc-coe/CloudTAK), a TAK client in the browser, when CLOUDTAK=on
+# in deploy/.env: install.sh then lists this file in COMPOSE_FILE, and takes it out when
+# CLOUDTAK=off (the data stays in its volumes).
+#
+# CloudTAK runs unmodified, from the images its project publishes. It is licensed under the
+# AGPL-3.0 and stays a program of its own: TeamTAK only talks to it over the network, and none of
+# its code is in TeamTAK (docs/PLAN.md, phase 4).
+#
+# Caddy serves it on an address of its own, CLOUDTAK_URL (caddy/cloudtak.caddy): the web
+# application and its API (cloudtak:5000), and the map tiles (cloudtak-tiles:5002). People reach
+# it from their team's page, and sign in with the username and password of one of their accesses.
+# The platform makes CloudTAK's first configuration itself (crates/server/src/cloudtak.rs).
+#
+# Everything sits on a network of its own ("cloudtak"), which only Caddy, the platform and TAK
+# Server join: CloudTAK reaches neither the directory nor the databases of TeamTAK. No port is
+# published here. Its video server is left out: TeamTAK has one, on the same ports.
+#
+# The images exist for amd64 only. On another processor they need an emulator (Docker Desktop
+# and OrbStack have one): install.sh checks it.
+x-logging: &logging
+  # As the services of docker-compose.yml
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-store: &store
+  ASSET_BUCKET: cloudtak
+  AWS_REGION: us-east-1
+  AWS_S3_Endpoint: http://cloudtak-store:3900
+  AWS_S3_AccessKeyId: teamtakcloudtak
+  AWS_S3_SecretAccessKey: ${CLOUDTAK_STORE_SECRET}
+
+services:
+  cloudtak:
+    image: ghcr.io/dfpc-coe/cloudtak-api:v14.17.2
+    platform: linux/amd64
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      cloudtak-db:
+        condition: service_healthy
+      cloudtak-store:
+        condition: service_started
+    environment:
+      <<: *store
+      CLOUDTAK_Mode: docker-compose
+      # Signs the sessions of CloudTAK and the requests between its services
+      SigningSecret: ${CLOUDTAK_SIGNING_SECRET}
+      POSTGRES: postgres://cloudtak:${CLOUDTAK_DB_PASSWORD}@cloudtak-db:5432/cloudtak
+      # The address browsers use, for the application and for the tiles
+      API_URL: ${CLOUDTAK_URL}
+      PMTILES_URL: ${CLOUDTAK_URL}
+      # It checks TAK Server's certificate, which the private CA of this installation signed
+      NODE_EXTRA_CA_CERTS: /etc/teamtak/ca-chain.pem
+    volumes:
+      - ./data/cloudtak/ca-chain.pem:/etc/teamtak/ca-chain.pem:ro
+    networks:
+      - cloudtak
+    healthcheck:
+      # Its web server answers before its API does.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5000/api || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+
+  # Map tiles: the base maps, and the files people import.
+  cloudtak-tiles:
+    image: ghcr.io/dfpc-coe/cloudtak-pmtiles:v14.17.2
+    platform: linux/amd64
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - cloudtak
+    environment:
+      <<: *store
+      API_URL: http://cloudtak:5000
+      PMTILES_URL: ${CLOUDTAK_URL}
+      SigningSecret: ${CLOUDTAK_SIGNING_SECRET}
+    networks:
+      - cloudtak
+
+  # Reads the files people import (KML, GeoPackage, data packages).
+  cloudtak-events:
+    image: ghcr.io/dfpc-coe/cloudtak-events:v14.17.2
+    platform: linux/amd64
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - cloudtak
+    environment:
+      <<: *store
+      CLOUDTAK_Mode: docker-compose
+      API_URL: http://cloudtak:5000
+      SigningSecret: ${CLOUDTAK_SIGNING_SECRET}
+    networks:
+      - cloudtak
+
+  # Deletes what is past its retention, every night.
+  cloudtak-retention:
+    image: ghcr.io/dfpc-coe/cloudtak-retention:v14.17.2
+    platform: linux/amd64
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - cloudtak
+    environment:
+      <<: *store
+      CLOUDTAK_Mode: docker-compose
+      API_URL: http://cloudtak:5000
+      SigningSecret: ${CLOUDTAK_SIGNING_SECRET}
+      RETENTION_SCHEDULE: "0 3 * * *"
+    networks:
+      - cloudtak
+
+  cloudtak-db:
+    image: postgis/postgis:17-3.4-alpine
+    platform: linux/amd64
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: cloudtak
+      POSTGRES_USER: cloudtak
+      POSTGRES_PASSWORD: ${CLOUDTAK_DB_PASSWORD}
+    volumes:
+      - cloudtak-db-data:/var/lib/postgresql/data
+    networks:
+      - cloudtak
+    healthcheck:
+      # Over TCP: the image starts PostgreSQL once on its socket alone to create the database.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cloudtak -d cloudtak"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  cloudtak-store:
+    image: dxflrs/garage:v2.4.1
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      GARAGE_RPC_SECRET: ${CLOUDTAK_STORE_RPC_SECRET}
+      GARAGE_DEFAULT_BUCKET: cloudtak
+      GARAGE_DEFAULT_ACCESS_KEY: teamtakcloudtak
+      GARAGE_DEFAULT_SECRET_KEY: ${CLOUDTAK_STORE_SECRET}
+    volumes:
+      - ./cloudtak/garage.toml:/etc/garage.toml:ro
+      - cloudtak-store-meta:/var/lib/garage/meta
+      - cloudtak-store-data:/var/lib/garage/data
+    networks:
+      - cloudtak
+
+  caddy:
+    environment:
+      CLOUDTAK_URL: ${CLOUDTAK_URL}
+    volumes:
+      - ./caddy/cloudtak.caddy:/etc/caddy/cloudtak.caddy:ro
+    networks:
+      default:
+      cloudtak:
+        aliases:
+          # CloudTAK reads its own tiles through its public address: from this network, that
+          # name leads to Caddy without going out of the machine.
+          - ${CLOUDTAK_HOST}
+
+  app:
+    networks:
+      - cloudtak
+
+  takserver:
+    networks:
+      cloudtak:
+        aliases:
+          # As on the default network: the name on the certificate of its enrollment port (8446),
+          # which CloudTAK checks.
+          - ${TAK_NETWORK_ALIAS:-takserver.internal}
+
+networks:
+  cloudtak:
+
+volumes:
+  cloudtak-db-data:
+  cloudtak-store-meta:
+  cloudtak-store-data:

@@ -7,6 +7,8 @@
 #   ldap-config.ldif    the directory's configuration, for reference only
 #   takserver.dump      TAK Server's database (pg_dump, custom format)
 #   platform.dump       the platform's database (pg_dump, custom format)
+#   cloudtak.dump       CloudTAK's database, when CloudTAK is installed (CLOUDTAK=on)
+#   cloudtak-store.tar  the files people put in CloudTAK (imports, attachments), likewise
 #   deploy/.env         settings and secrets, APP_SECRET among them
 #   deploy/data/        the certificate authority, TAK Server's configuration, Caddy's
 #                       certificates (logs left out)
@@ -65,6 +67,44 @@ for dump in takserver.dump platform.dump; do
   [ "$(head -c 5 "$work/$dump")" = PGDMP ] || die "$dump is not a PostgreSQL dump"
 done
 
+# CloudTAK last: a restored CloudTAK that knows less than the platform loses nothing, people open
+# it again from their team's page.
+#
+# It is an extra: a CloudTAK that is stopped or broken must not cost the backup of the rest.
+cloudtak_members="" cloudtak_state=no
+dump_cloudtak() {
+  local store copied=1
+  svc_exec cloudtak-db pg_dump -U cloudtak -d cloudtak -Fc > "$work/cloudtak.dump" || return 1
+  [ "$(head -c 5 "$work/cloudtak.dump")" = PGDMP ] || return 1
+  # Its file store (Garage) has no export. Its index is copied while the container is paused, a
+  # second, so that the copy is whole. The files come after: they never change once written, and
+  # one deleted in the meantime stays ten minutes on the disk.
+  store="$(svc_container cloudtak-store)"
+  [ -n "$store" ] || return 1
+  mkdir -p "$work/store"
+  # Left paused by a backup that was killed.
+  docker unpause "$store" > /dev/null 2>&1 || true
+  docker pause "$store" > /dev/null || return 1
+  docker cp -a "$store:/var/lib/garage/meta" - > "$work/store/meta.tar" || copied=0
+  docker unpause "$store" > /dev/null || return 1
+  [ "$copied" = 1 ] || return 1
+  docker cp -a "$store:/var/lib/garage/data" - > "$work/store/data.tar" || return 1
+  tar -cf "$work/cloudtak-store.tar" -C "$work/store" meta.tar data.tar || return 1
+}
+if cloudtak_on "${CLOUDTAK:-off}"; then
+  log "Dumping CloudTAK's database and files"
+  if (dump_cloudtak); then
+    cloudtak_members="cloudtak.dump cloudtak-store.tar" cloudtak_state=yes
+  else
+    info "WARNING: CloudTAK could not be backed up (see above): the archive holds everything else"
+    rm -f "$work/cloudtak.dump" "$work/cloudtak-store.tar"
+    cloudtak_state=failed
+  fi
+  rm -rf "$work/store"
+elif cloudtak_has_data; then
+  info "CloudTAK is turned off: its data, kept on this machine, is not in the archive"
+fi
+
 {
   echo "format: 1"
   echo "created: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -73,11 +113,13 @@ done
   echo "public_host: ${PUBLIC_HOST:-}"
   echo "ldap_base_dn: $LDAP_BASE_DN"
   echo "ldap_entries: $(grep -c '^dn: ' "$work/ldap-data.ldif")"
+  echo "cloudtak: $cloudtak_state"
 } > "$work/manifest.txt"
 
 log "Writing the archive"
 members="manifest.txt ldap-data.ldif takserver.dump platform.dump"
 [ -s "$work/ldap-config.ldif" ] && members="$members ldap-config.ldif"
+members="$members${cloudtak_members:+ $cloudtak_members}"
 # Logs are not part of a backup, and neither are leftovers of an interrupted image build.
 pack() {
   local status=0
@@ -103,7 +145,7 @@ fi
 
 # An archive that cannot be read back is not a backup.
 listing="$(check)" || die "the archive cannot be read back"
-for member in manifest.txt ldap-data.ldif takserver.dump platform.dump deploy/.env "deploy/data/tak/certs/$INT_CA_NAME.pem" deploy/data/tak/CoreConfig.xml; do
+for member in manifest.txt ldap-data.ldif takserver.dump platform.dump $cloudtak_members deploy/.env "deploy/data/tak/certs/$INT_CA_NAME.pem" deploy/data/tak/CoreConfig.xml; do
   printf '%s\n' "$listing" | grep -q -x "$member" || die "the archive lacks $member"
 done
 

@@ -1433,9 +1433,9 @@ standard text with no added terms. Its production dependencies (MIT, Apache-2.0,
 LGPL-3.0, MPL-2.0, AGPL) and its side services (media-infra and Garage under AGPL-3.0, PostGIS under
 GPL-2.0) are all compatible. It holds no TAK Server code and only talks to it over the network, so
 the tak.gov licence is not involved. What follows for TeamTAK:
-- **Run it unmodified, as its own service**: its own containers, built on the server from an
-  official CloudTAK release tag, the way the install already builds the platform's images. TeamTAK
-  talks to it over the network only. This is an aggregate in the AGPL's sense: no obligation on
+- **Run it unmodified, as its own service**: its own containers, from the images its project publishes
+  on ghcr.io for each release (amd64 only; nothing to build on the server). TeamTAK talks to it over
+  the network only. This is an aggregate in the AGPL's sense: no obligation on
   TeamTAK's code or licence, and TeamTAK does not redistribute CloudTAK.
 - **Never copy CloudTAK code into TeamTAK** (`web/`, the crates): TeamTAK would become a derivative
   work and would have to be released entirely under AGPL-3.0.
@@ -1450,25 +1450,59 @@ the tak.gov licence is not involved. What follows for TeamTAK:
   person needs the "one account per member" mode: CloudTAK keys profiles by TAK username, so a
   shared identity means one shared profile. The reconciliation leaves CloudTAK's certificate alone
   (it only revokes certificates of usernames with no access, or those asked for), and
-  *Regenerate* or *Remove* revoke it too, which cuts CloudTAK off as well.
-- **CloudTAK's admin certificate**: if TAK Server issues it under a username that is not an access,
-  the reconciliation revokes it as an orphan. Its username must join the protected ones (today the
-  platform's certificate and the administration pages' one, in `crates/server/src/state.rs`).
-- **No real SSO yet** ("Sign in with TeamTAK" in CloudTAK), as of v13.124.0:
-  - CloudTAK's OIDC is half there: admin settings (discovery URL, client ID and secret, redirect,
-    scopes) marked "Beta", and a login button to `/api/login/oidc`, but no route in the public code
-    handles that URL or the callback.
-  - CloudTAK only obtains a user's TAK certificate with that user's TAK password, at first login
-    (its SCIM provisioning says so too), and an SSO login carries no password.
-  - TeamTAK is not an identity provider: the e-mail code login exposes no OIDC.
+  *Regenerate* or *Remove* revoke it too. That alone does not cut CloudTAK off for good: see "what
+  outlives an access" below.
+- **CloudTAK's admin certificate**: `teamtak-cloudtak`, among the protected names of
+  `crates/server/src/state.rs`, or the reconciliation would revoke it as an orphan.
+- **No SSO in a CloudTAK release yet**, checked again 2026-12-15 on v14.17.2:
+  - the OIDC settings ("beta") and the button to `/api/login/oidc` are there, the route is not. Never
+    turn `oidc::enforced` on: it refuses password logins, with nothing to replace them;
+  - the missing part is written and not merged: dfpc-coe/CloudTAK#2130, the maintainer's rework of
+    #2097. It takes the `email` claim as TAK username and gets the certificate with the identity
+    provider's token, which TAK Server must trust. For TeamTAK that would mean becoming an OIDC
+    provider, TAK Server trusting it, and a TAK username passed off as an e-mail address. The way in
+    below needs none of that.
 
-  Real SSO would take TeamTAK acting as an OIDC provider (the e-mail code login unchanged), and in
-  CloudTAK the OIDC route and callback plus a way to issue the TAK certificate without the user's
-  password (with its admin certificate, say). The CloudTAK part is a modification under the AGPL:
-  better contributed upstream, which has started the feature, than kept as a fork.
+**CloudTAK from a team's page — decided by the user on 2026-12-15, built the same day** on v14.17.2. Each
+access on a team's page links to CloudTAK, with the username and password to copy. How it works is in
+[architecture](architecture.md#cloudtak), how it is installed in
+[configuration](configuration.md#cloudtak).
+
+Decided by the user:
+- **From the team's page, on the account they choose**, not from the top bar: somebody in several teams
+  has several accounts.
+- **A link and the credentials, no automatic sign-in for now.** The automatic one was built and worked
+  (commit 7597f6b: TeamTAK signed in for the person and handed the session to the browser through a page of
+  its own on CloudTAK's address). The user preferred the link: simpler, and nothing that leans on where
+  CloudTAK's pages keep their session. To look at again if people ask for it, once
+  dfpc-coe/CloudTAK#2130 is in a release: CloudTAK's sign-in page would then read a session from
+  `/login#sso=<base64url JSON>`.
+- **Optional.** A new installation asks, with a matching option. An update never adds it, unlike the
+  video server, which an update turned on: the administration says that it is not installed and gives the
+  command that adds it, which can be run again without harm.
+- **A name of its own on port 443**, a DNS record to add, rather than a port of its own on the domain,
+  which some networks block. Only local mode uses a port.
+
+My choices:
+- **What outlives an access.** Found while building: CloudTAK's sessions belong to the TAK username and
+  only fail while its certificate is refused. After *Regenerate*, they came back to life as soon as
+  anybody signed in with the new password, so somebody who had left the team was back on the map. The
+  platform now has CloudTAK close them within the regeneration (`cloudtak_cleanups`), and delete the user
+  when the access is removed. Passkeys and API tokens are off for the same reason.
+- **The platform configures CloudTAK**, with an account and a certificate of its own, and nobody else
+  administers it. Caddy refuses `PATCH /api/server` from outside, since an unconfigured CloudTAK takes its
+  configuration from anybody. `oidc::enforced` must stay off: it refuses sign-ins with a password.
+- **Base maps**: the three sources TeamTAK suggests for its own catalogue replace Google's.
+- **No by default** in the installer's question: it takes about 1 GB of memory (measured at 1 GB with
+  one user, the images being emulated on an arm64 machine) and 7 GB of disk, and needs a DNS record.
+- Its video server is left out: TeamTAK's has the same ports, and CloudTAK's is not needed for the map.
+
+Not checked: a real Let's Encrypt certificate on the second name, an amd64 server, CloudTAK under load,
+Safari and Firefox, a phone's browser, CloudTAK's application for phones.
+
 - **Not covered by the licence**: CloudTAK's name and logo (no trademark grant: say "includes
   CloudTAK", never present a fork as the official one), and the Google basemaps shipped in its data,
-  which call Google's tile servers directly and may break Google's terms: leave them off by default.
+  which call Google's tile servers directly and may break Google's terms: the platform removes them.
 
 Dropped: a Data Sync mission created automatically for each event. Users create their own missions
 (decided by the user).

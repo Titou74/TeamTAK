@@ -140,6 +140,7 @@
       "tak_server": "TAK Server",
       "platform_api": "the platform's access to TAK Server",
       "tak_admin_ui": "the access to TAK Server's administration pages",
+      "cloudtak": "CloudTAK's access to TAK Server",
       "enrollment": "the enrollment port (8446)",
       "web": "the website (Let's Encrypt)"
     },

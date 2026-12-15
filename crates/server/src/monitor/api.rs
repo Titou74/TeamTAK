@@ -82,6 +82,8 @@ pub async fn monitoring(State(state): State<SharedState>, AdminAccount(admin): A
             "webhook_last": webhook_last.map(|(at, outcome)| json!({ "at": rfc3339(at), "ok": outcome.is_ok(), "error": outcome.err() })),
             "reminder_hours": settings.values.reminder_hours,
         },
+        // Null when CloudTAK is not installed: the page then says how to add it.
+        "cloudtak": state.cloudtak.as_ref().map(|c| json!({ "url": c.public_url, "status": c.status() })),
     })))
 }
 

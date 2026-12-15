@@ -244,7 +244,8 @@
     "tabs": {
       "qr": "QR code",
       "zip": "Fichier zip",
-      "manual": "Identifiant et mot de passe"
+      "manual": "Identifiant et mot de passe",
+      "cloudtak": "CloudTAK"
     },
     "qr": {
       "atakTitle": "ATAK (Android)",
@@ -273,6 +274,14 @@
       "hide": "Masquer le mot de passe",
       "help": "Pour une configuration manuelle : ajoutez un serveur TAK avec cette adresse et ce port en SSL, cochez « Enroll for client certificate », puis saisissez l'identifiant et le mot de passe.",
       "alternativeHelp": "Si le port {{port}} est bloqué sur le réseau de l'appareil, utilisez plutôt l'un des ports alternatifs."
+    },
+    "cloudtak": {
+      "intro": "CloudTAK affiche la carte de l'équipe dans le navigateur, sans rien installer. Ouvrez-le, puis connectez-vous avec cet identifiant et ce mot de passe.",
+      "address": "Adresse de CloudTAK",
+      "open": "Ouvrir CloudTAK",
+      "mobile": "Dans l'application CloudTAK pour téléphone, choisissez « Manual Entry » la première fois et saisissez cette adresse, puis connectez-vous de la même façon.",
+      "switch": "Un navigateur garde un seul compte à la fois : pour utiliser un autre accès, déconnectez-vous d'abord de CloudTAK.",
+      "shared": "Avec l'accès de l'équipe, toutes les personnes qui ouvrent CloudTAK sont un seul et même contact sur la carte."
     },
     "certificates": {
       "none": "Aucun certificat émis pour l'instant.",
@@ -1199,6 +1208,7 @@
       "tak_server": "TAK Server",
       "platform_api": "l'accès de la plateforme à TAK Server",
       "tak_admin_ui": "l'accès à l'administration de TAK Server",
+      "cloudtak": "l'accès de CloudTAK à TAK Server",
       "enrollment": "le port d'enrôlement (8446)",
       "web": "le site web (Let's Encrypt)"
     }
@@ -1333,7 +1343,13 @@
         "caddy": "Ce site devient inaccessible pendant quelques secondes, puis revient. Les clients TAK ne sont pas touchés.",
         "other": "Le service s'arrête quelques secondes et redémarre.",
         "mailpit": "Le capteur de mails s'arrête quelques secondes et oublie les messages qu'il détient.",
-        "mediamtx": "Tous les flux s'arrêtent quelques secondes ; les drones, caméras et lecteurs se reconnectent d'eux-mêmes. Les clients TAK ne sont pas concernés."
+        "mediamtx": "Tous les flux s'arrêtent quelques secondes ; les drones, caméras et lecteurs se reconnectent d'eux-mêmes. Les clients TAK ne sont pas concernés.",
+        "cloudtak": "CloudTAK ne répond plus pendant une minute environ, puis revient ; les pages déjà ouvertes se reconnectent d'elles-mêmes. Les clients TAK ne sont pas concernés.",
+        "cloudtak-tiles": "CloudTAK n'affiche plus de fond de carte pendant quelques secondes. Les clients TAK ne sont pas concernés.",
+        "cloudtak-events": "Les fichiers en cours d'import dans CloudTAK doivent être importés à nouveau. Les clients TAK ne sont pas concernés.",
+        "cloudtak-retention": "Rien de visible : ce service ne fait que supprimer les anciennes données de CloudTAK, la nuit.",
+        "cloudtak-db": "CloudTAK s'arrête de fonctionner quelques secondes. Les clients TAK ne sont pas concernés.",
+        "cloudtak-store": "Les fichiers conservés par CloudTAK ne s'ouvrent plus pendant quelques secondes. Les clients TAK ne sont pas concernés."
       },
       "restarted": "{{service}} a été redémarré.",
       "restartAccepted": "{{service}} redémarre : cette page peut cesser de répondre un instant."
@@ -1397,6 +1413,18 @@
       "streamWaiting": "personne ne diffuse",
       "help": "Les équipes déclarent leurs flux sur leur propre page ; leurs clés ne sont pas affichées ici. Chaque spectateur coûte au serveur autant de débit montant que le flux."
     },
+    "cloudtak": {
+      "title": "CloudTAK",
+      "notInstalled": "Pas installé sur ce serveur",
+      "about": "CloudTAK est un client TAK dans le navigateur. Une fois installé, chaque accès des pages d'équipe y mène, avec l'identifiant et le mot de passe pour se connecter.",
+      "addHelp": "Pour l'ajouter, lancez cette commande sur le serveur, dans le dossier de TeamTAK. Elle demande le nom de CloudTAK et peut être relancée sans risque. Avec un nom de domaine, ajoutez d'abord un enregistrement DNS pour CloudTAK, par exemple cloudtak.<votre domaine>, qui pointe vers ce serveur.",
+      "addLabel": "Copier la commande qui ajoute CloudTAK",
+      "addEffect": "CloudTAK demande environ 1 Go de mémoire et 7 Go de disque en plus. TAK Server redémarre une fois pendant l'ajout : ses clients sont déconnectés une minute environ.",
+      "ready": "En service · version {{version}}",
+      "notReady": "Pas prêt",
+      "address": "Adresse",
+      "help": "On y va depuis la page de son équipe et on s'y connecte avec un de ses accès. TeamTAK le configure lui-même et le vérifie toutes les minutes."
+    },
     "certs": {
       "title": "Certificats",
       "description": "Un certificat est annoncé {{warning}} jours avant son expiration, puis de nouveau {{critical}} jours avant.",
@@ -1413,6 +1441,7 @@
         "tak_server": "TAK Server",
         "platform_api": "Accès de la plateforme à TAK Server",
         "tak_admin_ui": "Accès à l'administration de TAK Server",
+        "cloudtak": "Accès de CloudTAK à TAK Server",
         "enrollment": "Port d'enrôlement (8446)",
         "web": "Site web (Let's Encrypt)"
       },

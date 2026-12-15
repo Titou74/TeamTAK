@@ -1,0 +1,15 @@
+# The file store of CloudTAK (Garage, an S3 server on one node): what people import in CloudTAK
+# and attach to their map items. Its secrets and its bucket come from the environment
+# (docker-compose.cloudtak.yml). Reference: https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+
+# Between the nodes of a cluster: there is only this one.
+rpc_bind_addr = "127.0.0.1:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+api_bind_addr = "0.0.0.0:3900"
+s3_region = "us-east-1"

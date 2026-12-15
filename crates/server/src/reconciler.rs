@@ -98,6 +98,8 @@ pub struct Reconciler {
     /// The video server; `None` when it is turned off, and TAK Server then lists none of
     /// the platform's video feeds.
     video: Option<Arc<VideoServer>>,
+    /// Accounts of the platform's own, next to those of the accesses (CloudTAK's administrator).
+    service_accounts: Vec<DesiredAccount>,
 }
 
 impl Reconciler {
@@ -108,6 +110,7 @@ impl Reconciler {
         secrets: SecretBox,
         protected_usernames: BTreeSet<String>,
         video: Option<Arc<VideoServer>>,
+        service_accounts: Vec<DesiredAccount>,
     ) -> Self {
         Self {
             db,
@@ -120,6 +123,7 @@ impl Reconciler {
             last_clock: std::sync::Mutex::new(None),
             schedule_changed: Notify::new(),
             video,
+            service_accounts,
         }
     }
 
@@ -231,7 +235,8 @@ impl Reconciler {
     /// What the database wants in the directory and in TAK Server at `now`, given the
     /// accesses and the events that may be running then.
     async fn desired(&self, accesses: &[AccessRow], now: OffsetDateTime, events: &[ScheduledEvent]) -> Result<DesiredState> {
-        let mut accounts = Vec::with_capacity(accesses.len());
+        let mut accounts = Vec::with_capacity(accesses.len() + self.service_accounts.len());
+        accounts.extend(self.service_accounts.iter().cloned());
         for access in accesses {
             let username = access.username.clone();
             // An unreadable password aborts the pass: guessing here could delete accounts.
@@ -339,7 +344,12 @@ impl Reconciler {
         if expected {
             self.unfinished.store(!report.errors.is_empty(), Ordering::SeqCst);
         }
-        let drift: Vec<bool> = report.changes.iter().map(|change| !expected && !is_scheduled(change, &due)).collect();
+        // Nor is the account of a service just added to the stack, which the first pass creates.
+        let is_service = |change: &Change| {
+            matches!(change, Change::UserCreated { username } if self.service_accounts.iter().any(|a| a.username == *username))
+        };
+        let drift: Vec<bool> =
+            report.changes.iter().map(|change| !expected && !is_scheduled(change, &due) && !is_service(change)).collect();
         for (change, is_drift) in report.changes.iter().zip(&drift) {
             tracing::info!(
                 trigger = trigger.as_str(),

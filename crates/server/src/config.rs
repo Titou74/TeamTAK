@@ -93,6 +93,21 @@ pub struct VideoConfig {
     pub endpoints: VideoEndpoints,
 }
 
+/// CloudTAK, when it is installed (`CLOUDTAK=on`).
+#[derive(Debug, Clone)]
+pub struct CloudTakConfig {
+    /// Where the platform calls it, inside the Docker network.
+    pub api_url: String,
+    /// Where browsers reach it (`CLOUDTAK_URL`).
+    pub public_url: String,
+    /// The certificate it presents to TAK Server as administrator, and its key.
+    pub cert_file: PathBuf,
+    pub key_file: PathBuf,
+    /// TAK Server as CloudTAK reaches it: the clients' TLS input, and the API.
+    pub tak_stream_url: String,
+    pub tak_api_url: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub listen_addr: SocketAddr,
@@ -119,6 +134,8 @@ pub struct Config {
     pub tak_admin_url: Option<String>,
     /// `None` when the video server is turned off.
     pub video: Option<VideoConfig>,
+    /// `None` when CloudTAK is not installed.
+    pub cloudtak: Option<CloudTakConfig>,
 }
 
 /// Where the monitoring looks.
@@ -241,6 +258,27 @@ fn video_from_env(public_host: &str) -> Result<Option<VideoConfig>> {
     Ok(Some(VideoConfig { api_url: var_or("VIDEO_API_URL", "http://mediamtx:9997").trim_end_matches('/').to_string(), endpoints }))
 }
 
+/// CloudTAK's settings, `None` when `CLOUDTAK` is off.
+fn cloudtak_from_env() -> Result<Option<CloudTakConfig>> {
+    let raw = var_or("CLOUDTAK", "off");
+    if !parse_switch(&raw).with_context(|| format!("CLOUDTAK={raw:?}"))? {
+        return Ok(None);
+    }
+    let address = |raw: String| raw.trim_end_matches('/').to_string();
+    let public_url = address(var("CLOUDTAK_URL")?);
+    if !public_url.starts_with("https://") && !public_url.starts_with("http://") {
+        bail!("CLOUDTAK_URL={public_url:?}: expected an http:// or https:// address");
+    }
+    Ok(Some(CloudTakConfig {
+        api_url: address(var_or("CLOUDTAK_API_URL", "http://cloudtak:5000")),
+        public_url,
+        cert_file: var_or("CLOUDTAK_CERT_FILE", "/data/tak/cloudtak-cert.pem").into(),
+        key_file: var_or("CLOUDTAK_KEY_FILE", "/data/tak/cloudtak-key.pem").into(),
+        tak_stream_url: address(var_or("CLOUDTAK_TAK_STREAM_URL", "ssl://takserver:8089")),
+        tak_api_url: address(var_or("CLOUDTAK_TAK_API_URL", "https://takserver:8443")),
+    }))
+}
+
 impl Config {
     pub fn from_env() -> Result<Self> {
         let app_secret = var("APP_SECRET")?;
@@ -328,6 +366,7 @@ impl Config {
             },
             tak_admin_url,
             video,
+            cloudtak: cloudtak_from_env()?,
         })
     }
 }

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { DownloadIcon, EyeIcon, EyeOffIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { DownloadIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/copy-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
@@ -94,14 +94,19 @@ function PortPicker({ ports, main, value, onChange, help }: PortPickerProps) {
 }
 
 
+export type AccessTab = "qr" | "zip" | "manual" | "cloudtak";
+
 interface AccessBodyProps {
   access: AccessDetail;
+  /** Null when CloudTAK is not installed: its tab is then left out. */
+  cloudtakUrl: string | null;
+  initialTab: AccessTab;
   /** Reloads the team, and the access itself unless it is gone. */
   onChanged: (accessGone?: boolean) => Promise<unknown>;
   onClose: () => void;
 }
 
-function AccessBody({ access, onChanged, onClose }: AccessBodyProps) {
+function AccessBody({ access, cloudtakUrl, initialTab, onChanged, onClose }: AccessBodyProps) {
   const { t } = useTranslation();
   const notifyError = useNotifyError();
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -156,11 +161,13 @@ function AccessBody({ access, onChanged, onClose }: AccessBodyProps) {
           <AlertDescription>{t("access.sharedNote.text")}</AlertDescription>
         </Alert>
       )}
-      <Tabs defaultValue="qr">
-        <TabsList className="w-full">
+      <Tabs defaultValue={initialTab} className="min-w-0">
+        {/* On a phone the tabs take two lines rather than run out of the dialog. */}
+        <TabsList className="w-full max-sm:h-auto! max-sm:flex-wrap max-sm:*:h-8! max-sm:pointer-coarse:*:h-11!">
           <TabsTrigger value="qr">{t("access.tabs.qr")}</TabsTrigger>
           <TabsTrigger value="zip">{t("access.tabs.zip")}</TabsTrigger>
           <TabsTrigger value="manual">{t("access.tabs.manual")}</TabsTrigger>
+          {cloudtakUrl && <TabsTrigger value="cloudtak">{t("access.tabs.cloudtak")}</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="qr" className="space-y-3 pt-2">
@@ -213,6 +220,27 @@ function AccessBody({ access, onChanged, onClose }: AccessBodyProps) {
             {alternatives.length > 0 && <> {t("access.manual.alternativeHelp", { port: main })}</>}
           </p>
         </TabsContent>
+
+        {cloudtakUrl && (
+          <TabsContent value="cloudtak" className="space-y-3 pt-2">
+            <p className="text-sm">{t("access.cloudtak.intro")}</p>
+            <dl className="rounded-lg border bg-card px-3 text-sm">
+              <Field label={t("access.manual.username")} value={access.username} />
+              <Field label={t("access.manual.password")} value={access.password} secret />
+              <Field label={t("access.cloudtak.address")} value={cloudtakUrl} />
+            </dl>
+            <a href={cloudtakUrl} target="_blank" rel="noreferrer" className={buttonVariants()}>
+              <ExternalLinkIcon />
+              {t("access.cloudtak.open")}
+            </a>
+            <div className="space-y-1 text-xs text-muted-foreground">
+              {/* The app has no exception for plain HTTP, which local mode serves. */}
+              {cloudtakUrl.startsWith("https://") && <p>{t("access.cloudtak.mobile")}</p>}
+              <p>{t("access.cloudtak.switch")}</p>
+              {access.kind === "shared" && <p>{t("access.cloudtak.shared")}</p>}
+            </div>
+          </TabsContent>
+        )}
       </Tabs>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
@@ -261,8 +289,17 @@ function AccessBody({ access, onChanged, onClose }: AccessBodyProps) {
   );
 }
 
-/** Everything needed to connect a TAK client with one access: QR codes, zips, credentials. */
-export function AccessDialog({ accessId, title, teamId, onClose }: { accessId: string | null; title: string; teamId: string; onClose: () => void }) {
+interface AccessDialogProps {
+  accessId: string | null;
+  title: string;
+  teamId: string;
+  cloudtakUrl: string | null;
+  initialTab?: AccessTab;
+  onClose: () => void;
+}
+
+/** Everything needed to connect a TAK client with one access: QR codes, zips, credentials, CloudTAK. */
+export function AccessDialog({ accessId, title, teamId, cloudtakUrl, initialTab = "qr", onClose }: AccessDialogProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const errorText = useErrorText();
@@ -291,7 +328,7 @@ export function AccessDialog({ accessId, title, teamId, onClose }: { accessId: s
             <AlertDescription>{errorText(query.error)}</AlertDescription>
           </Alert>
         )}
-        {query.data && <AccessBody access={query.data} onChanged={refresh} onClose={onClose} />}
+        {query.data && <AccessBody access={query.data} cloudtakUrl={cloudtakUrl} initialTab={initialTab} onChanged={refresh} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   );

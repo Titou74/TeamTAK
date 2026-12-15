@@ -168,6 +168,9 @@ async fn the_agent_reports_the_machine_and_this_stack_only() {
     if env().get("VIDEO").is_some_and(|v| v == "on") {
         stack.push("mediamtx");
     }
+    if env().get("CLOUDTAK").is_some_and(|v| v == "on") {
+        stack.extend(["cloudtak", "cloudtak-tiles", "cloudtak-events", "cloudtak-retention", "cloudtak-db", "cloudtak-store"]);
+    }
     assert_eq!(names, stack);
     for service in &listed {
         assert_eq!((service["present"].as_bool(), service["state"].as_str()), (Some(true), Some("running")), "{service}");
@@ -181,7 +184,7 @@ async fn the_agent_reports_the_machine_and_this_stack_only() {
     // Only the services pulled from a registry by their tag can be moved to a newer image.
     for service in &listed {
         let name = service["service"].as_str().unwrap();
-        assert_eq!(service["updatable"], ["caddy", "postgres", "mailpit", "mediamtx"].contains(&name), "{name}");
+        assert_eq!(service["updatable"], ["caddy", "postgres", "mailpit", "mediamtx"].contains(&name) || name.starts_with("cloudtak"), "{name}");
     }
 
     // What each service uses, read in the host's control groups and on disk.

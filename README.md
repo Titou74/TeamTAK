@@ -12,7 +12,9 @@ Server as for the rest, with the command that applies it.
 On top of that server, TeamTAK adds what a community needs (an association, a network of volunteer
 teams, a group of clubs or units): people sign in with their e-mail, teams form and run themselves,
 connection files are generated ready to import into ATAK and iTAK, and events bring teams together
-for a time.
+for a time. Without ATAK or iTAK, a browser is enough: as an option, TeamTAK also installs
+[CloudTAK](https://github.com/dfpc-coe/CloudTAK), a TAK client made by another project, and links each
+team's accesses to it.
 
 ## Install, watch, update
 
@@ -22,9 +24,9 @@ reading its whole installation guide, and keeping it healthy and current afterwa
 - **A guided install.** One script, questions with a default for each, and nothing written before
   you confirm the summary. It builds the TAK Server images from the ZIP you downloaded from tak.gov
   (the version is read from the ZIP), creates the certificate authority, TAK Server's certificates
-  and its configuration, puts HTTPS in front with Let's Encrypt, starts everything with Docker
-  Compose and creates the first administrator. If a step fails, it says which and resumes from
-  there on the next run.
+  and its configuration, puts HTTPS in front with Let's Encrypt, adds the video server and CloudTAK if
+  you want them, starts everything with Docker Compose and creates the first administrator. If a step
+  fails, it says which and resumes from there on the next run.
 - **Guided TAK Server upgrades.** Put the ZIP of a newer version next to the installed one and run
   `sudo ./install.sh --upgrade-tak`: it takes a backup, builds the new images, checks that the
   database can follow before changing anything, restarts and checks that TAK Server answers.
@@ -32,7 +34,7 @@ reading its whole installation guide, and keeping it healthy and current afterwa
   Server, the other images, the server's packages) with the command for each, and an e-mail goes
   out when a new TeamTAK release is out. One thing is updated from the web UI, when an
   administrator asks for it: the image of a service pulled from a registry (Caddy, PostgreSQL,
-  the mail catcher, the video server). Everything else is a command, on purpose.
+  the mail catcher, the video server, CloudTAK's database). Everything else is a command, on purpose.
 - **Monitoring and alerts**: the machine, the services, TAK Server, the certificates and the
   connected devices, with e-mail alerts and an optional webhook.
 - **Daily backups**, optionally encrypted, and a tested restore.
@@ -96,6 +98,10 @@ to invited addresses: two switches in the settings.
    mission is shown. The organisers of an event give each of its groups its own data packages,
    and its observers theirs, from the event's page.
 
+9. **Open the map in the browser.** With [CloudTAK](https://github.com/dfpc-coe/CloudTAK), an
+   optional service, people see the team's map in the browser, with nothing to install: each access on
+   the team page links to it, with the username and password to sign in with ([CloudTAK](docs/configuration.md#cloudtak)).
+
 The UI and the e-mails are in English and French; other languages are two files away. The UI is
 light or dark like the device it is opened on, and each user can force one in their profile.
 
@@ -104,7 +110,8 @@ If you are the one installing TeamTAK, the [Installation](#installation) and
 
 ## Requirements
 
-- A Linux server, amd64, with **8 GB of RAM** and about **12 GB of disk** for the images.
+- A Linux server, amd64, with **8 GB of RAM** and about **12 GB of disk** for the images. CloudTAK,
+  if you install it, takes about 1 GB of RAM and 7 GB of disk more.
   **Ubuntu Server LTS (24.04)** is the recommended system.
 - **Docker with Compose v2**, plus `git`, `unzip`, `bash` and `openssl`.
 - **The TAK Server Docker ZIP**, `takserver-docker-hardened-<version>.zip`, from
@@ -135,7 +142,9 @@ sudo apt update && sudo apt install -y git unzip openssl
 8444/tcp (TAK Server's administration pages, for the platform's administrators:
 [TAK Server's administration](docs/configuration.md#tak-servers-administration)), and 8554/tcp,
 1935/tcp and 8890/udp for the video server, unless you leave it out at step 5
-([Video server](docs/configuration.md#video-server)).
+([Video server](docs/configuration.md#video-server)). CloudTAK, which the install offers too, needs
+no port of its own but a second DNS record pointing to the server, `cloudtak.tak.example.org` for
+example ([CloudTAK](docs/configuration.md#cloudtak)).
 The domain must
 resolve before the install runs, because Caddy asks Let's Encrypt for the certificate as soon as it
 starts.
@@ -176,6 +185,7 @@ It asks its questions one by one, with the default in brackets (Enter keeps it):
 | Mode | `1`, production |
 | Domain name | `tak.example.org` |
 | Install the video server | `y` by default: drones, cameras and phones stream to the teams' channels ([Video server](docs/configuration.md#video-server)) |
+| Install CloudTAK | `n` by default: a TAK client in the browser, linked from the team pages ([CloudTAK](docs/configuration.md#cloudtak)). If yes, the name it answers on, `cloudtak.tak.example.org` by default. Can be added later |
 | Ports for TAK clients | `8089` by default; add others, separated by commas, for networks that block 8089, or replace it if another program uses it ([Client ports](docs/configuration.md#client-ports)) |
 | E-mail address of the first administrator | your address |
 | Contact address given to Let's Encrypt | the administrator's by default |
@@ -208,7 +218,7 @@ versioned, and none should ever be shared:
 |---|---|
 | `deploy/.env` | Settings and every secret, `APP_SECRET` among them |
 | `deploy/data/` | The certificate authority, TAK Server's certificates and configuration, Caddy's certificates |
-| `deploy/backups/` | The daily archives, which contain the two above and the three databases |
+| `deploy/backups/` | The daily archives, which contain the two above and the databases |
 
 In **Monitoring, Settings**, set a backup passphrase, then arrange for the archives to leave the
 server ([Copying the archives elsewhere](docs/backups.md#copying-the-archives-elsewhere)).
@@ -226,8 +236,8 @@ With Docker running and the ZIP at the repository root:
 ./install.sh --local
 ```
 
-It asks for the address TAK clients use, whether to install the video server, their ports, the
-administrator's address and the certificate validity.
+It asks for the address TAK clients use, whether to install the video server and CloudTAK, the TAK
+clients' ports, the administrator's address and the certificate validity.
 Keep `localhost` for this computer only; to let phones on the same network reach TAK Server, give
 the machine's LAN address (the script shows it): the server certificate then carries it and the
 ports listen on all interfaces.
@@ -257,6 +267,8 @@ Without questions:
 | `--tak-admin-port <port\|off>` | Port where the platform's administrators open TAK Server's own administration pages, after signing in; not 8443, which TAK clients need ([TAK Server's administration](docs/configuration.md#tak-servers-administration)) | `8444` |
 | `--tak-enroll-letsencrypt` | Production: Let's Encrypt certificate on port 8446 | off |
 | `--video <on\|off>` | The video server (MediaMTX), on ports 8554/tcp, 1935/tcp and 8890/udp ([Video server](docs/configuration.md#video-server)) | `on` |
+| `--cloudtak <on\|off>` | CloudTAK, a TAK client in the browser. The one setting also read on an installation already in place: `sudo ./install.sh --release current --cloudtak on` adds it ([CloudTAK](docs/configuration.md#cloudtak)) | `off` |
+| `--cloudtak-host <name>` | Production: the name CloudTAK answers on; needs a DNS record | `cloudtak.<domain>` |
 | `--smtp-host`, `--smtp-port`, `--smtp-username`, `--smtp-password`, `--smtp-tls`, `--mail-from` | Outgoing e-mail | mail catcher in local mode |
 | `--acme-email <address>` | Contact given to Let's Encrypt | the administrator's |
 | `--zip <path>` | TAK Server ZIP, of any version | the one at the repository root; the newest if there are several (asked in a terminal) |
@@ -265,7 +277,7 @@ Without questions:
 | `--non-interactive` | Ask nothing: options not given take their default | on when the script does not run in a terminal |
 | `--no-start` | Prepare everything without starting | |
 
-The settings are asked, or read from the options, on the **first run only**. Afterwards they live
+The settings are asked, or read from the options, on the **first run only** (CloudTAK's excepted). Afterwards they live
 in `deploy/.env` ([configuration](docs/configuration.md)): edit that file and run `./install.sh`
 again to apply a change (in production, that run also moves TeamTAK to its latest release; add
 `--release current` to apply the change alone). The script is safe to run again; it asks nothing
@@ -292,7 +304,7 @@ done from the web UI, by an administrator; the rest is a command, on purpose.
 | What | How | Said by the monitoring page |
 |---|---|---|
 | TeamTAK itself | `sudo ./install.sh`, which gets the latest release ([below](#updating-teamtak)) | "TeamTAK … is available", and an alert e-mail |
-| Caddy, PostgreSQL, the mail catcher, the video server | On the monitoring page, **Update** next to the service: it pulls the image and re-creates that service alone, its data kept. Or all of them at once: `cd deploy && docker compose pull && docker compose up -d && docker image prune -f` (the last command removes the images the pull replaced) | "Newer image available" |
+| Caddy, PostgreSQL, the mail catcher, the video server, CloudTAK's database | On the monitoring page, **Update** next to the service: it pulls the image and re-creates that service alone, its data kept. Or all of them at once: `cd deploy && docker compose pull && docker compose up -d && docker image prune -f` (the last command removes the images the pull replaced) | "Newer image available" |
 | The directory (OpenLDAP) | Pinned by digest in `deploy/docker-compose.yml`: change the digest, test, then `./install.sh` | "Pinned; a newer build exists" |
 | The server's packages | `sudo apt update && sudo apt full-upgrade`, then `sudo reboot` if asked | pending updates, security updates, restart required |
 | TAK Server | [Upgrading TAK Server](#upgrading-tak-server) | "TAK Server … is available", or a ZIP of a newer version at the repository root |
@@ -332,7 +344,7 @@ certificate authority and the TAK Server images, adds to `deploy/.env` the setti
 introduces, rebuilds the platform and agent images, tagged with the new version taken from git
 (`teamtak/app:<version>`), and restarts the services that changed. At the end, once everything is
 healthy, it removes the images the stack no longer runs: the platform and agent of the previous
-version, and those of Caddy, PostgreSQL or the video server that the new version no longer names.
+version, and those of Caddy, PostgreSQL, the video server or CloudTAK that the new version no longer names.
 The images of the previous TAK Server version are kept ([Upgrading TAK Server](#upgrading-tak-server)).
 In production it also empties Docker's build cache ([Disk space](docs/operations.md#disk-space)). The
 platform applies its database migrations by itself when it starts. The script then runs the same
@@ -353,6 +365,9 @@ Open 8554/tcp, 1935/tcp and 8890/udp in the firewall, or set `VIDEO=off` and run
 **From 1.1.0 or older.** Maps come with the update: nothing to set. Devices set up with a zip of
 1.1.0 or older do not ask TAK Server for the maps: tick "Apply TAK Server profile updates" in
 ATAK's network settings, or import the access's zip again ([Maps](docs/architecture.md#maps)).
+
+**From 1.11.1 or older.** CloudTAK is new and optional: the update does not add it. The **Monitoring**
+page says so and gives the command that does ([CloudTAK](docs/configuration.md#cloudtak)).
 
 If files of the repository were changed by hand, the script stops and lists them rather than
 overwrite them. Without access to GitHub it says so and installs from the releases the checkout

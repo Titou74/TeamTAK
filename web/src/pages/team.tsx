@@ -3,6 +3,7 @@ import {
   ArrowLeftIcon,
   CalendarClockIcon,
   FolderIcon,
+  GlobeIcon,
   KeyRoundIcon,
   MailIcon,
   MapIcon,
@@ -20,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
-import { AccessDialog } from "@/components/access-dialog";
+import { AccessDialog, type AccessTab } from "@/components/access-dialog";
 import { PageHeader } from "@/components/app-shell";
 import { ModeBadge, RoleBadge, StatusBadge, VirtualBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -58,6 +59,7 @@ function AccessRow({
   canCreate,
   onCreate,
   onOpen,
+  onOpenCloudTak,
 }: {
   title: string;
   subtitle?: string;
@@ -65,6 +67,8 @@ function AccessRow({
   canCreate: boolean;
   onCreate: () => Promise<unknown>;
   onOpen: (access: AccessSummary, title: string) => void;
+  /** Shows how to open CloudTAK with the access. Absent when it is not installed, or the team not active. */
+  onOpenCloudTak?: (access: AccessSummary, title: string) => void;
 }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
@@ -102,10 +106,18 @@ function AccessRow({
         </p>
       </div>
       {access ? (
-        <Button key="open" size="sm" onClick={() => onOpen(access, title)}>
-          <SmartphoneIcon />
-          {t("team.access.connect")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {onOpenCloudTak && (
+            <Button key="cloudtak" size="sm" variant="outline" onClick={() => onOpenCloudTak(access, title)}>
+              <GlobeIcon />
+              {t("access.tabs.cloudtak")}
+            </Button>
+          )}
+          <Button key="open" size="sm" onClick={() => onOpen(access, title)}>
+            <SmartphoneIcon />
+            {t("team.access.connect")}
+          </Button>
+        </div>
       ) : (
         canCreate && (
           <Button key="create" size="sm" variant="outline" disabled={pending} onClick={() => void create()}>
@@ -121,7 +133,7 @@ function AccessRow({
 function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; reload: Reload }) {
   const { t } = useTranslation();
   const notifyError = useNotifyError();
-  const [open, setOpen] = useState<{ id: string; title: string } | null>(null);
+  const [open, setOpen] = useState<{ id: string; title: string; tab?: AccessTab } | null>(null);
   const [label, setLabel] = useState("");
   const [adding, setAdding] = useState(false);
   const { team, accesses, members, permissions } = detail;
@@ -149,6 +161,8 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
   }
 
   const openAccess = (access: AccessSummary, title: string) => setOpen({ id: access.id, title });
+  const openCloudTak = (access: AccessSummary, title: string) => setOpen({ id: access.id, title, tab: "cloudtak" });
+  const onOpenCloudTak = me.cloudtak_url && team.status === "active" ? openCloudTak : undefined;
   const shared = accesses.find((a) => a.kind === "shared");
   const externals = accesses.filter((a) => a.kind === "external");
   // A leader sees every member's access; a member only their own.
@@ -170,6 +184,7 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
               canCreate={permissions.create_shared_access}
               onCreate={() => create({ kind: "shared" }, t("team.access.sharedTitle", { team: team.name }))}
               onOpen={openAccess}
+              onOpenCloudTak={onOpenCloudTak}
             />
           )}
           {team.mode === "individual" &&
@@ -184,6 +199,7 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
                   canCreate={own ? permissions.create_own_access : permissions.create_member_access}
                   onCreate={() => create({ kind: "individual", account_id: member.account_id }, title)}
                   onOpen={openAccess}
+                  onOpenCloudTak={onOpenCloudTak}
                 />
               );
             })}
@@ -195,6 +211,7 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
               canCreate={false}
               onCreate={async () => undefined}
               onOpen={openAccess}
+              onOpenCloudTak={onOpenCloudTak}
             />
           ))}
         </ul>
@@ -218,7 +235,14 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
           </form>
         )}
       </CardContent>
-      <AccessDialog accessId={open?.id ?? null} title={open?.title ?? ""} teamId={team.id} onClose={() => setOpen(null)} />
+      <AccessDialog
+        accessId={open?.id ?? null}
+        title={open?.title ?? ""}
+        teamId={team.id}
+        cloudtakUrl={me.cloudtak_url}
+        initialTab={open?.tab}
+        onClose={() => setOpen(null)}
+      />
     </Card>
   );
 }

@@ -52,7 +52,9 @@ pub struct DesiredState {
     pub accounts: Vec<DesiredAccount>,
     /// Fingerprints of certificates whose revocation was requested (regenerated accesses).
     pub revoke_fingerprints: BTreeSet<String>,
-    /// Usernames the platform never touches in TAK Server, such as its own API certificate.
+    /// Usernames the platform never touches in TAK Server, such as its own API certificate. An
+    /// account of the directory with such a name is never deleted either: its certificates stay,
+    /// and an account is only deleted once it has none.
     pub protected_usernames: BTreeSet<String>,
     /// The video feeds TAK Server must list, one per valid video stream; `None` leaves its
     /// video feeds as they are.
@@ -121,7 +123,7 @@ pub fn plan_directory(desired: &DesiredState, actual: &DirectorySnapshot) -> Vec
     let deletions = actual
         .users
         .keys()
-        .filter(|u| !wanted.contains_key(u.as_str()))
+        .filter(|u| !wanted.contains_key(u.as_str()) && !desired.protected_usernames.contains(u.as_str()))
         .map(|u| DirectoryAction::DeleteUser { username: u.clone() });
 
     creations.into_iter().chain(passwords).chain(additions).chain(removals).chain(deletions).collect()
@@ -556,7 +558,8 @@ pub async fn run_pass_with(
         Err(e) => report.errors.push(format!("reading the directory: {e}")),
         Ok(snapshot) => {
             report.directory_reachable = true;
-            let unknown = snapshot.users.keys().filter(|u| !passwords.contains_key(u.as_str())).count();
+            let unknown =
+                snapshot.users.keys().filter(|u| !passwords.contains_key(u.as_str()) && !desired.protected_usernames.contains(*u)).count();
             if options.max_unknown_accounts.is_some_and(|max| unknown > max) {
                 report.errors.push(format!(
                     "the directory holds {unknown} accounts the database does not know; nothing was changed. \
@@ -1077,6 +1080,26 @@ mod tests {
         assert!(report.revoked.is_empty());
         assert_eq!(tak.certificates().len(), 1);
         assert_eq!(tak.subscription_uids(), vec!["tls:9".to_string()]);
+    }
+
+    /// CloudTAK turned off: its account leaves what is wanted, and its certificate stays for the
+    /// day it is turned on again. Deleting the account would wait for that certificate for ever,
+    /// and every pass would end in error.
+    #[tokio::test]
+    async fn a_protected_account_nobody_wants_stays_in_the_directory() {
+        let (dir, tak) = (MemoryDirectory::new(), MemoryTakServer::new());
+        let mut want = two_teams();
+        want.protected_usernames.insert("teamtak-cloudtak".into());
+        want.accounts.push(account("teamtak-cloudtak", &[]));
+        run_pass(&want, &dir, &tak).await;
+        tak.add_certificate("teamtak-cloudtak", "admin");
+
+        want.accounts.pop();
+        let options = PassOptions { max_unknown_accounts: Some(0) };
+        let report = run_pass_with(&want, &dir, &tak, options).await;
+        assert!(report.errors.is_empty() && report.changes.is_empty(), "{:?} {:?}", report.errors, report.changes);
+        assert!(dir.state().users.contains_key("teamtak-cloudtak"));
+        assert_eq!(tak.certificates().len(), 1);
     }
 
     #[tokio::test]

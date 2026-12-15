@@ -158,7 +158,7 @@ pub struct PortView {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CertificateView {
-    /// `root_ca`, `intermediate_ca`, `tak_server`, `platform_api`, `tak_admin_ui`,
+    /// `root_ca`, `intermediate_ca`, `tak_server`, `platform_api`, `tak_admin_ui`, `cloudtak`,
     /// `enrollment`, `web`.
     pub id: &'static str,
     pub subject: String,

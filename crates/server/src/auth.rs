@@ -476,7 +476,16 @@ pub async fn me_payload(state: &SharedState, account: &Account) -> ApiResult<Val
     let tak_admin_url = if account.is_admin { state.config.tak_admin_url.clone() } else { None };
     // Until the account accepts the terms in force, the UI shows them and nothing else.
     let terms = terms::status(&state.db, account.id).await?;
-    Ok(json!({ "account": account, "teams": teams, "invitations": invitations, "tak_admin_url": tak_admin_url, "terms": terms }))
+    // Where the accesses' credentials open CloudTAK, when it is installed.
+    let cloudtak_url = state.cloudtak.as_ref().map(|c| &c.public_url);
+    Ok(json!({
+        "account": account,
+        "teams": teams,
+        "invitations": invitations,
+        "tak_admin_url": tak_admin_url,
+        "cloudtak_url": cloudtak_url,
+        "terms": terms,
+    }))
 }
 
 /// `GET /api/me`

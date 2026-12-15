@@ -51,6 +51,10 @@ Settings (first run only):
   --video <on|off>           The video server (MediaMTX): drones, cameras and phones stream
                              to the teams' channels, and ATAK lists the streams by itself
                              (default: on). Ports 8554/tcp, 1935/tcp and 8890/udp.
+  --cloudtak <on|off>        CloudTAK, a TAK client in the browser, linked from the team pages
+                             (default: off). See "CloudTAK" below.
+  --cloudtak-host <name>     The name CloudTAK answers on (production; default:
+                             cloudtak.<domain>). Needs a DNS record pointing to this machine.
   --smtp-host <host> --smtp-port <port> --smtp-username <u> --smtp-password <p>
   --smtp-tls <starttls|tls|none> --mail-from <address>
                              Outgoing e-mail (production). Local mode uses the mail catcher.
@@ -64,6 +68,14 @@ TAK Server:
                              with --zip, or a newer one at the repository root (asked when
                              there are several). Backup, new images, restart. See README,
                              "Upgrading TAK Server".
+
+CloudTAK (at any time):
+  --cloudtak on              Adds CloudTAK to an installation already in place, which keeps its
+                             other settings: new images, then a restart of TAK Server. An update
+                             never adds it by itself. Safe to run again.
+                             Needs about 1 GB of memory and 7 GB of disk more.
+  --cloudtak off             Stops it. Its data stays, for the day it is turned on again.
+  --cloudtak-host <name>     As above; changes the name of an installed CloudTAK too.
 
 TeamTAK:
   --release <version|latest|current>
@@ -85,7 +97,7 @@ EOF
 MODE_ARG="" DOMAIN_ARG="" HOST_ARG="" ADMIN_EMAIL_ARG="" ACME_EMAIL_ARG="" VALIDITY_ARG=""
 ENROLL_LE_ARG="" ZIP_ARG="" NO_START=0 UPGRADE_TAK=0 NON_INTERACTIVE=0 TAK_PORTS_ARG="" TAK_ADMIN_PORT_ARG=""
 SMTP_HOST_ARG="" SMTP_PORT_ARG="" SMTP_USERNAME_ARG="" SMTP_PASSWORD_ARG="" SMTP_TLS_ARG="" MAIL_FROM_ARG=""
-RELEASE_ARG="" VIDEO_ARG=""
+RELEASE_ARG="" VIDEO_ARG="" CLOUDTAK_ARG="" CLOUDTAK_HOST_ARG=""
 # Options given on the command line, between spaces: they are not asked.
 GIVEN=" "
 # The options but --release, for this script run again from the release it moved to, which
@@ -93,7 +105,7 @@ GIVEN=" "
 RERUN_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --domain|--host|--admin-email|--acme-email|--cert-validity-days|--tak-client-ports|--tak-admin-port|--video|--smtp-*|--mail-from|--zip|--release)
+    --domain|--host|--admin-email|--acme-email|--cert-validity-days|--tak-client-ports|--tak-admin-port|--video|--cloudtak|--cloudtak-host|--smtp-*|--mail-from|--zip|--release)
       [ $# -ge 2 ] || { usage >&2; die "$1 needs a value"; }
       [ "$1" = --release ] || RERUN_ARGS+=("$1" "$2") ;;
     *) RERUN_ARGS+=("$1") ;;
@@ -110,6 +122,8 @@ while [ $# -gt 0 ]; do
     --tak-client-ports) TAK_PORTS_ARG="$2"; shift ;;
     --tak-admin-port) TAK_ADMIN_PORT_ARG="$2"; shift ;;
     --video) VIDEO_ARG="$2"; shift ;;
+    --cloudtak) CLOUDTAK_ARG="$2"; shift ;;
+    --cloudtak-host) CLOUDTAK_HOST_ARG="$2"; shift ;;
     --smtp-host) SMTP_HOST_ARG="$2"; shift ;;
     --smtp-port) SMTP_PORT_ARG="$2"; shift ;;
     --smtp-username) SMTP_USERNAME_ARG="$2"; shift ;;
@@ -238,6 +252,11 @@ check_video() {
   case "$1" in on|off) return 0 ;; esac
   echo "answer on or off"; return 1
 }
+# A name of CloudTAK's own: the web interface and TAK Server already answer on the domain.
+check_cloudtak_host() {
+  check_domain "$1" || return 1
+  [ "$1" != "$PUBLIC_HOST" ] || { echo "CloudTAK needs a name of its own, like $(cloudtak_default_host production "$PUBLIC_HOST")"; return 1; }
+}
 check_tls() {
   case "$1" in starttls|tls|none) return 0 ;; esac
   echo "answer starttls, tls or none"; return 1
@@ -249,6 +268,21 @@ check_mail_from() {
 check_zip_path() {
   [ -f "$(expand_path "$1")" ] && return 0
   echo "no such file: $1"; return 1
+}
+
+# What CloudTAK is and needs, before asking whether to install it.
+explain_cloudtak() {
+  local memory
+  memory="$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)"
+  say "CloudTAK: a TAK client in the browser. Each access on the team pages links to it, with the"
+  say "username and password to sign in with. It needs about 1 GB of memory (here: $((memory / 1000000000)) GB in"
+  say "all, TAK Server alone takes 3 to 4) and 7 GB of disk more$([ "$1" != production ] || printf ', and a name of its own')."
+}
+# Asks for the name CloudTAK answers on, in production, into CLOUDTAK_HOST.
+ask_cloudtak_host() {
+  say "Name CloudTAK answers on. Add a DNS record for it, pointing to this server like $PUBLIC_HOST:"
+  say "its Let's Encrypt certificate is asked for as soon as the record works."
+  ask CLOUDTAK_HOST "Name of CloudTAK" "$(cloudtak_default_host production "$PUBLIC_HOST")" check_cloudtak_host
 }
 
 # A path as typed or dropped into a terminal: quotes, "\ " and a leading ~ are undone.
@@ -429,6 +463,10 @@ if [ ! -f "$ENV_FILE" ]; then
   # Asked before the client ports, which must then leave the video server's alone.
   VIDEO="${VIDEO_ARG:-on}"
   VIDEO_TAKEN="$(client_ports_taken "$VIDEO_RTSP_PORT_DEFAULT $VIDEO_RTMP_PORT_DEFAULT")"
+  if [ -n "$CLOUDTAK_ARG" ]; then
+    check_video "$CLOUDTAK_ARG" > /dev/null || die "--cloudtak takes on or off, not: $CLOUDTAK_ARG"
+  fi
+  CLOUDTAK="${CLOUDTAK_ARG:-off}" CLOUDTAK_HOST="$CLOUDTAK_HOST_ARG" CLOUDTAK_PORT="$CLOUDTAK_PORT_DEFAULT"
   SMTP_HOST="$SMTP_HOST_ARG" SMTP_PORT="$SMTP_PORT_ARG" SMTP_TLS="$SMTP_TLS_ARG"
   SMTP_USERNAME="$SMTP_USERNAME_ARG" SMTP_PASSWORD="$SMTP_PASSWORD_ARG" MAIL_FROM="$MAIL_FROM_ARG"
 
@@ -457,6 +495,16 @@ if [ ! -f "$ENV_FILE" ]; then
       fi
       ask_yes_no VIDEO_YES "Install the video server" "$video_default"
       if [ "$VIDEO_YES" = true ]; then VIDEO=on; else VIDEO=off; fi
+    fi
+    if ! given cloudtak; then
+      echo >&2
+      explain_cloudtak "$MODE"
+      say "Can be added later: sudo ./install.sh --cloudtak on."
+      ask_yes_no CLOUDTAK_YES "Install CloudTAK" n
+      if [ "$CLOUDTAK_YES" = true ]; then CLOUDTAK=on; else CLOUDTAK=off; fi
+    fi
+    if [ "$MODE" = production ] && cloudtak_on "$CLOUDTAK" && ! given cloudtak-host; then
+      PUBLIC_HOST="$DOMAIN" ask_cloudtak_host
     fi
     if ! given tak-client-ports; then
       echo >&2
@@ -556,7 +604,13 @@ if [ ! -f "$ENV_FILE" ]; then
   fi
   why="$(client_ports_problem "$TAK_PORTS" "$MODE")" || die "--tak-client-ports: $why"
   why="$(TAK_CLIENT_PORTS="$TAK_PORTS" video_ports_problem "$MODE")" || die "the video server's ports: $why"
-  COMPOSE_FILES="$COMPOSE_FILES$(video_on "$VIDEO" && printf ':%s' "$VIDEO_COMPOSE_FILE")"
+  COMPOSE_FILES="$(compose_files_with "$COMPOSE_FILES" "$VIDEO_COMPOSE_FILE" "$VIDEO")"
+  COMPOSE_FILES="$(compose_files_with "$COMPOSE_FILES" "$CLOUDTAK_COMPOSE_FILE" "$CLOUDTAK")"
+  [ "$MODE" = production ] && [ -n "$CLOUDTAK_HOST" ] || CLOUDTAK_HOST="$(cloudtak_default_host "$MODE" "$PUBLIC_HOST")"
+  if [ "$MODE" = production ]; then
+    why="$(check_cloudtak_host "$CLOUDTAK_HOST")" || die "--cloudtak-host: $why"
+  fi
+  CLOUDTAK_URL="$(cloudtak_url "$MODE" "$CLOUDTAK_HOST" "$CLOUDTAK_PORT")"
 
   if [ "$INTERACTIVE" = 1 ]; then
     log "Summary"
@@ -565,6 +619,7 @@ if [ ! -f "$ENV_FILE" ]; then
     info "TAK clients:           $(client_ports_text "$TAK_PORTS"), enrollment $PUBLIC_HOST:8446, API $PUBLIC_HOST:$TAK_API_PORT"
     info "TAK Server admin:      $(admin_text "$TAK_ADMIN_PORT")"
     info "Video server:          $(video_text)"
+    info "CloudTAK:              $(cloudtak_text)"
     info "Administrator:         ${ADMIN_EMAIL:-none (later: docker compose exec app teamtak grant-admin <email>)}"
     if [ "$MODE" = production ]; then
       info "Let's Encrypt contact: ${ACME_EMAIL:-none}"
@@ -619,6 +674,15 @@ VIDEO=$VIDEO
 VIDEO_RTSP_PORT=$VIDEO_RTSP_PORT_DEFAULT
 VIDEO_RTMP_PORT=$VIDEO_RTMP_PORT_DEFAULT
 VIDEO_SRT_PORT=$VIDEO_SRT_PORT_DEFAULT
+
+# --- CloudTAK, a TAK client in the browser, linked from the team pages.
+# on: started with the stack; off: not run. Turned on and off with ./install.sh --cloudtak on
+# (or off), at any time.
+CLOUDTAK=$CLOUDTAK
+# The name it answers on: a DNS record of its own in production
+CLOUDTAK_HOST=$CLOUDTAK_HOST
+# The port of this machine it answers on, in local mode only
+CLOUDTAK_PORT=$CLOUDTAK_PORT
 
 # --- TAK Server
 TAK_VERSION=$TAK_VERSION
@@ -688,6 +752,7 @@ ENVEOF
   chmod 600 "$ENV_FILE"
 else
   info "keeping existing settings: $ENV_FILE"
+  # --cloudtak and --cloudtak-host are the exception: read further down, at every run.
   for option in local domain host admin-email acme-email cert-validity-days tak-client-ports tak-admin-port video tak-enroll-letsencrypt smtp-host smtp-port smtp-username smtp-password smtp-tls mail-from; do
     if given "$option"; then
       info "note: --$option and the other settings options are only read on the first run; edit $ENV_FILE to change them"
@@ -785,19 +850,63 @@ if [ -z "$(env_get VIDEO)" ]; then
     fi
   fi
 fi
-# The video server's Compose file is listed while it is on, and only then.
-compose_files="$(env_get COMPOSE_FILE)"
-without_video="$(printf '%s' "$compose_files" | tr ':' '\n' | grep -vx "$VIDEO_COMPOSE_FILE" | paste -s -d : - || true)"
-if video_on "$(env_get VIDEO)"; then
-  [ "$without_video:$VIDEO_COMPOSE_FILE" = "$compose_files" ] || env_set COMPOSE_FILE "$without_video:$VIDEO_COMPOSE_FILE"
-else
-  [ "$without_video" = "$compose_files" ] || env_set COMPOSE_FILE "$without_video"
+# CloudTAK: an update never adds it. Only --cloudtak does, or a yes to the first installation's
+# question; both leave the same settings here.
+if [ -z "$(env_get CLOUDTAK)" ]; then
+  env_set CLOUDTAK off
+  [ -n "$CLOUDTAK_ARG" ] || info "CloudTAK, a TAK client in the browser, can be added to this installation: ./install.sh --cloudtak on"
 fi
+if [ -n "$CLOUDTAK_ARG" ]; then
+  check_video "$CLOUDTAK_ARG" > /dev/null || die "--cloudtak takes on or off, not: $CLOUDTAK_ARG"
+  if cloudtak_on "$CLOUDTAK_ARG" && ! cloudtak_on "$(env_get CLOUDTAK)"; then
+    PUBLIC_HOST="$(env_get PUBLIC_HOST)"
+    if [ "$INTERACTIVE" = 1 ]; then
+      log "Adding CloudTAK"
+      explain_cloudtak "$(env_get MODE)"
+      if [ "$(env_get MODE)" = production ] && [ -z "$CLOUDTAK_HOST_ARG" ]; then
+        ask_cloudtak_host
+        CLOUDTAK_HOST_ARG="$CLOUDTAK_HOST"
+      fi
+      say "TAK Server restarts once: its clients are disconnected for about a minute."
+      ask_yes_no GO "Add CloudTAK now" y
+      [ "$GO" = true ] || { info "Stopped: nothing was changed."; exit 1; }
+    fi
+    # Until the stack is started with it, a run that stops (its images cannot be had or do not run
+    # here, a port is taken, Ctrl-C) leaves the installation as it was.
+    trap 'turn_cloudtak_off; printf "   CloudTAK was not added: the installation is as it was.\n" >&2' EXIT
+  fi
+fi
+if [ -n "$CLOUDTAK_HOST_ARG" ]; then
+  [ "$(env_get MODE)" = production ] || die "--cloudtak-host is for production: in local mode CloudTAK answers on $(cloudtak_default_host local "$(env_get PUBLIC_HOST)")"
+  why="$(PUBLIC_HOST="$(env_get PUBLIC_HOST)" check_cloudtak_host "$CLOUDTAK_HOST_ARG")" || die "--cloudtak-host: $why"
+  env_set CLOUDTAK_HOST "$CLOUDTAK_HOST_ARG"
+fi
+[ -z "$CLOUDTAK_ARG" ] || env_set CLOUDTAK "$CLOUDTAK_ARG"
+if cloudtak_on "$(env_get CLOUDTAK)"; then
+  [ -n "$(env_get CLOUDTAK_HOST)" ] || env_set CLOUDTAK_HOST "$(cloudtak_default_host "$(env_get MODE)" "$(env_get PUBLIC_HOST)")"
+  [ -n "$(env_get CLOUDTAK_PORT)" ] || env_set CLOUDTAK_PORT "$CLOUDTAK_PORT_DEFAULT"
+  # Its address, made of the two lines above; its secrets, kept from one run to the next.
+  url="$(cloudtak_url "$(env_get MODE)" "$(env_get CLOUDTAK_HOST)" "$(env_get CLOUDTAK_PORT)")"
+  [ "$(env_get CLOUDTAK_URL)" = "$url" ] || env_set CLOUDTAK_URL "$url"
+  for secret in CLOUDTAK_SIGNING_SECRET CLOUDTAK_DB_PASSWORD CLOUDTAK_STORE_SECRET; do
+    [ -n "$(env_get "$secret")" ] || env_set "$secret" "$(rand 48)"
+  done
+  # 32 bytes in hexadecimal: its file store takes no other form.
+  [ -n "$(env_get CLOUDTAK_STORE_RPC_SECRET)" ] || env_set CLOUDTAK_STORE_RPC_SECRET "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+fi
+list_optional_compose_files
 load_env
 why="$(admin_port_problem "$TAK_ADMIN_PORT" "$MODE")" || die "TAK_ADMIN_PORT in $ENV_FILE: $why"
 why="$(client_ports_problem "$TAK_CLIENT_PORTS" "$MODE")" || die "TAK_CLIENT_PORTS in $ENV_FILE: $why"
 case "${VIDEO:-off}" in on|off|ON|OFF|true|false|yes|no) ;; *) die "VIDEO in $ENV_FILE must be on or off, not: $VIDEO" ;; esac
 why="$(video_ports_problem "$MODE")" || die "VIDEO_*_PORT in $ENV_FILE: $why"
+case "${CLOUDTAK:-off}" in on|off|ON|OFF|true|false|yes|no) ;; *) die "CLOUDTAK in $ENV_FILE must be on or off, not: $CLOUDTAK" ;; esac
+if cloudtak_on "$CLOUDTAK" && [ "$MODE" = production ]; then
+  why="$(check_cloudtak_host "$CLOUDTAK_HOST")" || die "CLOUDTAK_HOST in $ENV_FILE: $why"
+fi
+if cloudtak_on "$CLOUDTAK" && [ "$MODE" = local ]; then
+  why="$(CLOUDTAK=off admin_port_problem "$CLOUDTAK_PORT" "$MODE")" || die "CLOUDTAK_PORT in $ENV_FILE: $why"
+fi
 render_ports_compose
 # Backup archives are written here by the host agent. They hold every secret.
 mkdir -p "$DEPLOY_DIR/backups"
@@ -882,6 +991,7 @@ info "mode: $MODE — public host: $PUBLIC_HOST — web: $PUBLIC_URL — client 
 info "TAK clients: $(client_ports_text "$TAK_CLIENT_PORTS"), API (channels) $PUBLIC_HOST:$TAK_API_PORT"
 info "TAK Server admin: $(admin_text "$TAK_ADMIN_PORT")"
 info "video server: $(video_text)"
+info "CloudTAK: $(cloudtak_text)"
 if [ "$NO_START" = 0 ]; then
   # Docker cannot publish a port another program holds, and would only say so once
   # everything is built.
@@ -893,6 +1003,10 @@ if [ "$NO_START" = 0 ]; then
   [ -z "$taken" ] || die "port $TAK_API_PORT already used on this machine by another program. TAK clients need it to reach TAK Server's API, where they read their channels: free it, then run ./install.sh again"
   taken="$(client_ports_taken "$(video_tcp_ports)")"
   [ -z "$taken" ] || die "the video server's port(s) $taken already used on this machine by another program. Choose other ports in VIDEO_RTSP_PORT and VIDEO_RTMP_PORT ($ENV_FILE), or VIDEO=off, then run ./install.sh again"
+  if cloudtak_on "$CLOUDTAK" && [ "$MODE" = local ]; then
+    taken="$(client_ports_taken "$CLOUDTAK_PORT")"
+    [ -z "$taken" ] || die "CloudTAK's port $taken is already used on this machine by another program. Choose another port in CLOUDTAK_PORT ($ENV_FILE), then run ./install.sh again"
+  fi
 fi
 if [ "$MODE" = production ] && [ -z "$SMTP_HOST" ]; then
   info "WARNING: SMTP_HOST is empty in $ENV_FILE: login codes cannot be e-mailed until it is set."
@@ -902,6 +1016,16 @@ fi
 
 log "TAK Server images"
 "$DEPLOY_DIR/scripts/build-tak-images.sh" "$ZIP" "$TAK_IMAGE" "$TAK_DB_IMAGE"
+
+# ----------------------------------------------------------------------------- CloudTAK's images
+
+# Before anything is changed or stopped: they are large (2 GB to download), and an installation
+# that cannot run them must stay as it was.
+if cloudtak_on "$CLOUDTAK"; then
+  log "CloudTAK's images (2 GB to download the first time)"
+  why="$(pull_cloudtak_images)" || die "$why. To go on without CloudTAK: ./install.sh --cloudtak off"
+  info "ready: $(cloudtak_images | sed 's|.*/||' | paste -s -d ' ' -)"
+fi
 
 # ----------------------------------------------------------------------------- certificates
 
@@ -952,14 +1076,15 @@ cp "$DATA_DIR/tak/certs/$INT_CA_NAME.pem" "$DATA_DIR/app/tak/ca-chain.pem"
 cp "$DATA_DIR/tak/certs/$TAK_API_CERT_NAME.pem" "$DATA_DIR/app/tak/api-cert.pem"
 cp "$DATA_DIR/tak/certs/$TAK_API_CERT_NAME-plain.key" "$DATA_DIR/app/tak/api-key.pem"
 
-# The certificate Caddy presents to TAK Server for the administration pages. Made apart from
-# the others, with TAK Server's own script and CA, so an installation made before it existed
-# gets it too.
-if [ ! -f "$DATA_DIR/tak/certs/$TAK_ADMIN_UI_CERT_NAME-plain.key" ]; then
-  log "Generating the certificate of TAK Server's administration pages"
+# Makes a client certificate and its key without passphrase (<name>.pem, <name>-plain.key), unless
+# they exist: apart from the others, with TAK Server's own script and CA, so an installation made
+# before this certificate existed gets it too. Usage: make_client_cert <name> <what it is for>
+make_client_cert() {
+  [ ! -f "$DATA_DIR/tak/certs/$1-plain.key" ] || return 0
+  log "Generating $2"
   if ! docker run --rm -i -u 0 --entrypoint bash -w /opt/tak/certs \
       -v "$DATA_DIR/tak/certs:/opt/tak/certs/files" \
-      -e NAME="$TAK_ADMIN_UI_CERT_NAME" -e CAPASS="$TAK_CERT_PASSWORD" -e PASS="$TAK_CERT_PASSWORD" \
+      -e NAME="$1" -e CAPASS="$TAK_CERT_PASSWORD" -e PASS="$TAK_CERT_PASSWORD" \
       -e STATE=XX -e CITY=TAK -e ORGANIZATIONAL_UNIT=TeamTAK \
       "$TAK_IMAGE" -s > "$DATA_DIR/certs.log" 2>&1 <<'CERTEOF'
 set -euo pipefail
@@ -974,7 +1099,10 @@ CERTEOF
   fi
   info "$(tail -n 1 "$DATA_DIR/certs.log")"
   rm -f "$DATA_DIR/certs.log"
-fi
+}
+
+# The certificate Caddy presents to TAK Server for the administration pages.
+make_client_cert "$TAK_ADMIN_UI_CERT_NAME" "the certificate of TAK Server's administration pages"
 # The platform watches its expiry: the certificate alone, never the key.
 cp "$DATA_DIR/tak/certs/$TAK_ADMIN_UI_CERT_NAME.pem" "$DATA_DIR/app/tak/admin-ui-cert.pem"
 # Read by Caddy only: its own copy, like the platform's above.
@@ -984,6 +1112,16 @@ cp "$DATA_DIR/tak/certs/$INT_CA_NAME.pem" "$DEPLOY_DIR/$ADMIN_UI_CADDY_DIR/ca-ch
 cp "$DATA_DIR/tak/certs/$TAK_ADMIN_UI_CERT_NAME.pem" "$DEPLOY_DIR/$ADMIN_UI_CADDY_DIR/cert.pem"
 cp "$DATA_DIR/tak/certs/$TAK_ADMIN_UI_CERT_NAME-plain.key" "$DEPLOY_DIR/$ADMIN_UI_CADDY_DIR/key.pem"
 chmod 600 "$DEPLOY_DIR/$ADMIN_UI_CADDY_DIR/key.pem"
+if cloudtak_on "$CLOUDTAK"; then
+  # The certificate CloudTAK presents to TAK Server: the platform gives it to CloudTAK with the
+  # rest of its configuration. And the CA, for CloudTAK to check TAK Server's own.
+  make_client_cert "$CLOUDTAK_CERT_NAME" "CloudTAK's certificate for TAK Server"
+  cp "$DATA_DIR/tak/certs/$CLOUDTAK_CERT_NAME.pem" "$DATA_DIR/app/tak/cloudtak-cert.pem"
+  cp "$DATA_DIR/tak/certs/$CLOUDTAK_CERT_NAME-plain.key" "$DATA_DIR/app/tak/cloudtak-key.pem"
+  mkdir -p "$DATA_DIR/cloudtak"
+  cp "$DATA_DIR/tak/certs/$INT_CA_NAME.pem" "$DATA_DIR/cloudtak/ca-chain.pem"
+  chmod 644 "$DATA_DIR/cloudtak/ca-chain.pem"
+fi
 
 # ----------------------------------------------------------------------------- TAK Server configuration
 
@@ -1032,33 +1170,52 @@ if [ "$CORE_CONFIG_CHANGED" = true ]; then
   fi
 fi
 
-# The video server reads mediamtx.yml, mounted as a single file: one put in its place by an
-# update stays unseen by a running container, which Compose leaves as it is (same image, same
-# settings). It is restarted when the file it sees differs from deploy/mediamtx/mediamtx.yml.
+# Caddy, the video server and CloudTAK's file store read settings mounted as single files: one put
+# in its place by an update stays unseen by a running container, which Compose leaves as it is
+# (same image, same settings). It is restarted when a file it sees differs from this checkout's.
 #
 # What it sees is read through its own file system, /proc/<pid>/root. docker cp does not say:
 # it follows the mount to the file of the machine, the new one, and finds no difference (1.5.2
 # did that, and left the video server on its previous settings). Outside Linux (Docker
 # Desktop) the container is not a process of this machine, and its mount follows the path:
 # there docker cp reads what the container reads.
-mediamtx_sees() {
+container_sees() { # <container> <path of the file in it>
   if [ "$(uname -s)" = Linux ]; then
-    cat "/proc/$(docker inspect -f '{{.State.Pid}}' "$1")/root/mediamtx.yml"
+    cat "/proc/$(docker inspect -f '{{.State.Pid}}' "$1")/root$2"
   else
-    docker cp "$1:/mediamtx.yml" - | tar -xOf -
+    docker cp "$1:$2" - | tar -xOf -
   fi
 }
-mediamtx_running=""
-mediamtx_id="$(svc_container mediamtx)"
-if [ -n "$mediamtx_id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$mediamtx_id" 2>/dev/null)" = true ] \
-  && ! mediamtx_sees "$mediamtx_id" 2>/dev/null | cmp -s - "$DEPLOY_DIR/mediamtx/mediamtx.yml"; then
-  mediamtx_running="$mediamtx_id"
-fi
+# The running container of a service that reads an older version of one of its files; empty when
+# there is none. A file the container does not have at all comes with its next creation, by
+# Compose. Usage: outdated_container <service> <path in the container>=<file under deploy/>...
+outdated_container() {
+  local id pair
+  id="$(svc_container "$1")"
+  [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$id" 2>/dev/null)" = true ] || return 0
+  shift
+  for pair in "$@"; do
+    docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$id" | tr ' ' '\n' | grep -qx "${pair%%=*}" || continue
+    if ! container_sees "$id" "${pair%%=*}" 2>/dev/null | cmp -s - "$DEPLOY_DIR/${pair#*=}"; then
+      printf '%s' "$id"
+      return 0
+    fi
+  done
+}
+mediamtx_running="$(outdated_container mediamtx /mediamtx.yml=mediamtx/mediamtx.yml)"
+caddy_running="$(outdated_container caddy "/etc/caddy/Caddyfile=caddy/Caddyfile.$MODE" \
+  /etc/caddy/tak-admin.caddy=caddy/tak-admin.caddy /etc/caddy/cloudtak.caddy=caddy/cloudtak.caddy)"
+cloudtak_store_running="$(outdated_container cloudtak-store /etc/garage.toml=cloudtak/garage.toml)"
+
+# From here on, CloudTAK added by this run stays.
+trap - EXIT
 
 if [ "$NO_START" = 1 ]; then
   log "Prepared. Start with: cd deploy && docker compose up -d"
   [ -z "$tak_running" ] || info "TAK Server still runs the previous CoreConfig.xml: also run docker compose restart takserver"
   [ -z "$mediamtx_running" ] || info "The video server still runs the previous mediamtx.yml: also run docker compose restart mediamtx"
+  [ -z "$caddy_running" ] || info "Caddy still runs its previous settings: also run docker compose restart caddy"
+  [ -z "$cloudtak_store_running" ] || info "CloudTAK's file store still runs its previous settings: also run docker compose restart cloudtak-store"
   exit 0
 fi
 
@@ -1084,6 +1241,14 @@ fi
 if [ -n "$mediamtx_running" ] && [ "$(svc_container mediamtx)" = "$mediamtx_running" ]; then
   info "mediamtx.yml changed: restarting the video server to load it (video devices reconnect)"
   docker restart --time 10 "$mediamtx_running" > /dev/null
+fi
+if [ -n "$caddy_running" ] && [ "$(svc_container caddy)" = "$caddy_running" ]; then
+  info "Caddy's settings changed: restarting it to load them (a few seconds)"
+  docker restart --time 10 "$caddy_running" > /dev/null
+fi
+if [ -n "$cloudtak_store_running" ] && [ "$(svc_container cloudtak-store)" = "$cloudtak_store_running" ]; then
+  info "the settings of CloudTAK's file store changed: restarting it to load them"
+  docker restart --time 10 "$cloudtak_store_running" > /dev/null
 fi
 
 # At every start, existing installations included: the directory's image applies its own files
@@ -1123,6 +1288,32 @@ done
 sed 's/^/   /' "$DATA_DIR/status.log"; rm -f "$DATA_DIR/status.log"
 [ "$ready" = 1 ] || die "the platform cannot reach the directory or TAK Server; see: cd deploy && docker compose logs app takserver"
 
+# CloudTAK is an extra: TeamTAK works without it, and the platform goes on trying. Warnings only.
+if cloudtak_on "$CLOUDTAK"; then
+  log "CloudTAK"
+  info "waiting for CloudTAK, which the platform configures by itself"
+  ready=0
+  if wait_healthy cloudtak 300; then
+    for _ in $(seq 1 36); do
+      # Read whole before it is searched: grep -q would stop reading, and break the command.
+      state="$(compose exec -T app teamtak status 2>/dev/null || true)"
+      if printf '%s\n' "$state" | grep '^CloudTAK: *ok' > /dev/null; then ready=1; break; fi
+      sleep 5
+    done
+  fi
+  if [ "$ready" = 1 ]; then info "configured: $CLOUDTAK_URL"
+  else info "WARNING: not ready yet; the administration (monitoring) says why. See: cd deploy && docker compose logs app cloudtak"; fi
+  # Browsers must find it: a name of its own, which somebody has to declare.
+  if [ "$MODE" = production ] && command -v getent > /dev/null; then
+    addresses="$(getent ahosts "$CLOUDTAK_HOST" | awk '{print $1}' | sort -u || true)"
+    if [ -z "$addresses" ]; then
+      info "WARNING: $CLOUDTAK_HOST does not exist yet: add a DNS record for it, pointing to this server like $PUBLIC_HOST. Caddy then gets its certificate by itself, within a few minutes."
+    elif [ -z "$(getent ahosts "$PUBLIC_HOST" | awk '{print $1}' | sort -u | grep -Fx "$addresses" || true)" ]; then
+      info "WARNING: $CLOUDTAK_HOST ($(printf '%s' "$addresses" | paste -s -d ' ' -)) does not point where $PUBLIC_HOST does: check its DNS record."
+    fi
+  fi
+fi
+
 if [ -n "${ADMIN_EMAIL:-}" ]; then
   log "Administrator"
   compose exec -T app teamtak grant-admin "$ADMIN_EMAIL"
@@ -1142,6 +1333,7 @@ info "Web:               $PUBLIC_URL"
 info "TAK clients:       $(client_ports_text "$TAK_CLIENT_PORTS") (TLS)   enrollment: $PUBLIC_HOST:8446   API (channels): $PUBLIC_HOST:$TAK_API_PORT"
 info "TAK Server admin:  $(admin_text "$TAK_ADMIN_PORT")"
 info "Video server:      $(video_text)"
+info "CloudTAK:          $(cloudtak_text)"
 if [ "$MODE" = local ]; then
   info "Mail catcher:      http://localhost:${MAILPIT_PORT:-8025} (login codes arrive here)"
 fi

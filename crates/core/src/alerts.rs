@@ -197,7 +197,7 @@ pub struct ServiceObservation {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CertificateObservation {
-    /// `root_ca`, `intermediate_ca`, `tak_server`, `platform_api`, `tak_admin_ui`,
+    /// `root_ca`, `intermediate_ca`, `tak_server`, `platform_api`, `tak_admin_ui`, `cloudtak`,
     /// `enrollment`, `web`.
     pub name: String,
     pub expires_at: OffsetDateTime,

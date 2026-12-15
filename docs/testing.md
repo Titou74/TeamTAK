@@ -103,6 +103,13 @@ and the same key, which still publishes; only the organisers show it to every gr
 added while the event runs included, and back; the stream of a team that observes is listed to
 every group; the platform's answers to the video server cannot be reached through the web port.
 
+For CloudTAK (`tests/cloudtak.rs`), installed with `--cloudtak on`, they prove that the username and
+password the platform shows a member sign in to CloudTAK, as a plain user, in the team's channel and no
+other, and that somebody in two teams has two accounts, each in its channel; that once an access is
+regenerated, a session opened before stays dead even when somebody signs in at once with the new
+password, and that removing the access closes the rest; and that nobody configures CloudTAK from outside
+or makes an API token, however the request is written. Without CloudTAK, that the platform says so.
+
 For the maps they prove that the catalogue takes an ATAK data package of map sources as it is and
 refuses what is not a map source, a source whose tiles do not come back (with the provider's
 answer) and a source that points inside the stack; that only administrators keep it and only
@@ -154,7 +161,7 @@ gone, the rest of its team is untouched, the address gets an e-mail and the audi
 did it.
 
 The tests use random names and can be replayed on the same stack. A word after the command runs
-only the tests whose name contains it. The whole suite takes about ten minutes; it stops and
+only the tests whose name contains it. The whole suite takes about twenty minutes; it stops and
 restarts the `app` container, stops the reverse proxy for a minute, and stops and restarts the mail
 catcher.
 
@@ -219,3 +226,21 @@ All of it passed with 5.9, but for one test that fails on Linux with 5.8 too
 microseconds; it passed with the clock rounded). It was not checked with a real ATAK, WinTAK, iTAK
 or TAK Aware, on an amd64 machine, with a real Let's Encrypt certificate on 8446 (one made for the
 test was handed over), or on a large TAK Server database.
+
+## A new version of CloudTAK
+
+CloudTAK's version is written in `deploy/docker-compose.cloudtak.yml` (four images with the same tag).
+Before moving to a new one, on a local installation with CloudTAK:
+
+1. **Read its changelog** for the sign-in, its administration API (`crates/server/src/cloudtak.rs` calls
+   it), `docker-compose.yml` and `.env.example` (a new service or variable).
+2. **Update an installation that has data**, so that CloudTAK's database migrations run, then run the
+   integration tests.
+3. **Open it in a browser** from a team's page: sign in, see the map and the team's channel, regenerate
+   the access and see the page signed out.
+
+The installer was checked on throwaway installations, in a Debian 13 container running its own Docker
+daemon: an installation of 1.11.1 updated without CloudTAK, then CloudTAK added with the command the
+administration shows, the same command run twice, CloudTAK turned off and on again, a backup and a
+restore with a file imported in CloudTAK, and new installations in production mode answering yes and
+no.
