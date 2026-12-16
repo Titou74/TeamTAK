@@ -590,7 +590,7 @@ pub mod tests {
             "agent",
             "takserver",
             "takserver-db",
-            "openldap",              // pinned to one exact build
+            "openldap",
             "mapping-db-1",          // a container of another project
             "teamtak-caddy-1",       // a container name instead of a service
             FOREIGN_ID,

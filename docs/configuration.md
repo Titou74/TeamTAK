@@ -233,7 +233,7 @@ is not enough, and for the secrets and the names it breaks the installation:
 
 `TEAMTAK_VERSION` is not a setting: `install.sh` writes it at every run from git (the release tag
 the checkout is on, or the last one followed by the number of commits since and the commit), and
-the platform and agent images are tagged with it (`teamtak/app:1.0.1`). The images of other
+the platform, agent and directory images are tagged with it (`teamtak/app:1.0.1`). The images of other
 versions are removed once the stack runs on the new one.
 
 ## Set from the web UI

@@ -1146,6 +1146,34 @@ async fn suspending_a_team_cuts_its_sessions_and_reactivating_restores_them() {
     assert!(back1.sees(&back2, SEES).await, "after reconnecting, the team sees itself again");
 }
 
+/// Every update of TeamTAK re-creates the directory's container. TAK Server reads the groups of the
+/// connected devices again every LDAP_UPDATE_INTERVAL seconds: the directory stays away for longer
+/// than that, and no device is cut nor loses its team.
+#[tokio::test]
+#[ignore = "needs the running stack"]
+async fn connected_devices_keep_their_team_while_the_directory_is_away() {
+    let admin = Session::admin().await;
+    let team = approved_team(&admin, "individual", 5).await;
+    let member = add_member(&team).await;
+    let first = create_access(&team.leader, &team.id, json!({ "kind": "individual" })).await;
+    let second = create_access(&member, &team.id, json!({ "kind": "individual" })).await;
+    let a = TakClient::connect(&Package::open(&team.leader.package(&first, "certificate").await).identity(), "away-a").await.unwrap();
+    let b = TakClient::connect(&Package::open(&member.package(&second, "certificate").await).identity(), "away-b").await.unwrap();
+    assert!(a.sees(&b, SEES).await && b.sees(&a, SEES).await, "the team sees itself");
+
+    let interval: u64 = setting("LDAP_UPDATE_INTERVAL").parse().unwrap();
+    let away = DirectoryStopped::start();
+    tokio::time::sleep(std::time::Duration::from_secs(interval + 15)).await;
+    assert!(!a.is_closed() && !b.is_closed(), "nobody is cut");
+    assert!(a.sees(&b, SEES).await && b.sees(&a, SEES).await, "the team still sees itself without the directory");
+    drop(away);
+
+    // And TAK Server reads it again once it is back.
+    tokio::time::sleep(std::time::Duration::from_secs(interval + 5)).await;
+    assert!(!a.is_closed() && !b.is_closed(), "nobody is cut when it comes back");
+    assert!(a.sees(&b, SEES).await && b.sees(&a, SEES).await, "the team sees itself with the directory back");
+}
+
 /// OpenLDAP answers a search with at most 500 entries by default. A reconciliation reads every
 /// TAK access and every group in one search each, and TAK Server lists the groups: install.sh
 /// lifts the limit for both service accounts, and for no one else.

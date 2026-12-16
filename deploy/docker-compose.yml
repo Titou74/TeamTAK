@@ -205,33 +205,23 @@ services:
       retries: 20
 
   openldap:
-    # Community image rebuilt weekly on debian:trixie-slim (slapd 2.6), amd64 + arm64.
-    # Pinned by digest (tag 2.6.10 as of 2026-11-19): the two ACL/memberOf overrides below
-    # rely on paths the image does not document.
-    image: vegardit/openldap@sha256:f6e74dd8cb4bd7945d9c97e1127a87977ab3ae6fb3110d8dd5ac192e5c9cdd31
+    # Built from deploy/ldap: Debian's slapd package and TeamTAK's configuration.
+    image: teamtak/openldap:${TEAMTAK_VERSION:-local}
+    build:
+      context: ./ldap
+      args:
+        BUILD_REVISION: ${BUILD_REVISION:-}
+      labels:
+        org.opencontainers.image.revision: ${BUILD_REVISION:-}
     restart: unless-stopped
     logging: *logging
     environment:
-      LDAP_INIT_ORG_DN: ${LDAP_BASE_DN}
-      LDAP_INIT_ORG_NAME: TeamTAK
-      LDAP_INIT_ROOT_USER_DN: cn=admin,${LDAP_BASE_DN}
-      LDAP_INIT_ROOT_USER_PW: ${LDAP_ROOT_PW}
-      LDAP_INIT_PPOLICY_DEFAULT_DN: cn=DefaultPasswordPolicy,ou=Policies,${LDAP_BASE_DN}
-      LDAP_INIT_ALLOW_CONFIG_ACCESS: "false"
-      # No password-quality module: passwords are generated, never chosen.
-      LDAP_PPOLICY_PPM_CONFIG: ""
-      # Used by ldap/init_org_entries.ldif
-      TM_LDAP_TAKSERVER_PW: ${LDAP_TAKSERVER_PW}
-      TM_LDAP_MANAGER_PW: ${LDAP_MANAGER_PW}
+      LDAP_BASE_DN: ${LDAP_BASE_DN}
+      LDAP_ROOT_PW: ${LDAP_ROOT_PW}
+      # Only used to create the two service accounts of a new directory
+      LDAP_TAKSERVER_PW: ${LDAP_TAKSERVER_PW}
+      LDAP_MANAGER_PW: ${LDAP_MANAGER_PW}
     volumes:
-      # Mount points supported by the image
-      - ./ldap/init_org_tree.ldif:/opt/ldifs/init_org_tree.ldif:ro
-      - ./ldap/init_org_entries.ldif:/opt/ldifs/init_org_entries.ldif:ro
-      - ./ldap/init_org_ppolicy.ldif:/opt/ldifs/init_org_ppolicy.ldif:ro
-      # Overrides the image does not document (memberOf on groupOfNames, ACLs)
-      - ./ldap/init_module_memberof.ldif:/opt/ldifs/init_module_memberof.ldif:ro
-      - ./ldap/init_mdb_acls.ldif:/opt/ldifs/init_mdb_acls.ldif:ro
-      - ldap-config:/etc/ldap/slapd.d
       - ldap-data:/var/lib/ldap
     healthcheck:
       test: ["CMD-SHELL", "ldapsearch -x -H ldap://localhost:389 -b '' -s base namingContexts >/dev/null"]
@@ -316,6 +306,5 @@ networks:
 
 volumes:
   postgres-data:
-  ldap-config:
   ldap-data:
   tak-db-data:

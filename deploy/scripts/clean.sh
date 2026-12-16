@@ -27,7 +27,7 @@ fi
 
 TAK_IMAGE_NAME="$(env_get TAK_IMAGE)"
 TAK_DB_IMAGE_NAME="$(env_get TAK_DB_IMAGE)"
-# Every version of the platform and agent images (teamtak/app:<version>).
+# Every version of the images built from this repository (teamtak/app:<version>).
 PLATFORM_IMAGES="$(for repo in $PLATFORM_IMAGE_REPOS; do repo_tags "$repo"; done)"
 # Every version of TAK Server's images: an upgrade keeps the previous one.
 TAK_IMAGES="$(for repo in teamtak/takserver teamtak/takserver-db "${TAK_IMAGE_NAME%:*}" "${TAK_DB_IMAGE_NAME%:*}"; do

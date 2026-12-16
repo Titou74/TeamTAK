@@ -1350,7 +1350,7 @@
         "unknown": "Not yet compared"
       },
       "updateHelpTitle": "Meaning of “Newer image available” and how to update",
-      "updateHelp": "Each image is pinned. For an image obtained by its tag (Caddy, PostgreSQL, the e-mail interceptor, the video server), “newer” means that the registry now provides another image under the same tag: a corrective version or a rebuild. The directory's image is deliberately pinned to a specific version; a newer version is indicated for information, and adopting it requires a change to the Compose file, to be tested beforehand. The images built on this server follow the version of TAK Server and this repository. The registries are consulted twice a day at most. The platform never downloads an image on its own initiative: when a newer one is available, the “Update” button downloads it and recreates only the service concerned, while keeping its data. To update all the images in a single operation, run the following command over SSH (its last part deletes the replaced images):",
+      "updateHelp": "Each image is pinned. For an image obtained by its tag (Caddy, PostgreSQL, the e-mail interceptor, the video server), “newer” means that the registry now provides another image under the same tag: a corrective version or a rebuild. The images built on this server follow the versions of TeamTAK and of TAK Server. The registries are consulted twice a day at most. The platform never downloads an image on its own initiative: when a newer one is available, the “Update” button downloads it and recreates only the service concerned, while keeping its data. To update all the images in a single operation, run the following command over SSH (its last part deletes the replaced images):",
       "updateCommandLabel": "the command that updates the images",
       "updateImage": "Update",
       "updateImageTitle": "Update the image of the service {{service}}?",
@@ -1386,7 +1386,7 @@
       "group": {
         "teamtak": {
           "title": "TeamTAK",
-          "text": "Developed by the TeamTAK project and built on this server."
+          "text": "Built on this server by TeamTAK and updated with it."
         },
         "takserver": {
           "title": "TAK Server",

@@ -570,8 +570,8 @@ grant_admin_certificates() {
 # otherwise leave behind a few hundred MB (the platform, the agent, Caddy...) to several GB
 # (TAK Server).
 
-# The platform's and agent's images, tagged with TeamTAK's version (docker-compose.yml).
-PLATFORM_IMAGE_REPOS="teamtak/app teamtak/agent"
+# The images built from this repository, tagged with TeamTAK's version (docker-compose.yml).
+PLATFORM_IMAGE_REPOS="teamtak/app teamtak/agent teamtak/openldap"
 
 # Identifiers of the images the containers of this stack run (sha256:...), one per line.
 stack_image_ids() {
@@ -587,7 +587,7 @@ repo_tags() {
 }
 
 # Removes what an update left behind, once the stack runs on its new images:
-# - the platform's and agent's images of other versions than TEAMTAK_VERSION;
+# - the platform's, agent's and directory's images of other versions than TEAMTAK_VERSION;
 # - TAK Server's images of other versions than the installed one, except the newest of them:
 #   after --upgrade-tak, the version to go back to stays ready, without its ZIP;
 # - among the images given in $1 (identifiers, separated by spaces or newlines: what the stack
@@ -627,13 +627,13 @@ remove_old_images() {
 }
 
 # ----------------------------------------------------------------------------- building
-# The platform and the agent are built on the machine that runs them. Docker keeps what it
+# The platform, the agent and the directory are built on the machine that runs them. Docker keeps what it
 # compiled, for a next build: several GB, which a server only uses at its next update.
 
-# What the platform's and agent's images are built from, next to the base images.
-BUILD_INPUTS=".dockerignore Cargo.toml Cargo.lock crates web deploy/app deploy/agent"
+# What those images are built from, next to the base images.
+BUILD_INPUTS=".dockerignore Cargo.toml Cargo.lock crates web deploy/app deploy/agent deploy/ldap"
 
-# The commit those two images would be built from now. Empty when no commit says what the files
+# The commit those images would be built from now. Empty when no commit says what the files
 # are: no git checkout, or files changed since.
 build_revision() {
   local changed

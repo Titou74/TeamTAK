@@ -12,7 +12,7 @@ Everything runs with Docker Compose, in the project `teamtak`.
 | `caddy` | Web entry point: HTTPS with Let's Encrypt in production, plain HTTP in local mode |
 | `app` | The platform: Rust API (axum, sqlx) serving the React UI as static files, and the reconciliation loop |
 | `postgres` | The platform's database, the source of truth |
-| `openldap` | Directory of TAK accounts and groups, written by the platform, read by TAK Server |
+| `openldap` | Directory of TAK accounts and groups, written by the platform, read by TAK Server ([its image](#the-directorys-image)) |
 | `takserver`, `takserver-db` | TAK Server and its database, built from the official tak.gov ZIP of the installed version (tested: 5.8 and 5.9) |
 | `agent` | The host agent: reads the state of the machine and of this stack, takes the backups, restarts a service on request. The only service that holds the Docker socket |
 | `mailpit` | Local mode only: catches outgoing e-mail so login codes can be read |
@@ -102,8 +102,8 @@ reach it over the Docker network.
   each to, the devices still using a video stream that no longer works, and the device profiles
   that carry the maps. A pass reads
   every TAK access and every group of OpenLDAP in one search each, more than the 500 entries
-  OpenLDAP answers by default: `install.sh` lifts that limit for the platform's and TAK Server's
-  service accounts at every start (`deploy/ldap/service_limits.ldif`). What a pass corrects without the platform having asked for
+  OpenLDAP answers by default: the directory's configuration lifts that limit for the platform's and
+  TAK Server's service accounts (`olcLimits` in `deploy/ldap/config.ldif`). What a pass corrects without the platform having asked for
   it is reported as drift in the administration area. TAK Server sometimes keeps listing a
   session whose connection is gone, without any group, and refuses to cut it (when a device
   disconnects right after connecting, more often just after TAK Server started). Such a leftover
@@ -868,6 +868,29 @@ platform asks the host agent to run it every day, which does nothing unless the 
 renewed, and an administrator can ask for it at once from the monitoring page ("Transmit now").
 There is no cron job. **This path could not be tested** (no domain was available); see the
 [phase 1](phase-1-report.md) and [phase 3](phase-3-report.md) reports.
+
+## The directory's image
+
+The OpenLDAP project publishes source code only. The image is built on the server, like the platform
+and the agent, from Debian's `slapd` package and the files of `deploy/ldap`:
+
+- **The configuration is not kept.** `entrypoint.sh` writes it again from `config.ldif` at every
+  start: schema, rights, overlays, limits, the administrator's password of `deploy/.env`. Every
+  installation has the one of its release, whatever it was first installed with. Only a changed
+  index needs more (`slapindex` on the existing entries).
+- **The data is never rewritten.** The `ldap-data` volume holds `data.mdb`, opened as it is. Only when
+  there is none does the entrypoint create the first entries (`tree.ldif`): the branches, the password
+  policy and the two service accounts. They are loaded aside and moved into place at the end, as is
+  the export a restore loads (`teamtak-directory load`), so that an interruption leaves no half of one.
+- **It follows TeamTAK's releases.** A new commit rebuilds the packages' layer (`BUILD_REVISION`), and
+  so takes Debian's latest corrections. The directory stops for a few seconds during an update; the
+  connected TAK clients stay connected.
+
+Up to 1.13.0 the image was `vegardit/openldap`, pinned by digest, with the same `slapd` package. It
+kept its configuration in a second volume, `teamtak_ldap-config`, which nothing uses any more. It is
+left in place: going back to one of those versions needs it. It also wrote a copy of the directory
+every night in the data volume (`data.ldif`), which stays there too. Going back to one of them from
+an installation that never ran them is a restore, as that volume is missing.
 
 ## The host agent
 

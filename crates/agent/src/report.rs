@@ -42,9 +42,9 @@ pub const RESTARTABLE_SERVICES: &[&str] = &[
 
 /// Services an administrator may move to a newer image from the web UI: those whose image
 /// is pulled by its tag from a registry. The images built on this machine (the platform,
-/// the agent, TAK Server and its database) follow a release and are not in it, nor is the
-/// directory, pinned to one exact build on purpose. CloudTAK's own images are in it like the
-/// others, though their tags name one release each: a newer CloudTAK comes with TeamTAK.
+/// the agent, the directory, TAK Server and its database) follow a release and are not in it.
+/// CloudTAK's own images are in it like the others, though their tags name one release each: a
+/// newer CloudTAK comes with TeamTAK.
 pub const UPDATABLE_SERVICES: &[&str] = &[
     "caddy",
     "postgres",
@@ -367,7 +367,7 @@ mod tests {
         for service in UPDATABLE_SERVICES {
             assert!(RESTARTABLE_SERVICES.contains(service), "{service}");
         }
-        // Built on this machine, or pinned to one exact build.
+        // Built on this machine.
         for service in ["app", "agent", "takserver", "takserver-db", "openldap"] {
             assert!(!UPDATABLE_SERVICES.contains(&service), "{service}");
         }
