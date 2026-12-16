@@ -1,14 +1,18 @@
 // The services of the platform by what they are for. A service this version does not know of is one
-// more imported component: nothing is ever left out of the page.
+// more imported component: nothing is ever left out of the page. The imported components come first:
+// TeamTAK relies on them.
 
-export const SERVICE_GROUPS = ["teamtak", "imported", "cloudtak"] as const;
+export const SERVICE_GROUPS = ["imported", "teamtak", "takserver", "cloudtak"] as const;
 export type ServiceGroup = (typeof SERVICE_GROUPS)[number];
 
 /** Written by the project and built on the server. */
 const OWN = new Set(["app", "agent"]);
+/** Built on the server from the TAK Server ZIP: TAK Server and the database only it uses. */
+const TAK_SERVER = new Set(["takserver", "takserver-db"]);
 
 export function serviceGroup(service: string): ServiceGroup {
   if (OWN.has(service)) return "teamtak";
+  if (TAK_SERVER.has(service)) return "takserver";
   if (service === "cloudtak" || service.startsWith("cloudtak-")) return "cloudtak";
   return "imported";
 }

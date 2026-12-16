@@ -10,9 +10,10 @@ probed while a page loads. It is split into tabs:
   certificates and the platform;
 - **Resolved alerts** lists the alerts resolved over the last 7 days (50 at most), with how long each
   lasted;
-- **Services** has TeamTAK's version with the **Check for updates** button, and the services in three
-  groups: TeamTAK (`app`, `agent`), the imported components (TAK Server and its database, PostgreSQL,
-  OpenLDAP, Caddy, the video server) and CloudTAK;
+- **Services** has TeamTAK's version with the **Check for updates** button, and the services in four
+  groups: the imported components, which TeamTAK requires to operate (PostgreSQL, OpenLDAP, Caddy, the
+  video server), TeamTAK (`app`, `agent`), TAK Server (`takserver` and its database, `takserver-db`)
+  and CloudTAK;
 - **History** has the charts;
 - **Devices** (those connected to TAK Server), **Backups**, **Audit log** and **Settings**.
 

@@ -277,11 +277,15 @@ function ServicesSummary({ snapshot }: { snapshot: Snapshot }) {
   if (snapshot.agent.status !== "ok") return null;
   return (
     <Section title={t("monitoring.services.title")} action={<More tab="services">{t("monitoring.services.see")}</More>}>
-      <ul className="grid gap-x-6 gap-y-3 rounded-lg bg-card p-4 sm:grid-cols-3 sm:px-5">
+      <ul className="grid gap-x-6 gap-y-3 rounded-lg bg-card p-4 sm:grid-cols-2 sm:px-5 md:auto-cols-fr md:grid-flow-col md:grid-cols-none">
         {byServiceGroup(snapshot.services.services, (service) => service.service).map(({ group, items }) => (
-          <li key={group} className="space-y-0.5">
+          <li key={group} className="flex flex-col gap-1">
             <p className="text-sm font-bold">{t(`monitoring.services.group.${group}.title`)}</p>
-            <RunningCount services={items} />
+            <p className="text-xs text-muted-foreground">{t(`monitoring.services.group.${group}.text`)}</p>
+            {/* At the bottom: the counts stay in line whatever the length of the texts. */}
+            <div className="mt-auto">
+              <RunningCount services={items} />
+            </div>
           </li>
         ))}
       </ul>
