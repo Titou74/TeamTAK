@@ -1,0 +1,139 @@
+# Configuration of the directory, written again at every start of the container
+# (entrypoint.sh, which replaces the @...@): a change here reaches every installation with the
+# release that carries it. One exception: a changed olcDbIndex only covers what is written
+# afterwards, existing entries need a slapindex.
+
+dn: cn=config
+objectClass: olcGlobal
+cn: config
+olcPidFile: /run/slapd/slapd.pid
+olcArgsFile: /run/slapd/slapd.args
+olcToolThreads: 1
+
+dn: cn=module{0},cn=config
+objectClass: olcModuleList
+cn: module{0}
+olcModulePath: /usr/lib/ldap
+olcModuleLoad: back_mdb
+olcModuleLoad: argon2
+olcModuleLoad: memberof
+olcModuleLoad: refint
+olcModuleLoad: unique
+olcModuleLoad: ppolicy
+
+dn: cn=schema,cn=config
+objectClass: olcSchemaConfig
+cn: schema
+
+include: file:///etc/ldap/schema/core.ldif
+include: file:///etc/ldap/schema/cosine.ldif
+include: file:///etc/ldap/schema/nis.ldif
+include: file:///etc/ldap/schema/inetorgperson.ldif
+
+# cn=peercred is root inside the container, over ldapi:///.
+dn: olcDatabase={-1}frontend,cn=config
+objectClass: olcDatabaseConfig
+objectClass: olcFrontendConfig
+olcDatabase: {-1}frontend
+olcSizeLimit: 500
+olcTimeLimit: 60
+olcPasswordHash: {ARGON2}
+olcAccess: {0}to * by dn.exact=gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth manage by * break
+olcAccess: {1}to dn.exact="" by * read
+olcAccess: {2}to dn.base="cn=Subschema" by * read
+
+dn: olcDatabase={0}config,cn=config
+objectClass: olcDatabaseConfig
+olcDatabase: {0}config
+olcAccess: {0}to * by dn.exact=gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth manage by * break
+
+# Rights. Two service accounts, and users cannot read each other:
+#   cn=teamtak      the platform, the only writer (users, groups, passwords)
+#   cn=takserver    TAK Server, read-only (it reads the users' memberOf)
+# A user can only read their own entry: TAK Server binds as the user during
+# enrollment (port 8446), then reads that user's memberOf.
+#
+# Limits. OpenLDAP answers a search with at most 500 entries (olcSizeLimit above). The platform
+# reads every TAK access under ou=People and every group under ou=Group in one search at each
+# reconciliation, and TAK Server lists the groups: past 500 of either, the search would fail and
+# nothing would be synchronised any more. The two service accounts get no size limit.
+dn: olcDatabase={1}mdb,cn=config
+objectClass: olcDatabaseConfig
+objectClass: olcMdbConfig
+olcDatabase: {1}mdb
+olcDbDirectory: @DATA_DIR@
+olcDbMaxSize: 1073741824
+olcDbCheckpoint: 512 30
+olcLastMod: TRUE
+olcSuffix: @BASE_DN@
+olcRootDN: cn=admin,@BASE_DN@
+olcRootPW: @ROOT_PW@
+olcAccess: {0}to dn.base=""
+  by * read
+olcAccess: {1}to attrs=userPassword
+  by dn.exact="cn=admin,@BASE_DN@" write
+  by dn.exact="cn=teamtak,ou=Services,@BASE_DN@" write
+  by anonymous auth
+  by * none
+olcAccess: {2}to dn.subtree="ou=People,@BASE_DN@"
+  by dn.exact="cn=admin,@BASE_DN@" write
+  by dn.exact="cn=teamtak,ou=Services,@BASE_DN@" write
+  by dn.exact="cn=takserver,ou=Services,@BASE_DN@" read
+  by self read
+  by anonymous auth
+  by * none
+olcAccess: {3}to dn.subtree="ou=Group,@BASE_DN@"
+  by dn.exact="cn=admin,@BASE_DN@" write
+  by dn.exact="cn=teamtak,ou=Services,@BASE_DN@" write
+  by dn.exact="cn=takserver,ou=Services,@BASE_DN@" read
+  by * none
+olcAccess: {4}to *
+  by dn.exact="cn=admin,@BASE_DN@" write
+  by dn.children="ou=Services,@BASE_DN@" read
+  by anonymous auth
+  by * none
+olcLimits: {0}dn.exact="cn=teamtak,ou=Services,@BASE_DN@" size=unlimited
+olcLimits: {1}dn.exact="cn=takserver,ou=Services,@BASE_DN@" size=unlimited
+olcDbIndex: objectClass pres,eq
+olcDbIndex: uid,mail pres,eq
+olcDbIndex: uidNumber,gidNumber eq
+olcDbIndex: cn,givenName,sn,ou pres,eq,approx,sub
+olcDbIndex: member,memberUid,memberOf,uniqueMember pres,eq
+
+# TAK Server (style="DS") does not search groups: it reads the memberOf attribute of the
+# user's entry. Without this overlay it sees no group at all. It tracks groupOfNames / member,
+# what TAK Server reads.
+dn: olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcMemberOfConfig
+olcOverlay: {0}memberof
+olcMemberOfDangling: ignore
+olcMemberOfRefInt: TRUE
+olcMemberOfGroupOC: groupOfNames
+olcMemberOfMemberAD: member
+olcMemberOfMemberOfAD: memberOf
+
+# A deleted user leaves the groups by itself.
+dn: olcOverlay={1}refint,olcDatabase={1}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcRefintConfig
+olcOverlay: {1}refint
+olcRefintAttribute: member
+olcRefintAttribute: memberOf
+
+dn: olcOverlay={2}unique,olcDatabase={1}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcUniqueConfig
+olcOverlay: {2}unique
+olcUniqueURI: ldap:///@BASE_DN@?cn?sub
+olcUniqueURI: ldap:///@BASE_DN@?uid?sub
+
+# Hashes the passwords the platform writes in clear, and applies the policy of tree.ldif.
+dn: olcOverlay={3}ppolicy,olcDatabase={1}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcPPolicyConfig
+olcOverlay: {3}ppolicy
+olcPPolicyDefault: cn=DefaultPasswordPolicy,ou=Policies,@BASE_DN@
+olcPPolicyHashCleartext: TRUE
+olcPPolicyUseLockout: TRUE
+olcPPolicyForwardUpdates: FALSE

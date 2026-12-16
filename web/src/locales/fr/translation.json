@@ -1394,7 +1394,7 @@
         "unknown": "Pas encore comparée"
       },
       "updateHelpTitle": "Signification de « Image plus récente disponible » et procédure de mise à jour",
-      "updateHelp": "Chaque image est figée. Pour une image obtenue par son étiquette (Caddy, PostgreSQL, l'intercepteur d'e-mails, le serveur vidéo), « plus récente » signifie que le registre fournit désormais une autre image sous la même étiquette : une version corrective ou une reconstruction. L'image de l'annuaire est volontairement figée sur une version précise ; une version plus récente est signalée pour information, et son adoption nécessite une modification du fichier Compose, à tester au préalable. Les images construites sur ce serveur suivent la version de TAK Server et ce dépôt. Les registres sont consultés au maximum deux fois par jour. La plateforme ne télécharge jamais une image de sa propre initiative : lorsqu'une image plus récente est disponible, le bouton « Mettre à jour » la télécharge et recrée uniquement le service concerné, en conservant ses données. Pour mettre à jour toutes les images en une seule opération, exécutez la commande suivante en SSH (sa dernière partie supprime les images remplacées) :",
+      "updateHelp": "Chaque image est figée. Pour une image obtenue par son étiquette (Caddy, PostgreSQL, l'intercepteur d'e-mails, le serveur vidéo), « plus récente » signifie que le registre fournit désormais une autre image sous la même étiquette : une version corrective ou une reconstruction. Les images construites sur ce serveur suivent les versions de TeamTAK et de TAK Server. Les registres sont consultés au maximum deux fois par jour. La plateforme ne télécharge jamais une image de sa propre initiative : lorsqu'une image plus récente est disponible, le bouton « Mettre à jour » la télécharge et recrée uniquement le service concerné, en conservant ses données. Pour mettre à jour toutes les images en une seule opération, exécutez la commande suivante en SSH (sa dernière partie supprime les images remplacées) :",
       "updateCommandLabel": "la commande qui met à jour les images",
       "updateImage": "Mettre à jour",
       "updateImageTitle": "Mettre à jour l'image du service {{service}} ?",
@@ -1431,7 +1431,7 @@
       "group": {
         "teamtak": {
           "title": "TeamTAK",
-          "text": "Développés par le projet TeamTAK et construits sur ce serveur."
+          "text": "Construits sur ce serveur par TeamTAK et mis à jour avec lui."
         },
         "takserver": {
           "title": "TAK Server",

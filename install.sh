@@ -646,7 +646,7 @@ if [ ! -f "$ENV_FILE" ]; then
 
 # --- TeamTAK
 # Version of this checkout, from git, set by install.sh at every run: the tag of the
-# platform and agent images (teamtak/app, teamtak/agent)
+# images built here (teamtak/app, teamtak/agent, teamtak/openldap)
 TEAMTAK_VERSION=$TEAMTAK_VERSION
 
 # --- Mode and addresses
@@ -762,7 +762,7 @@ else
 fi
 # The version of this checkout follows git: rewritten in place when it changed (checkout of another release).
 if [ -z "$(env_get TEAMTAK_VERSION)" ]; then
-  printf '\n# Version of this checkout, from git, set by install.sh at every run: the tag of the\n# platform and agent images (teamtak/app, teamtak/agent)\nTEAMTAK_VERSION=%s\n' "$TEAMTAK_VERSION" >> "$ENV_FILE"
+  printf '\n# Version of this checkout, from git, set by install.sh at every run: the tag of the\n# images built here (teamtak/app, teamtak/agent, teamtak/openldap)\nTEAMTAK_VERSION=%s\n' "$TEAMTAK_VERSION" >> "$ENV_FILE"
 elif [ "$(env_get TEAMTAK_VERSION)" != "$TEAMTAK_VERSION" ]; then
   tmp="$(mktemp)"
   sed "s/^TEAMTAK_VERSION=.*/TEAMTAK_VERSION=$TEAMTAK_VERSION/" "$ENV_FILE" > "$tmp"
@@ -1145,18 +1145,20 @@ info "CoreConfig.xml rendered (client certificates valid $CERT_VALIDITY_DAYS day
 
 # In production the build cache is emptied at the end: a build starts from nothing, and takes
 # several minutes. A run that only applies a setting must not pay for it, so images already built
-# from this very commit are kept. Both carry the commit as a label (docker-compose.yml).
+# from this very commit are kept. They carry the commit as a label (docker-compose.yml).
 export BUILD_REVISION="$(build_revision)"
-if [ -n "$BUILD_REVISION" ] \
-  && [ "$(image_revision "teamtak/app:$TEAMTAK_VERSION")" = "$BUILD_REVISION" ] \
-  && [ "$(image_revision "teamtak/agent:$TEAMTAK_VERSION")" = "$BUILD_REVISION" ]; then
-  log "Platform and agent images"
-  info "already built: teamtak/app:$TEAMTAK_VERSION, teamtak/agent:$TEAMTAK_VERSION"
+built=1
+for repo in $PLATFORM_IMAGE_REPOS; do
+  [ -n "$BUILD_REVISION" ] && [ "$(image_revision "$repo:$TEAMTAK_VERSION")" = "$BUILD_REVISION" ] || built=0
+done
+if [ "$built" = 1 ]; then
+  log "Platform, agent and directory images"
+  info "already built: version $TEAMTAK_VERSION"
 else
-  log "Building the platform and agent images (several minutes)"
-  compose build app agent > "$DATA_DIR/build-app.log" 2>&1 || { tail -n 40 "$DATA_DIR/build-app.log" >&2; die "could not build the platform images"; }
+  log "Building the platform, agent and directory images (several minutes)"
+  compose build app agent openldap > "$DATA_DIR/build-app.log" 2>&1 || { tail -n 40 "$DATA_DIR/build-app.log" >&2; die "could not build the images"; }
   rm -f "$DATA_DIR/build-app.log"
-  info "teamtak/app:$TEAMTAK_VERSION and teamtak/agent:$TEAMTAK_VERSION built"
+  info "version $TEAMTAK_VERSION built"
 fi
 
 # TAK Server reads CoreConfig.xml only when it starts. Compose re-creates its container when
@@ -1259,15 +1261,7 @@ if [ -n "$cloudtak_store_running" ] && [ "$(svc_container cloudtak-store)" = "$c
   docker restart --time 10 "$cloudtak_store_running" > /dev/null
 fi
 
-# At every start, existing installations included: the directory's image applies its own files
-# only when its volumes are first created.
-info "lifting the directory's 500-entry search limit for the platform and TAK Server"
 wait_healthy openldap 120 || { compose logs --tail 40 openldap >&2; die "the directory did not become healthy"; }
-sed "s|\${LDAP_INIT_ORG_DN}|$LDAP_BASE_DN|g" "$DEPLOY_DIR/ldap/service_limits.ldif" \
-  | svc_exec openldap ldapmodify -Q -Y EXTERNAL -H ldapi:/// > "$DATA_DIR/ldap-limits.log" 2>&1 \
-  || { sed 's/^/   /' "$DATA_DIR/ldap-limits.log" >&2; die "could not set the directory's search limits"; }
-rm -f "$DATA_DIR/ldap-limits.log"
-
 info "waiting for TAK Server (about a minute)"
 wait_healthy takserver 420 || { compose logs --tail 40 takserver >&2; die "TAK Server did not become healthy"; }
 log "Declaring the platform's certificates as TAK Server administrators"

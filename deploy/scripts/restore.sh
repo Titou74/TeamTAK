@@ -215,11 +215,8 @@ awk -v base="$LDAP_BASE_DN" '
   }' "$WORK/ldap-data.ldif" > "$WORK/ldap-restore.ldif"
 grep -q "^dn: $LDAP_BASE_DN\$" "$WORK/ldap-restore.ldif" || die "the directory export does not hold $LDAP_BASE_DN"
 chmod 644 "$WORK/ldap-restore.ldif"
-compose run --rm --no-deps -T --entrypoint bash -v "$WORK/ldap-restore.ldif:/restore/ldap-data.ldif:ro" openldap -c '
-    set -e
-    rm -f /var/lib/ldap/data.mdb /var/lib/ldap/lock.mdb
-    setpriv --reuid openldap --regid openldap --clear-groups /usr/sbin/slapadd -n 1 -q -F /etc/ldap/slapd.d -l /restore/ldap-data.ldif
-  ' > "$WORK/ldap-restore.log" 2>&1 || { tail -n 15 "$WORK/ldap-restore.log" >&2; die "could not load the directory"; }
+compose run --rm --no-deps -T -v "$WORK/ldap-restore.ldif:/restore/ldap-data.ldif:ro" openldap load /restore/ldap-data.ldif \
+  > "$WORK/ldap-restore.log" 2>&1 || { tail -n 15 "$WORK/ldap-restore.log" >&2; die "could not load the directory"; }
 compose start openldap > /dev/null 2>&1
 wait_healthy openldap 120 || die "the directory did not start again"
 info "$(grep -c '^dn: ' "$WORK/ldap-restore.ldif") entries loaded"

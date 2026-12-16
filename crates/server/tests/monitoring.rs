@@ -179,7 +179,7 @@ async fn the_agent_reports_the_machine_and_this_stack_only() {
     assert_eq!(image_status("app"), "local");
     assert_eq!(image_status("takserver"), "local");
     assert_eq!(image_status("caddy"), "tag");
-    assert_eq!(image_status("openldap"), "digest");
+    assert_eq!(image_status("openldap"), "local");
     assert!(listed.iter().find(|s| s["service"] == "agent").is_some_and(|s| s["restartable"] == false), "the agent does not offer to restart itself");
     // Only the services pulled from a registry by their tag can be moved to a newer image.
     for service in &listed {

@@ -5,8 +5,8 @@
 export const SERVICE_GROUPS = ["imported", "teamtak", "takserver", "cloudtak"] as const;
 export type ServiceGroup = (typeof SERVICE_GROUPS)[number];
 
-/** Written by the project and built on the server. */
-const OWN = new Set(["app", "agent"]);
+/** Built on the server by TeamTAK and updated with it. */
+const OWN = new Set(["app", "agent", "openldap"]);
 /** Built on the server from the TAK Server ZIP: TAK Server and the database only it uses. */
 const TAK_SERVER = new Set(["takserver", "takserver-db"]);
 
