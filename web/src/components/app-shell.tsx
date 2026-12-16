@@ -44,7 +44,7 @@ export function Brand() {
 
 /** The look of a destination of the navigation, a page of the platform or a link out of it. */
 const navItemClass =
-  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground whitespace-nowrap pointer-coarse:min-h-11";
+  "flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 
 function NavItem({ to, children }: { to: string; children: ReactNode }) {
   return (
@@ -89,14 +89,17 @@ const headerLayouts = {
     row: "flex-wrap lg:flex-nowrap",
     brand: "max-lg:flex-1",
     nav: "lg:flex-1 max-lg:order-last max-lg:basis-full max-lg:overflow-x-auto max-lg:pb-2 max-lg:[scrollbar-width:none]",
+    teamsLabel: "",
   },
   member: {
     row: "flex-wrap sm:flex-nowrap",
     brand: "max-sm:flex-1",
     nav: "sm:flex-1 max-sm:order-last max-sm:basis-full max-sm:overflow-x-auto max-sm:pb-2 max-sm:[scrollbar-width:none]",
+    teamsLabel: "",
   },
-  /** A member without CloudTAK has one destination, which fits. */
-  single: { row: "flex-wrap sm:flex-nowrap", brand: "", nav: "flex-1" },
+  /** A member without CloudTAK has one destination: always one row. On the narrowest phones only its icon
+   * is left, since its name does not fit in every language. */
+  single: { row: "flex-nowrap", brand: "", nav: "flex-1", teamsLabel: "max-[24rem]:sr-only" },
 };
 
 /** CloudTAK, for everybody signed in: says which username and password it asks for before it opens. */
@@ -145,7 +148,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <nav className={cn("flex items-center gap-1", layout.nav)} aria-label={t("nav.main")}>
             <NavItem to="/">
               <UsersIcon className="size-4" />
-              {t("nav.teams")}
+              <span className={layout.teamsLabel}>{t("nav.teams")}</span>
             </NavItem>
             {me.cloudtak_url && <CloudTakNavItem me={me} url={me.cloudtak_url} />}
             {me.account.is_admin && (
