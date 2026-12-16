@@ -36,14 +36,18 @@ write_config() {
 
 # Puts a database made of the LDIF file $1 in place of the current one, if any. Built aside and
 # moved at the end: interrupted, it leaves the current one (or none) and not half of the new one.
+# The other arguments go to slapadd: -q loads thousands of entries at once instead of one by one,
+# and leaves a sparse file that Docker counts as 1 GB (olcDbMaxSize).
 load_data() {
-  local new="$DATA/.new" config
+  local ldif="$1" new="$DATA/.new" config
+  shift
   config="$(mktemp -d)"
   chmod 711 "$config"
   rm -rf "$new"
   install -d -o openldap -g openldap -m 0700 "$new"
   write_config "$config/slapd.d" "$new"
-  as_openldap slapadd -n 1 -q -F "$config/slapd.d" < "$1" || { rm -rf "$new" "$config"; die "the entries could not be loaded"; }
+  as_openldap slapadd -n 1 "$@" -F "$config/slapd.d" < "$ldif" || { rm -rf "$new" "$config"; die "the entries could not be loaded"; }
+  sync "$new/data.mdb"
   rm -f "$DATA/lock.mdb"
   mv -f "$new/data.mdb" "$DATA/data.mdb"
   rm -rf "$new" "$config"
@@ -73,7 +77,7 @@ install -d -o openldap -g openldap -m 0755 /run/slapd
 case "${1:-serve}" in
   load)
     [ -f "${2:-}" ] || die "usage: load <ldif file>"
-    load_data "$2"
+    load_data "$2" -q
     say "$(grep -c '^dn:' "$2") entries loaded"
     ;;
   serve)
