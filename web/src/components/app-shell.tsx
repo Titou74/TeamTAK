@@ -42,9 +42,10 @@ export function Brand() {
   );
 }
 
-/** The look of a destination of the navigation, a page of the platform or a link out of it. */
+/** The look of a destination of the navigation, a page of the platform or a link out of it. It keeps its
+ * width: where the destinations do not all fit, their row scrolls. */
 const navItemClass =
-  "flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+  "flex shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 
 function NavItem({ to, children }: { to: string; children: ReactNode }) {
   return (
