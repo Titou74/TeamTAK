@@ -110,7 +110,10 @@ function ServiceCharts({
           <p className="text-xs text-muted-foreground">{t("monitoring.charts.sameScale", { value: format(top) })}</p>
           {byServiceGroup(charts, (chart) => chart.service).map(({ group, items }) => (
             <div key={group} className="space-y-2 pt-1">
-              <h4 className="text-sm font-bold">{t(`monitoring.services.group.${group}.title`)}</h4>
+              <div>
+                <h4 className="text-sm font-bold">{t(`monitoring.services.group.${group}.title`)}</h4>
+                <p className="text-xs text-muted-foreground">{t(`monitoring.services.group.${group}.text`)}</p>
+              </div>
               <div className={cn("grid gap-3", !wide && "sm:grid-cols-2 xl:grid-cols-3")}>
                 {items.map((chart) => (
                   <LineChart key={chart.service} title={chart.service} titleIsName points={chart.points} max={top} format={format} frame={frame} wide={wide} />
