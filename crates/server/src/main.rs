@@ -24,6 +24,7 @@ mod terms;
 mod video;
 
 use std::net::SocketAddr;
+use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use axum::extract::{DefaultBodyLimit, Request, State};
@@ -316,12 +317,39 @@ fn internal_router(state: SharedState) -> Router {
         .with_state(state)
 }
 
+/// The files of the web UI. A browser told nothing keeps index.html for a while on its own, so
+/// after an update people went on with the previous UI: it asks each time whether the page
+/// changed, and downloads it again only then. What is under /assets has a hash of its content in
+/// its name, so it never changes and is kept.
+fn web_router(dir: &Path) -> Router {
+    let assets = Router::new().fallback_service(ServeDir::new(dir.join("assets"))).layer(middleware::from_fn(cache_hashed_files));
+    Router::new()
+        // A file of another version is not found, rather than answered with index.html.
+        .nest("/assets", assets)
+        // Single-page application: unknown paths get index.html and the UI routes them.
+        .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html"))))
+        .layer(middleware::from_fn(revalidate))
+}
+
+async fn cache_hashed_files(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    if response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED {
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+    }
+    response
+}
+
+async fn revalidate(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    response.headers_mut().entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-cache"));
+    response
+}
+
 fn app(state: SharedState) -> Router {
     let web_dir = state.config.web_dir.clone();
     let router = Router::new().nest("/api", api_router(state));
     let router = match web_dir {
-        // Single-page application: unknown paths get index.html and the UI routes them.
-        Some(dir) => router.fallback_service(ServeDir::new(&dir).fallback(ServeFile::new(dir.join("index.html")))),
+        Some(dir) => router.merge(web_router(&dir)),
         None => router.fallback(|| async { (StatusCode::NOT_FOUND, "web UI not bundled") }),
     };
     router.layer(middleware::from_fn(security_headers)).layer(TraceLayer::new_for_http())
@@ -541,6 +569,43 @@ mod tests {
         assert!(read(b"abcde", 4).await.is_err());
         // A Content-Length larger than the limit reserves no more than the limit.
         assert!(read_body(axum::body::Body::from(vec![7u8; 10]), 4, Some(usize::MAX)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn browsers_check_the_pages_again_and_keep_the_hashed_files() {
+        let dir = std::env::temp_dir().join(format!("teamtak-web-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), "<p>page</p>").unwrap();
+        std::fs::write(dir.join("theme-init.js"), "1").unwrap();
+        std::fs::write(dir.join("assets/index-abc.js"), "2").unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        // Beside the API, as in `app`: its answers keep their own header.
+        let api = Router::new().route("/health", get(|| async { "ok" })).layer(middleware::from_fn(no_store));
+        let router = Router::new().nest("/api", api).merge(web_router(&dir));
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let http = teamtak_core::public_http_client(std::time::Duration::from_secs(5)).unwrap();
+        let cache = |r: &reqwest::Response| r.headers().get(header::CACHE_CONTROL).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
+
+        // The pages, whatever their path, and the files whose name never changes.
+        for path in ["/", "/index.html", "/teams/some-id", "/theme-init.js"] {
+            let response = http.get(format!("{base}{path}")).send().await.unwrap();
+            assert_eq!((response.status().as_u16(), cache(&response).as_str()), (200, "no-cache"), "{path}");
+        }
+        // Asked again, an unchanged page is not downloaded again.
+        let modified = http.get(format!("{base}/teams/some-id")).send().await.unwrap().headers()[header::LAST_MODIFIED].clone();
+        let again = http.get(format!("{base}/teams/some-id")).header(header::IF_MODIFIED_SINCE, modified).send().await.unwrap();
+        assert_eq!((again.status().as_u16(), cache(&again).as_str()), (304, "no-cache"));
+
+        let asset = http.get(format!("{base}/assets/index-abc.js")).send().await.unwrap();
+        assert_eq!((asset.status().as_u16(), cache(&asset).as_str()), (200, "public, max-age=31536000, immutable"));
+        // A file of another version is missing: neither index.html in its place, nor kept.
+        let missing = http.get(format!("{base}/assets/index-old.js")).send().await.unwrap();
+        assert_eq!((missing.status().as_u16(), cache(&missing).as_str()), (404, "no-cache"));
+
+        let api = http.get(format!("{base}/api/health")).send().await.unwrap();
+        assert_eq!((api.status().as_u16(), cache(&api).as_str()), (200, "no-store"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

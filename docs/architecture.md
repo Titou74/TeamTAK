@@ -109,6 +109,10 @@ reach it over the Docker network.
   disconnects right after connecting, more often just after TAK Server started). Such a leftover
   sees nothing and nobody sees it: a pass logs it as a warning instead of failing, and it
   disappears when TAK Server restarts.
+- **The web UI in the browser's cache.** The pages are sent with `Cache-Control: no-cache`: the
+  browser asks each time whether they changed, so an update of TeamTAK shows at the next page load.
+  The files under `/assets` have a hash of their content in their name and are kept for a year. One
+  that belongs to another version is answered 404. The API's answers are never kept (`no-store`).
 
 ## Channels on the devices
 
