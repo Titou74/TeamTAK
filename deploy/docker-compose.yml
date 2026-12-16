@@ -206,9 +206,9 @@ services:
 
   openldap:
     # Community image rebuilt weekly on debian:trixie-slim (slapd 2.6), amd64 + arm64.
-    # Pinned by digest (tag 2.6.10 as of 2026-11-19): the two ACL/memberOf overrides below
+    # Pinned by digest (tag 2.6.10 as of 2026-12-10): the two ACL/memberOf overrides below
     # rely on paths the image does not document.
-    image: vegardit/openldap@sha256:f6e74dd8cb4bd7945d9c97e1127a87977ab3ae6fb3110d8dd5ac192e5c9cdd31
+    image: vegardit/openldap@sha256:d69fcff3cd3347bf4c758bcd2775e41039b1ef733acb0dbdae435e486b025bc7
     restart: unless-stopped
     logging: *logging
     environment:
