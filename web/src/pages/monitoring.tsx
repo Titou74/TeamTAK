@@ -10,6 +10,7 @@ import { BackupsTab } from "@/components/monitoring/backups";
 import { HistoryCharts } from "@/components/monitoring/charts";
 import { DevicesTab } from "@/components/monitoring/devices";
 import { OverviewTab } from "@/components/monitoring/overview";
+import { ResolvedTab } from "@/components/monitoring/resolved";
 import { canUpdateImage, ServicesTab } from "@/components/monitoring/services";
 import { SettingsTab } from "@/components/monitoring/settings";
 import { QueryState } from "@/components/monitoring/shared";
@@ -20,7 +21,7 @@ import { api } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 import { useNotifyError } from "@/lib/hooks";
 
-const TABS = ["overview", "services", "history", "devices", "backups", "audit", "settings"] as const;
+const TABS = ["overview", "resolved", "services", "history", "devices", "backups", "audit", "settings"] as const;
 
 /**
  * Monitoring, for administrators: the server, the services, TAK Server, certificates,
@@ -76,13 +77,15 @@ export function MonitoringPage() {
         }
       />
       <Tabs value={tab} onValueChange={(next) => setParams(next === "overview" ? {} : { tab: String(next) }, { replace: true })}>
-        <TabsList>
+        {/* No gap: the eight tabs then fit a 1280 px wide screen, counts included. */}
+        <TabsList className="gap-0">
           <TabsTrigger value="overview">
             {t("monitoring.tabs.overview")}
             {alerts.length > 0 && (
               <WaitingCount count={alerts.length} tone={alerts.some((alert) => alert.severity === "critical") ? "alarm" : "call"} label={t("nav.openAlerts", { count: alerts.length })} />
             )}
           </TabsTrigger>
+          <TabsTrigger value="resolved">{t("monitoring.tabs.resolved")}</TabsTrigger>
           <TabsTrigger value="services">
             {t("monitoring.tabs.services")}
             {updates > 0 && <WaitingCount count={updates} label={t("monitoring.updatesWaiting", { count: updates })} />}
@@ -95,6 +98,9 @@ export function MonitoringPage() {
         </TabsList>
         <TabsContent value="overview" className="pt-5">
           {query.data ? <OverviewTab data={query.data} reload={reload} /> : <QueryState pending={query.isPending} error={query.error} />}
+        </TabsContent>
+        <TabsContent value="resolved" className="pt-5">
+          {query.data ? <ResolvedTab data={query.data} /> : <QueryState pending={query.isPending} error={query.error} />}
         </TabsContent>
         <TabsContent value="services" className="pt-5">
           {query.data ? <ServicesTab data={query.data} reload={reload} /> : <QueryState pending={query.isPending} error={query.error} />}

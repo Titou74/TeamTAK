@@ -8,11 +8,13 @@ probed while a page loads. It is split into tabs:
 - **Overview** says whether everything is fine: the open alerts and the updates to make, each with
   what can be done from there, then the server, TAK Server, one line per group of services, the
   certificates and the platform;
+- **Resolved alerts** lists the alerts resolved over the last 7 days (50 at most), with how long each
+  lasted;
 - **Services** has TeamTAK's version with the **Check for updates** button, and the services in three
   groups: TeamTAK (`app`, `agent`), the imported components (TAK Server and its database, PostgreSQL,
   OpenLDAP, Caddy, the video server) and CloudTAK;
 - **History** has the charts;
-- **Connected devices**, **Backups**, **Audit log** and **Settings**.
+- **Devices** (those connected to TAK Server), **Backups**, **Audit log** and **Settings**.
 
 A count on a tab says that something there waits for an administrator.
 
@@ -223,7 +225,7 @@ from the platform's start, not from the last synchronisation before the stop.
 
 A resolved alert is marked as such, in green on the page and in place of its severity in the
 e-mail, with how long the problem lasted: its sentence still describes the problem as it was. On
-the page, the list of resolved alerts opens by itself for a day after a resolution.
+the page, it leaves the overview for the **Resolved alerts** tab.
 
 | Alert | Severity |
 |---|---|

@@ -1186,8 +1186,9 @@
     "since": "raised {{when}}",
     "resolved": "Resolved",
     "resolvedAfter": "resolved {{when}} · lasted {{duration}}",
-    "resolvedTitle_one": "{{count}} alert resolved over the last 7 days",
-    "resolvedTitle_other": "{{count}} alerts resolved over the last 7 days",
+    "resolvedTitle": "Resolved alerts",
+    "resolvedDescription": "The alerts resolved over the last 7 days, 50 at most, most recent first.",
+    "resolvedNone": "No alert was resolved over the last 7 days.",
     "reminder_one": "An alert is announced when it is raised, repeated every hour for as long as it lasts, then announced again when it is resolved.",
     "reminder_other": "An alert is announced when it is raised, repeated every {{count}} hours for as long as it lasts, then announced again when it is resolved.",
     "channels": {
@@ -1250,7 +1251,8 @@
     "unknown": "unknown",
     "tabs": {
       "overview": "Overview",
-      "devices": "Connected devices",
+      "resolved": "Resolved alerts",
+      "devices": "Devices",
       "backups": "Backups",
       "audit": "Audit log",
       "settings": "Settings",
