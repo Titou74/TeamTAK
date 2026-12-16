@@ -169,7 +169,7 @@
       "externalTitle": "External — {{label}}",
       "notCreated": "No access yet",
       "create": "Create the access",
-      "connect": "Connect a device",
+      "show": "Show the access",
       "certificates_one": "{{count}} active certificate, expires {{relative}}",
       "certificates_other": "{{count}} active certificates, first expiry {{relative}}",
       "noCertificate": "no device connected yet",

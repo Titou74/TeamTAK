@@ -115,7 +115,7 @@ function AccessRow({
           )}
           <Button key="open" size="sm" onClick={() => onOpen(access, title)}>
             <SmartphoneIcon />
-            {t("team.access.connect")}
+            {t("team.access.show")}
           </Button>
         </div>
       ) : (
