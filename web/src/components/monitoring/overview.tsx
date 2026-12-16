@@ -617,12 +617,12 @@ export function OverviewTab({ data, reload }: { data: Monitoring; reload: () => 
     <div className="space-y-9">
       <AgentNotice snapshot={snapshot} />
       <AttentionSection data={data} reload={reload} />
-      <div className="grid gap-x-12 gap-y-9 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-12 gap-y-9 xl:grid-cols-2">
         <HostSection snapshot={snapshot} />
         <TakCard snapshot={snapshot} />
       </div>
       <ServicesSummary snapshot={snapshot} />
-      <div className="grid gap-x-12 gap-y-9 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-12 gap-y-9 xl:grid-cols-2">
         <CertificatesCard snapshot={snapshot} />
         <PlatformCard snapshot={snapshot} reload={reload} />
       </div>

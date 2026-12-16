@@ -404,7 +404,7 @@ function MembersSection({ detail, me, reload }: { detail: TeamDetail; me: Me; re
           {members.map((member) => {
             const self = member.account_id === me.account.id;
             return (
-              <li key={member.account_id} className="flex flex-wrap items-center gap-3 py-2.5">
+              <li key={member.account_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">
                     {memberName(member)}
@@ -413,20 +413,23 @@ function MembersSection({ detail, me, reload }: { detail: TeamDetail; me: Me; re
                   {member.display_name && <p className="truncate text-xs text-muted-foreground">{member.email}</p>}
                 </div>
                 <RoleBadge role={member.role} />
-                {permissions.manage_members && !self && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void act(() => api.setMemberRole(team.id, member.account_id, member.role === "leader" ? "member" : "leader"))}
-                  >
-                    {member.role === "leader" ? t("team.members.demote") : t("team.members.promote")}
-                  </Button>
-                )}
+                {/* On a phone the buttons have their own line: beside them, nothing of the name would be left. */}
                 {(permissions.manage_members || self) && (
-                  <Button variant="ghost" size="sm" onClick={() => setRemoving(member)}>
-                    <UserMinusIcon />
-                    {self ? t("team.members.leave") : t("team.members.remove")}
-                  </Button>
+                  <div className="-ml-2.5 flex w-full flex-wrap gap-x-1 sm:ml-0 sm:w-auto sm:gap-x-3">
+                    {permissions.manage_members && !self && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void act(() => api.setMemberRole(team.id, member.account_id, member.role === "leader" ? "member" : "leader"))}
+                      >
+                        {member.role === "leader" ? t("team.members.demote") : t("team.members.promote")}
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={() => setRemoving(member)}>
+                      <UserMinusIcon />
+                      {self ? t("team.members.leave") : t("team.members.remove")}
+                    </Button>
+                  </div>
                 )}
               </li>
             );

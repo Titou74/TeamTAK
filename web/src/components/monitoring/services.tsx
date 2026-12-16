@@ -137,7 +137,7 @@ function ServiceRow({ service, onRestart, onUpdate }: { service: Service; onRest
         </span>
         {role && <div className="text-xs text-muted-foreground">{role}</div>}
       </TableCell>
-      <TableCell>
+      <TableCell className="whitespace-normal">
         <State state={state}>{stateLabel()}</State>
         <div className="text-xs text-muted-foreground">
           {service.started_at && service.state === "running" && t("monitoring.services.since", { when: formatRelative(service.started_at) })}
@@ -175,14 +175,14 @@ function ServiceRow({ service, onRestart, onUpdate }: { service: Service; onRest
         )}
       </TableCell>
       <TableCell className="text-right">
-        <div className="flex justify-end gap-1.5">
+        <div className="flex flex-wrap justify-end gap-1.5">
           {canUpdateImage(service) && (
             <Button variant="outline" size="sm" onClick={onUpdate}>
               {t("monitoring.services.updateImage")}
             </Button>
           )}
           {service.restartable && service.present && (
-            <Button variant="ghost" size="sm" className="-mr-3" onClick={onRestart}>
+            <Button variant="ghost" size="sm" onClick={onRestart}>
               {t("monitoring.services.restart")}
             </Button>
           )}
@@ -226,15 +226,15 @@ function ServicesSection({ data, reload }: { data: Monitoring; reload: () => Pro
             <RunningCount services={items} />
           </div>
           {/* The groups are separate tables: fixed widths keep their columns in line. */}
-          <Table className="min-w-5xl table-fixed">
+          <Table className="min-w-4xl table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[20%]">{t("monitoring.services.columns.service")}</TableHead>
-                <TableHead className="w-[15.5%]">{t("monitoring.services.columns.state")}</TableHead>
-                <TableHead className="w-[8.5%] text-right">{t("monitoring.services.usage.cpu")}</TableHead>
-                <TableHead className="w-[7%] text-right">{t("monitoring.services.usage.memory")}</TableHead>
+                <TableHead className="w-[17.5%]">{t("monitoring.services.columns.state")}</TableHead>
+                <TableHead className="w-[9.5%] text-right">{t("monitoring.services.usage.cpu")}</TableHead>
+                <TableHead className="w-[8%] text-right">{t("monitoring.services.usage.memory")}</TableHead>
                 <TableHead className="w-[7%] text-right">{t("monitoring.services.usage.disk")}</TableHead>
-                <TableHead className="w-[21%]">{t("monitoring.services.columns.image")}</TableHead>
+                <TableHead className="w-[22%]">{t("monitoring.services.columns.image")}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>

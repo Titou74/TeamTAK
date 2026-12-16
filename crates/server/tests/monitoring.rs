@@ -309,7 +309,7 @@ async fn a_stopped_service_raises_an_alert_by_email_and_its_resolution() {
     let before = fresh_look(&french).await;
     assert!(!open_alerts(&before).contains(&("service_down".to_string(), "caddy".to_string())));
 
-    let down_fr = "Le service caddy ne tourne pas (état : exited).";
+    let down_fr = "Le service caddy n'est pas en marche (état : exited).";
     let down_en = "The service caddy is not running (state: exited).";
     let stopped_at = Instant::now();
     {
@@ -421,7 +421,7 @@ async fn thresholds_are_settings_and_a_change_raises_and_resolves_an_alert() {
     let raised = monitoring_until(&admin, "disk alert with a threshold of 50 %", ALERT_WAIT, |m| open_alerts(m).contains(&key)).await;
     let alert = raised["alerts"]["open"].as_array().unwrap().iter().find(|a| a["kind"] == "disk_full" && a["subject"] == name.as_str()).unwrap();
     assert!((alert["details"]["percent"].as_f64().unwrap() - disk["used_percent"].as_f64().unwrap()).abs() < 5.0, "{alert}");
-    let mail = mail_containing(&admin.email, "Disk nearly full: ", Duration::from_secs(30)).await;
+    let mail = mail_containing(&admin.email, "Disk almost full: ", Duration::from_secs(30)).await;
     assert!(mail.subject.starts_with("[TeamTAK] Alert"), "{}", mail.subject);
 
     admin.patch("/admin/settings", json!({ "settings": { "thresholds": { "disk_percent": 90 } } })).await.ok();

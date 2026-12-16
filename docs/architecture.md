@@ -865,7 +865,7 @@ official TAK Server guide means a publicly trusted one. With `--tak-enroll-letse
 `deploy/scripts/sync-letsencrypt.sh` converts the certificate Caddy obtained into a Java keystore,
 points the 8446 connector at it and restarts TAK Server. The install runs it once; afterwards the
 platform asks the host agent to run it every day, which does nothing unless the certificate was
-renewed, and an administrator can ask for it at once from the monitoring page ("Hand over now").
+renewed, and an administrator can ask for it at once from the monitoring page ("Transmit now").
 There is no cron job. **This path could not be tested** (no domain was available); see the
 [phase 1](phase-1-report.md) and [phase 3](phase-3-report.md) reports.
 

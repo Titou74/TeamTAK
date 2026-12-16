@@ -406,7 +406,7 @@ mod tests {
         assert!(request.to_lowercase().contains("content-type: application/json"));
         let body: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!((body["alert"]["kind"].clone(), body["alert"]["details"]["percent"].clone()), (json!("disk_full"), json!(91.5)));
-        assert_eq!(body["text"], "Disk nearly full: the system disk is 91.5 % used.");
+        assert_eq!(body["text"], "Disk almost full: the system disk is 91.5 % used.");
     }
 
     #[tokio::test]

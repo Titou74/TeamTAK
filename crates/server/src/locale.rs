@@ -754,12 +754,12 @@ mod tests {
     fn alert_sentences_carry_their_figures_and_translated_subjects() {
         let line = |kind: &str, subject: &str, details: Value| AlertLine { kind: kind.into(), subject: subject.into(), severity: "warning".into(), details };
         let disk = line("disk_full", "docker", serde_json::json!({ "percent": 93.4 }));
-        assert_eq!(alert_sentence("en", &disk), "Disk nearly full: Docker's disk is 93.4 % used.");
-        assert_eq!(alert_sentence("fr", &disk), "Disque presque plein : le disque de Docker est utilisé à 93,4 %.", "a decimal comma in French");
+        assert_eq!(alert_sentence("en", &disk), "Disk almost full: Docker's data disk is 93.4 % used.");
+        assert_eq!(alert_sentence("fr", &disk), "Espace disque presque épuisé : le disque des données de Docker est utilisé à 93,4 %.", "a decimal comma in French");
         let cert = line("certificate_expiring", "tak_server", serde_json::json!({ "days": 12 }));
-        assert_eq!(alert_sentence("en", &cert), "Certificate expiring in 12 days: TAK Server.");
+        assert_eq!(alert_sentence("en", &cert), "A certificate expires in 12 days: TAK Server.");
         let service = line("service_down", "caddy", serde_json::json!({ "state": "exited" }));
-        assert_eq!(alert_sentence("fr", &service), "Le service caddy ne tourne pas (état : exited).");
+        assert_eq!(alert_sentence("fr", &service), "Le service caddy n'est pas en marche (état : exited).");
         // A kind added later without its text is still said, by its code.
         assert_eq!(alert_sentence("en", &line("brand_new_kind", "x", Value::Null)), "brand_new_kind x");
         assert_eq!(alert_sentence("xx", &service), alert_sentence("en", &service), "unknown language: English");
@@ -775,15 +775,15 @@ mod tests {
         assert!(en.body.contains("New alerts:\n  - [critical] The service caddy is not running (state: exited)."), "{}", en.body);
         assert!(en.body.contains("https://tak.example.org/monitoring"));
         let fr = render_alerts("fr", &raised, "u");
-        assert_eq!(fr.subject, "[TeamTAK] Alerte : Le service caddy ne tourne pas (état : exited).");
-        assert!(fr.body.contains("Nouvelles alertes :\n  - [critique] Le service caddy ne tourne pas"), "{}", fr.body);
+        assert_eq!(fr.subject, "[TeamTAK] Alerte : Le service caddy n'est pas en marche (état : exited).");
+        assert!(fr.body.contains("Nouvelles alertes :\n  - [critique] Le service caddy n'est pas en marche"), "{}", fr.body);
 
         // A resolved alert says so where the others give their severity, with how long it lasted.
         let over = |line: AlertLine, seconds| ResolvedLine { line, lasted: time::Duration::seconds(seconds) };
         let resolved = AlertBatch { resolved: vec![over(down.clone(), 41)], ..Default::default() };
         let fr = render_alerts("fr", &resolved, "u");
-        assert_eq!(fr.subject, "[TeamTAK] Résolu : Le service caddy ne tourne pas (état : exited).");
-        assert!(fr.body.contains("Résolues (le problème a disparu) :\n  - [résolue après 41 secondes] Le service caddy ne tourne pas"), "{}", fr.body);
+        assert_eq!(fr.subject, "[TeamTAK] Résolu : Le service caddy n'est pas en marche (état : exited).");
+        assert!(fr.body.contains("Résolues (le problème a disparu) :\n  - [résolue après 41 secondes] Le service caddy n'est pas en marche"), "{}", fr.body);
         assert!(!fr.body.contains("[critique]"), "a resolved alert does not keep its severity: {}", fr.body);
         let en = render_alerts("en", &resolved, "u");
         assert!(en.subject.starts_with("[TeamTAK] Resolved: "));
@@ -801,7 +801,7 @@ mod tests {
         let mail = render_alerts("en", &storm, "u");
         assert_eq!(mail.subject, "[TeamTAK] Alerts — new: 3, resolved: 1, still open: 1");
         assert_eq!(mail.body.matches("\n  - [").count(), 5);
-        assert!(mail.body.contains("Still open (reminder):\n  - [low] Security updates waiting to be installed on the server: 4."));
+        assert!(mail.body.contains("Still open (reminder):\n  - [low] Security updates to be installed on the server: 4."));
         assert!(!mail.subject.contains('\n') && !mail.body.contains("{{"));
     }
 

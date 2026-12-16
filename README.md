@@ -305,7 +305,7 @@ done from the web UI, by an administrator; the rest is a command, on purpose.
 |---|---|---|
 | TeamTAK itself | `sudo ./install.sh`, which gets the latest release ([below](#updating-teamtak)) | "TeamTAK … is available", and an alert e-mail |
 | Caddy, PostgreSQL, the mail catcher, the video server, CloudTAK's database | On the monitoring page, **Update** next to the service: it pulls the image and re-creates that service alone, its data kept. Or all of them at once: `cd deploy && docker compose pull && docker compose up -d && docker image prune -f` (the last command removes the images the pull replaced) | "Newer image available" |
-| The directory (OpenLDAP) | Pinned by digest in `deploy/docker-compose.yml`: change the digest, test, then `./install.sh` | "Pinned; a newer build exists" |
+| The directory (OpenLDAP) | Pinned by digest in `deploy/docker-compose.yml`: change the digest, test, then `./install.sh` | "Pinned version; a newer one exists" |
 | The server's packages | `sudo apt update && sudo apt full-upgrade`, then `sudo reboot` if asked | pending updates, security updates, restart required |
 | TAK Server | [Upgrading TAK Server](#upgrading-tak-server) | "TAK Server … is available", or a ZIP of a newer version at the repository root |
 

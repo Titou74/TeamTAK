@@ -7,104 +7,104 @@
   "decimal_separator": ",",
   "login_code": {
     "subject": "Votre code de connexion : {{code}}",
-    "body": "Bonjour,\n\nVotre code de connexion à TeamTAK est :\n\n    {{code}}\n\nIl est valable {{minutes}} minutes et ne sert qu'une fois. Si vous ne l'avez pas demandé, ignorez ce message : personne ne peut se connecter sans ce code."
+    "body": "Bonjour,\n\nVotre code de connexion à TeamTAK est :\n\n    {{code}}\n\nIl est valable {{minutes}} minutes et ne peut être utilisé qu'une seule fois. Si vous ne l'avez pas demandé, veuillez ignorer ce message : personne ne peut se connecter sans ce code."
   },
   "signups_closed": {
     "subject": "Inscription sur invitation uniquement",
-    "body": "Bonjour,\n\nQuelqu'un, sans doute vous, a demandé à se connecter à TeamTAK avec cette adresse e-mail. Ce serveur n'accepte de nouveaux comptes que sur invitation, et aucune invitation n'attend cette adresse.\n\nDemandez à un chef d'équipe de vous inviter dans son équipe, ou à un administrateur de vous inviter sur la plateforme, avec cette adresse. Connectez-vous ensuite à nouveau :\n\n    {{url}}\n\nSi vous n'avez rien demandé, ignorez ce message."
+    "body": "Bonjour,\n\nUne demande de connexion à TeamTAK a été effectuée avec cette adresse e-mail, probablement par vous. Ce serveur n'accepte de nouveaux comptes que sur invitation, et aucune invitation n'existe pour cette adresse.\n\nVeuillez demander à un chef d'équipe de vous inviter dans son équipe, ou à un administrateur de vous inviter sur la plateforme, avec cette adresse. Connectez-vous ensuite à nouveau :\n\n    {{url}}\n\nSi vous n'êtes pas à l'origine de cette demande, veuillez ignorer ce message."
   },
   "invitation": {
     "subject": "{{inviter}} vous invite dans l'équipe {{team}}",
-    "body": "Bonjour,\n\n{{inviter}} vous invite à rejoindre l'équipe « {{team}} » sur TeamTAK, où vous obtiendrez votre accès au serveur TAK.\n\nPour répondre, connectez-vous avec cette adresse e-mail ({{email}}) :\n\n    {{url}}\n\nL'invitation vous attend sur votre page d'accueil. Si vous ne connaissez pas cette équipe, ignorez ce message."
+    "body": "Bonjour,\n\n{{inviter}} vous invite à rejoindre l'équipe « {{team}} » sur TeamTAK, où vous obtiendrez votre accès à TAK Server.\n\nPour répondre, veuillez vous connecter avec cette adresse e-mail ({{email}}) :\n\n    {{url}}\n\nL'invitation est affichée sur votre page d'accueil. Si vous ne connaissez pas cette équipe, veuillez ignorer ce message."
   },
   "platform_invitation": {
     "subject": "{{inviter}} vous invite sur TeamTAK",
-    "body": "Bonjour,\n\n{{inviter}}, administrateur de la plateforme, vous invite sur TeamTAK, où les équipes obtiennent leur accès au serveur TAK. Un compte est prêt pour cette adresse e-mail ({{email}}).\n\nConnectez-vous avec elle ; il n'y a pas de mot de passe, un code arrive par e-mail :\n\n    {{url}}\n\nAprès la connexion, vous pouvez demander votre propre équipe, ou rejoindre celle dont le chef vous invite. Si vous n'attendiez pas cette invitation, ignorez ce message."
+    "body": "Bonjour,\n\n{{inviter}}, de l'administration de la plateforme, vous invite sur TeamTAK, où les équipes obtiennent leur accès à TAK Server. Un compte a été créé pour cette adresse e-mail ({{email}}).\n\nVeuillez vous connecter avec cette adresse. Aucun mot de passe n'est nécessaire : un code vous est envoyé par e-mail.\n\n    {{url}}\n\nUne fois connecté, vous pourrez demander la création d'une équipe, ou rejoindre celle dont le chef vous invite. Si vous n'attendiez pas cette invitation, veuillez ignorer ce message."
   },
   "account_deleted": {
     "subject": "Votre compte TeamTAK a été supprimé",
-    "body": "Bonjour,\n\nUn administrateur a supprimé votre compte TeamTAK ({{email}}) et ce qui y était lié : vos sessions, votre place dans vos équipes, vos invitations, vos accès TAK personnels, dont les certificats sont révoqués, et les flux vidéo que vous aviez déclarés.\n\nLes sources de cartes et les fichiers que vous avez ajoutés à une équipe restent à cette équipe, sans votre nom. Le journal des actions du service garde les entrées qui citent cette adresse jusqu'à ce qu'elles aient {{days}} jours, puis les efface.\n\nSi vous n'aviez pas demandé cette suppression, contactez les administrateurs du service."
+    "body": "Bonjour,\n\nUn administrateur a supprimé votre compte TeamTAK ({{email}}) et l'ensemble des éléments qui y étaient liés : vos sessions, votre appartenance à vos équipes, vos invitations, vos accès TAK personnels, dont les certificats sont révoqués, et les flux vidéo que vous aviez déclarés.\n\nLes sources de cartes et les fichiers que vous avez ajoutés à une équipe sont conservés par celle-ci, sans votre nom. Le journal d'audit de la plateforme conserve les entrées mentionnant cette adresse pendant {{days}} jours, puis les supprime.\n\nSi vous n'avez pas demandé cette suppression, veuillez contacter les administrateurs de la plateforme."
   },
   "team_request": {
-    "subject": "Nouvelle demande d'équipe : {{team}}",
-    "body": "Bonjour,\n\n{{requester}} demande la création de l'équipe « {{team}} ».\n\nMessage : {{message}}\n\nApprouvez ou refusez la demande dans l'espace d'administration :\n\n    {{url}}"
+    "subject": "Demande de création d'équipe : {{team}}",
+    "body": "Bonjour,\n\n{{requester}} demande la création de l'équipe « {{team}} ».\n\nMessage : {{message}}\n\nVeuillez approuver ou refuser cette demande dans l'espace d'administration :\n\n    {{url}}"
   },
   "team_approved": {
     "subject": "Votre équipe {{team}} est approuvée",
-    "body": "Bonjour,\n\nVotre équipe « {{team}} » a été approuvée. Vous pouvez maintenant inviter ses membres et configurer son accès au serveur TAK :\n\n    {{url}}"
+    "body": "Bonjour,\n\nVotre équipe « {{team}} » a été approuvée. Vous pouvez maintenant inviter ses membres et configurer son accès à TAK Server :\n\n    {{url}}"
   },
   "team_rejected": {
-    "subject": "Votre demande d'équipe {{team}} n'a pas été approuvée",
-    "body": "Bonjour,\n\nVotre demande de création de l'équipe « {{team}} » n'a pas été approuvée.\n\nMotif indiqué : {{note}}"
+    "subject": "Votre demande de création de l'équipe {{team}} a été refusée",
+    "body": "Bonjour,\n\nVotre demande de création de l'équipe « {{team}} » a été refusée.\n\nMotif indiqué : {{note}}"
   },
   "event_organizer": {
     "team": "l'équipe « {{host}} »",
     "admin": "l'administration de la plateforme"
   },
   "event_visibility": {
-    "player": "les membres de votre équipe et ceux des autres équipes du même canal se voient sur le serveur TAK, du début à la fin de l'événement. Le canal s'appelle {{channel}} : il apparaît tout seul dans ATAK et iTAK et disparaît à la fin.",
-    "observer": "votre équipe est observatrice : du début à la fin de l'événement, ses membres voient toutes les équipes de l'événement sur le serveur TAK et aucune équipe de l'événement ne les voit ; ils se voient toujours entre eux sur le canal de votre équipe. Canaux de l'événement : {{channel}}. Ils apparaissent tout seuls dans ATAK et iTAK et disparaissent à la fin."
+    "player": "les membres de votre équipe et ceux des autres équipes du même canal se verront sur TAK Server, du début à la fin de l'événement. Le canal se nomme {{channel}} : il apparaît automatiquement dans ATAK et iTAK, puis disparaît à la fin.",
+    "observer": "votre équipe est observatrice : du début à la fin de l'événement, ses membres voient toutes les équipes de l'événement sur TAK Server et aucune équipe de l'événement ne les voit ; ils continuent de se voir entre eux sur le canal de votre équipe. Canaux de l'événement : {{channel}}. Ils apparaissent automatiquement dans ATAK et iTAK, puis disparaissent à la fin."
   },
   "event_standing": {
     "player": "Ses membres sont sur le canal {{channel}} pendant la durée de l'événement.",
-    "observer": "Elle participe en observatrice : ses membres voient toutes les équipes de l'événement et aucune d'elles ne les voit."
+    "observer": "Elle participe en tant qu'observatrice : ses membres voient toutes les équipes de l'événement, et aucune d'elles ne les voit."
   },
   "event_access_placement": {
-    "observer": "Il est maintenant observateur : pendant l'événement, il voit toutes les équipes de l'événement et aucune d'elles ne le voit. Votre équipe le voit toujours sur le canal de l'équipe, sauf si la personne coupe ce canal sur son appareil (dans ATAK : outil Channels). Avant et après l'événement, c'est un accès ordinaire de votre équipe.",
-    "group": "Il est désormais rattaché au groupe « {{group}} » (canal {{channel}}), quel que soit le groupe de votre équipe : pendant l'événement, il voit les équipes de ce groupe et elles le voient.",
-    "with_team": "Il suit de nouveau votre équipe : dans l'événement, il est là où se trouve votre équipe."
+    "observer": "Il est désormais observateur : pendant l'événement, il voit toutes les équipes de l'événement et aucune d'elles ne le voit. Votre équipe le voit toujours sur le canal de l'équipe, sauf si la personne désactive ce canal sur son appareil (dans ATAK : outil Channels). Avant et après l'événement, il s'agit d'un accès ordinaire de votre équipe.",
+    "group": "Il est désormais rattaché au groupe « {{group}} » (canal {{channel}}), quel que soit le groupe de votre équipe : pendant l'événement, il voit les équipes de ce groupe et est vu par elles.",
+    "with_team": "Il suit de nouveau votre équipe : dans l'événement, son rattachement est le même que celui de votre équipe."
   },
   "event_invitation": {
     "subject": "{{host}} invite votre équipe à l'événement {{event}}",
-    "body": "Bonjour,\n\nL'équipe « {{host}} » invite votre équipe « {{team}} » à l'événement « {{event}} ».\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nSi vous acceptez, {{visibility}} Il n'y a rien à installer ni à configurer sur les appareils.\n\nEn tant que chef d'équipe, acceptez ou refusez sur la page de votre équipe (les dates y sont affichées dans votre fuseau horaire) :\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'équipe « {{host}} » invite votre équipe « {{team}} » à l'événement « {{event}} ».\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nSi vous acceptez, {{visibility}} Aucune installation ni configuration n'est nécessaire sur les appareils.\n\nEn tant que chef d'équipe, veuillez accepter ou refuser cette invitation sur la page de votre équipe (les dates y sont affichées dans votre fuseau horaire) :\n\n    {{url}}"
   },
   "event_accepted": {
-    "subject": "{{team}} rejoint votre événement {{event}}",
+    "subject": "{{team}} participe à votre événement {{event}}",
     "body": "Bonjour,\n\nL'équipe « {{team}} » a accepté votre invitation à l'événement « {{event}} » (du {{start}} au {{end}}).\n\n{{standing}}\n\n    {{url}}"
   },
   "event_declined": {
-    "subject": "{{team}} a refusé votre événement {{event}}",
-    "body": "Bonjour,\n\nL'équipe « {{team}} » a refusé votre invitation à l'événement « {{event}} » (du {{start}} au {{end}}).\n\nVous pouvez l'inviter de nouveau depuis la page de votre équipe :\n\n    {{url}}"
+    "subject": "{{team}} a décliné votre invitation à l'événement {{event}}",
+    "body": "Bonjour,\n\nL'équipe « {{team}} » a décliné votre invitation à l'événement « {{event}} » (du {{start}} au {{end}}).\n\nVous pouvez l'inviter de nouveau depuis la page de votre équipe :\n\n    {{url}}"
   },
   "event_left": {
     "subject": "{{team}} a quitté votre événement {{event}}",
-    "body": "Bonjour,\n\nL'équipe « {{team}} » ne participe plus à votre événement « {{event}} ». Ses membres ont immédiatement cessé de voir les autres équipes et d'être vus par elles.\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'équipe « {{team}} » ne participe plus à votre événement « {{event}} ». Ses membres ont cessé immédiatement de voir les autres équipes et d'être vus par elles.\n\n    {{url}}"
   },
   "event_cancelled": {
     "subject": "L'événement {{event}} est annulé",
-    "body": "Bonjour,\n\nL'événement « {{event}} » organisé par {{organizer}} (du {{start}} au {{end}}) a été annulé.\n\nIl n'en reste rien sur le serveur TAK (canal : {{channel}}) : les équipes qui y participaient ne se voient plus.\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'événement « {{event}} », organisé par {{organizer}} (du {{start}} au {{end}}), a été annulé.\n\nL'événement n'a plus aucun effet sur TAK Server (canal : {{channel}}) : les équipes qui y participaient ne se voient plus.\n\n    {{url}}"
   },
   "event_rescheduled": {
     "subject": "Nouvelles dates pour l'événement {{event}}",
-    "body": "Bonjour,\n\nLes dates de l'événement « {{event}} » ont été modifiées par {{organizer}}. Il se déroule désormais :\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nDans ATAK et iTAK, il apparaît et disparaît tout seul à ces dates (canal : {{channel}}). La page de votre équipe les affiche dans votre fuseau horaire :\n\n    {{url}}"
+    "body": "Bonjour,\n\nLes dates de l'événement « {{event}} » ont été modifiées par {{organizer}}. Il se déroulera désormais aux dates suivantes :\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nDans ATAK et iTAK, il apparaît et disparaît automatiquement à ces dates (canal : {{channel}}). La page de votre équipe les affiche dans votre fuseau horaire :\n\n    {{url}}"
   },
   "event_ended_early": {
     "subject": "L'événement {{event}} est terminé",
-    "body": "Bonjour,\n\nL'événement « {{event}} » a été arrêté avant la fin prévue par {{organizer}}.\n\nIl n'en reste rien sur le serveur TAK (canal : {{channel}}) : les équipes qui y participaient ne se voient plus.\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'événement « {{event}} » a été terminé avant la fin prévue par {{organizer}}.\n\nL'événement n'a plus aucun effet sur TAK Server (canal : {{channel}}) : les équipes qui y participaient ne se voient plus.\n\n    {{url}}"
   },
   "event_team_removed": {
     "subject": "Votre équipe ne fait plus partie de l'événement {{event}}",
-    "body": "Bonjour,\n\nVotre équipe « {{team}} » a été retirée de l'événement « {{event}} » (du {{start}} au {{end}}) par {{organizer}}.\n\nSi votre équipe y participait, ses membres ont immédiatement cessé de voir les autres équipes et d'être vus par elles.\n\n    {{url}}"
+    "body": "Bonjour,\n\nVotre équipe « {{team}} » a été retirée de l'événement « {{event}} » (du {{start}} au {{end}}) par {{organizer}}.\n\nSi votre équipe y participait, ses membres ont cessé immédiatement de voir les autres équipes et d'être vus par elles.\n\n    {{url}}"
   },
   "event_assigned": {
     "subject": "Votre équipe participe à l'événement {{event}}",
-    "body": "Bonjour,\n\nL'administration de la plateforme a ajouté votre équipe « {{team}} » à l'événement « {{event}} ».\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nDans cet événement, {{visibility}} Il n'y a rien à installer ni à configurer sur les appareils.\n\nLa page de votre équipe affiche l'événement et les dates dans votre fuseau horaire. En tant que chef d'équipe, vous pouvez aussi y faire quitter l'événement à votre équipe :\n\n    {{url}}"
+    "body": "Bonjour,\n\nL'administration de la plateforme a ajouté votre équipe « {{team}} » à l'événement « {{event}} ».\n\n    Début : {{start}}\n    Fin :   {{end}}\n\nDans cet événement, {{visibility}} Aucune installation ni configuration n'est nécessaire sur les appareils.\n\nLa page de votre équipe affiche l'événement et ses dates dans votre fuseau horaire. En tant que chef d'équipe, vous pouvez également y retirer votre équipe de l'événement :\n\n    {{url}}"
   },
   "event_access_placed": {
-    "subject": "Événement {{event}} : la place de {{access}} a changé",
-    "body": "Bonjour,\n\nDans l'événement « {{event}} » (du {{start}} au {{end}}), {{organizer}} a changé la place d'un accès TAK de votre équipe « {{team}} » :\n\n    {{access}}\n\n{{placement}}\n\nLa page de votre équipe indique où se trouve chacun de ses accès dans l'événement :\n\n    {{url}}"
+    "subject": "Événement {{event}} : le rattachement de {{access}} a été modifié",
+    "body": "Bonjour,\n\nDans l'événement « {{event}} » (du {{start}} au {{end}}), {{organizer}} a modifié le rattachement d'un accès TAK de votre équipe « {{team}} » :\n\n    {{access}}\n\n{{placement}}\n\nLa page de votre équipe indique le rattachement de chacun de ses accès dans l'événement :\n\n    {{url}}"
   },
   "alert_digest": {
     "subject": "{{subject}}",
-    "body": "Bonjour,\n\n{{sections}}\n\nLa page de supervision donne le détail et l'historique :\n\n    {{url}}\n\nVous recevez ce message parce que vous administrez cette plateforme. Une alerte est annoncée une fois, rappelée au plus une fois par jour tant qu'elle dure, puis annoncée de nouveau quand elle est terminée."
+    "body": "Bonjour,\n\n{{sections}}\n\nLe détail et l'historique sont disponibles sur la page de supervision :\n\n    {{url}}\n\nVous recevez ce message en tant qu'administrateur de cette plateforme. Une alerte est annoncée lorsqu'elle est levée, rappelée à intervalles réguliers tant qu'elle dure, puis annoncée de nouveau lorsqu'elle est résolue."
   },
   "certificate_notice": {
     "subject": "{{team}} : le certificat TAK de {{access}} expire dans {{days}} jours",
-    "body": "Bonjour,\n\nLe zip de connexion de l'accès « {{access}} » de votre équipe « {{team}} » contient un certificat client qui expire le {{date}}, dans {{days}} jours.\n\nRien ne le renouvelle. Passé cette date, les appareils configurés avec ce zip ne se connecteront plus au serveur TAK.\n\nD'ici là, en tant que chef d'équipe :\n\n  1. ouvrez l'accès sur la page de votre équipe et choisissez « Régénérer » ;\n  2. téléchargez le nouveau zip et redistribuez-le à toutes les personnes qui l'utilisent.\n\nRégénérer déconnecte aussitôt les appareils qui utilisent l'accès : prévoyez-le à un moment où l'équipe peut reconfigurer ses appareils.\n\n    {{url}}"
+    "body": "Bonjour,\n\nLe fichier zip de connexion de l'accès « {{access}} » de votre équipe « {{team}} » contient un certificat client qui expire le {{date}}, dans {{days}} jours.\n\nRien ne le renouvelle automatiquement. Passé cette date, les appareils configurés avec ce fichier zip ne pourront plus se connecter à TAK Server.\n\nD'ici là, en tant que chef d'équipe, veuillez :\n\n  1. ouvrir l'accès sur la page de votre équipe et choisir « Régénérer » ;\n  2. télécharger le nouveau fichier zip et le distribuer à toutes les personnes qui utilisent cet accès.\n\nLa régénération d'un accès déconnecte immédiatement les appareils qui l'utilisent : veuillez choisir un moment où l'équipe peut reconfigurer ses appareils.\n\n    {{url}}"
   },
   "mail_test": {
     "subject": "[TeamTAK] E-mail de test",
-    "body": "Bonjour,\n\nCeci est un e-mail de test de TeamTAK, envoyé le {{date}}.\n\nSi vous le lisez, l'envoi des e-mails fonctionne : les codes de connexion, les invitations et les alertes peuvent parvenir à leurs destinataires. Il n'y a rien d'autre à faire.\n\n    {{url}}"
+    "body": "Bonjour,\n\nCeci est un e-mail de test de TeamTAK, envoyé le {{date}}.\n\nSi vous le lisez, l'envoi des e-mails fonctionne : les codes de connexion, les invitations et les alertes peuvent parvenir à leurs destinataires. Aucune autre action n'est nécessaire.\n\n    {{url}}"
   },
   "alerts": {
     "subject_raised": "[TeamTAK] Alerte : {{text}}",
@@ -132,42 +132,42 @@
     },
     "subjects": {
       "root": "le disque système",
-      "docker": "le disque de Docker",
+      "docker": "le disque des données de Docker",
       "data": "le disque des données de la plateforme",
       "backups": "le disque des sauvegardes",
       "root_ca": "l'autorité de certification racine",
       "intermediate_ca": "l'autorité de certification intermédiaire (signe les certificats clients)",
       "tak_server": "TAK Server",
       "platform_api": "l'accès de la plateforme à TAK Server",
-      "tak_admin_ui": "l'accès à l'administration de TAK Server",
+      "tak_admin_ui": "l'accès aux pages d'administration de TAK Server",
       "cloudtak": "l'accès de CloudTAK à TAK Server",
       "enrollment": "le port d'enrôlement (8446)",
       "web": "le site web (Let's Encrypt)"
     },
     "kinds": {
       "agent_unreachable": "L'agent de l'hôte ne répond pas : le serveur et les services ne sont plus surveillés.",
-      "disk_full": "Disque presque plein : {{subject}} est utilisé à {{percent}} %.",
+      "disk_full": "Espace disque presque épuisé : {{subject}} est utilisé à {{percent}} %.",
       "memory_pressure": "La mémoire est utilisée à {{percent}} %.",
-      "service_down": "Le service {{subject}} ne tourne pas (état : {{state}}).",
-      "service_unhealthy": "Le service {{subject}} tourne mais échoue à son contrôle de santé.",
-      "service_restarting": "Le service {{subject}} redémarre en boucle ({{restarts}} redémarrages dans les 15 dernières minutes).",
-      "tak_process_down": "Le processus « {{subject}} » de TAK Server ne tourne pas.",
-      "tak_unreachable": "TAK Server ne répond pas (en échec : {{what}}).",
+      "service_down": "Le service {{subject}} n'est pas en marche (état : {{state}}).",
+      "service_unhealthy": "Le service {{subject}} est en marche, mais son contrôle de santé échoue.",
+      "service_restarting": "Le service {{subject}} redémarre en boucle ({{restarts}} redémarrages au cours des 15 dernières minutes).",
+      "tak_process_down": "Le processus « {{subject}} » de TAK Server n'est pas en marche.",
+      "tak_unreachable": "TAK Server ne répond pas (vérifications en échec : {{what}}).",
       "directory_unreachable": "L'annuaire (OpenLDAP) ne répond pas.",
-      "reconciliation_failing": "La synchronisation avec l'annuaire et TAK Server n'a pas réussi depuis {{minutes}} minutes.",
-      "event_not_started": "L'événement « {{event}} » aurait dû commencer il y a {{minutes}} minutes et ne l'a pas fait : ses équipes ne se voient pas encore.",
-      "event_not_ended": "L'événement « {{event}} » aurait dû se terminer il y a {{minutes}} minutes et ne l'a pas fait : ses équipes se voient toujours.",
-      "certificate_expiring": "Certificat expirant dans {{days}} jours : {{subject}}.",
-      "certificate_expired": "Certificat expiré depuis {{days}} jours : {{subject}}.",
-      "client_certificates_expiring": "Certificats clients expirant sous {{days}} jours : {{count}}, dont {{urgent}} sous {{urgent_days}} jours.",
+      "reconciliation_failing": "La synchronisation avec l'annuaire et TAK Server échoue depuis {{minutes}} minutes.",
+      "event_not_started": "L'événement « {{event}} » aurait dû commencer il y a {{minutes}} minutes, mais n'a pas démarré : ses équipes ne se voient pas encore.",
+      "event_not_ended": "L'événement « {{event}} » aurait dû se terminer il y a {{minutes}} minutes, mais n'a pas pris fin : ses équipes se voient toujours.",
+      "certificate_expiring": "Un certificat expire dans {{days}} jours : {{subject}}.",
+      "certificate_expired": "Un certificat a expiré il y a {{days}} jours : {{subject}}.",
+      "client_certificates_expiring": "Certificats clients expirant dans les {{days}} jours : {{count}}, dont {{urgent}} dans les {{urgent_days}} jours.",
       "backup_failed": "La dernière sauvegarde a échoué.",
-      "backup_stale": "Aucune sauvegarde n'a été faite depuis {{hours}} heures.",
-      "security_updates": "Mises à jour de sécurité en attente sur le serveur : {{count}}.",
+      "backup_stale": "Aucune sauvegarde n'a été effectuée depuis {{hours}} heures.",
+      "security_updates": "Mises à jour de sécurité à installer sur le serveur : {{count}}.",
       "reboot_required": "Le serveur doit être redémarré pour terminer l'installation des mises à jour.",
-      "teamtak_update": "TeamTAK {{version}} est publié (version installée : {{installed}}).",
+      "teamtak_update": "TeamTAK {{version}} est disponible (version installée : {{installed}}).",
       "tak_server_update": "TAK Server {{version}} est disponible sur tak.gov (version installée : {{installed}}).",
-      "mail_failing": "Les e-mails ne partent plus ({{count}} échecs dans la dernière heure).",
-      "clock_unsynchronized": "L'horloge du serveur n'est pas synchronisée : les événements peuvent commencer et finir à la mauvaise heure."
+      "mail_failing": "Les e-mails ne sont plus envoyés ({{count}} échecs au cours de la dernière heure).",
+      "clock_unsynchronized": "L'horloge du serveur n'est pas synchronisée : les événements risquent de commencer et de se terminer à une heure incorrecte."
     }
   }
 }
