@@ -11,14 +11,14 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { WaitingItem, WaitingList } from "@/components/waiting-list";
 import { api } from "@/lib/api";
-import { formatBytes, formatDate, formatDateTime, formatDateTimeRange, formatDuration, formatList, formatNumber, formatPercent, formatRelative } from "@/lib/format";
+import { formatBytes, formatDate, formatDateTime, formatList, formatNumber, formatPercent, formatRelative } from "@/lib/format";
 import { useNotifyError } from "@/lib/hooks";
 import type { Alert as AlertData, Certificate, Monitoring, Snapshot } from "@/lib/monitoring-types";
 import { byServiceGroup } from "@/lib/service-groups";
 
 import { useBackupNow } from "./backups";
 import { canUpdateImage, ReleaseDialog, RunningCount, useServiceActions, useServiceRole } from "./services";
-import { Command, Field, Meter, ResolvedBadge, State, StateDot, useAlertText } from "./shared";
+import { Command, Field, Meter, State, StateDot, useAlertText } from "./shared";
 
 /** Thresholds used to colour the gauges; the alerts themselves follow the settings. */
 const DISK_WARN = 90;
@@ -30,9 +30,6 @@ const APT_UPGRADE = "sudo apt update && sudo apt full-upgrade";
 const REBOOT = "sudo reboot";
 const UPGRADE_TAK = "sudo ./install.sh --upgrade-tak";
 const START_AGENT = "cd deploy && docker compose up -d agent && docker compose logs --tail 20 agent";
-
-/** An alert resolved this recently is shown without having to unfold the list. */
-const RECENTLY_RESOLVED_MS = 24 * 3600 * 1000;
 
 /** The way to another tab of the monitoring, beside a title. */
 function More({ tab, children }: { tab: string; children: ReactNode }) {
@@ -52,7 +49,7 @@ function AttentionSection({ data, reload }: { data: Monitoring; reload: () => Pr
   const { askUpdate, dialogs } = useServiceActions(reload);
   const backup = useBackupNow(data);
   const [releaseOpen, setReleaseOpen] = useState(false);
-  const { open, resolved } = data.alerts;
+  const { open } = data.alerts;
   const release = data.snapshot?.platform.release;
   const newRelease = release?.status === "update_available" && release.latest ? release.latest : null;
   // The new TeamTAK has a line of its own below, with or without its alert.
@@ -78,23 +75,6 @@ function AttentionSection({ data, reload }: { data: Monitoring; reload: () => Pr
     return null;
   };
 
-  // A resolved alert says so first, in green: its sentence describes the problem as it was.
-  const resolvedRow = (alert: AlertData) => {
-    const resolvedAt = alert.resolved_at ?? alert.last_seen_at;
-    return (
-      <li key={alert.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-2">
-        <ResolvedBadge />
-        <span className="text-muted-foreground">{alertText(alert)}</span>
-        <span className="text-xs text-muted-foreground" title={formatDateTimeRange(alert.raised_at, resolvedAt)}>
-          {t("alerts.resolvedAfter", { when: formatRelative(resolvedAt), duration: formatDuration(alert.raised_at, resolvedAt) })}
-        </span>
-      </li>
-    );
-  };
-  // Measured from the platform's last look, which the page refreshes.
-  const lookedAt = data.snapshot ? new Date(data.snapshot.collected_at).getTime() : null;
-  const recentlyResolved =
-    lookedAt !== null && resolved.some((alert) => alert.resolved_at && lookedAt - new Date(alert.resolved_at).getTime() < RECENTLY_RESOLVED_MS);
   const channels = [
     data.notifications.emails ? t("alerts.channels.email") : t("alerts.channels.emailOff"),
     ...(data.notifications.webhook_set ? [data.notifications.webhook_last?.ok === false ? t("alerts.channels.webhookFailing") : t("alerts.channels.webhook")] : []),
@@ -151,11 +131,8 @@ function AttentionSection({ data, reload }: { data: Monitoring; reload: () => Pr
           ))}
         </WaitingList>
       )}
-      <details className="text-sm" open={recentlyResolved}>
-        <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground">
-          {resolved.length > 0 ? t("alerts.resolvedTitle", { count: resolved.length }) : t("alerts.howTitle")}
-        </summary>
-        {resolved.length > 0 && <ul className="mt-1 divide-y">{resolved.map(resolvedRow)}</ul>}
+      <details className="text-sm">
+        <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground">{t("alerts.howTitle")}</summary>
         <p className="mt-2 text-xs text-muted-foreground">
           {formatList(channels)}. {t("alerts.reminder", { count: data.notifications.reminder_hours })}
         </p>
