@@ -139,6 +139,34 @@ pub async fn start_platform() {
     }
 }
 
+/// The directory's container stopped until this is dropped, at the end of the test whatever its
+/// outcome.
+pub struct DirectoryStopped(());
+
+impl DirectoryStopped {
+    pub fn start() -> Self {
+        let (ok, output) = compose(&["stop", "openldap"]);
+        let stopped = Self(());
+        assert!(ok, "stopping the directory failed: {output}");
+        stopped
+    }
+}
+
+impl Drop for DirectoryStopped {
+    fn drop(&mut self) {
+        let (ok, output) = compose(&["start", "openldap"]);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let answers = || compose_exec("openldap", &["ldapsearch", "-x", "-H", "ldap://localhost:389", "-b", "", "-s", "base"], None).0;
+        while !answers() {
+            if Instant::now() > deadline {
+                eprintln!("the directory did not start again (started: {ok}): {output}");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
 /// The platform's process stopped where it is (SIGSTOP) until this is dropped, at the end of
 /// the test whatever its outcome. No pass can run meanwhile, the periodic one included, so
 /// what a test does to the directory stays as it is for as long as the test looks at it.
