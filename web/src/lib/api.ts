@@ -1,7 +1,6 @@
 // The only place that talks to the API. Errors carry the API's stable code; the UI
 // translates it (`errors.<code>`), it never shows a sentence coming from the server.
 import type {
-  AlertsSummary,
   AuditFilter,
   AuditPage,
   BackupRun,
@@ -338,7 +337,6 @@ export const api = {
       "GET",
       `/admin/monitoring/history?${"hours" in range ? `hours=${range.hours}` : `from=${Math.floor(range.from / 1000)}&to=${Math.ceil(range.to / 1000)}`}`,
     ),
-  alertsSummary: () => json<AlertsSummary>("GET", "/admin/alerts/summary"),
   adminDevices: () => json<Devices>("GET", "/admin/devices"),
   teamDevices: (teamId: string) => json<Devices>("GET", `/teams/${teamId}/devices`),
   restartService: (service: string) => json<{ restarted: boolean; accepted: boolean }>("POST", `/admin/services/${service}/restart`),

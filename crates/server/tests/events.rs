@@ -1298,7 +1298,7 @@ async fn groups_and_placements_follow_their_rules() {
     // The organisers make an access of another team an observer: its leaders are told.
     let observes = alpha.leader.put(&access_place(&supervisor), json!({ "role": "observer" })).await.ok();
     assert_eq!((observes["placement"]["role"].as_str(), observes["synced"].as_bool()), (Some("observer"), Some(true)));
-    let mail = mail_about(&bravo.leader.email, "the place of").await;
+    let mail = mail_about(&bravo.leader.email, "the assignment of").await;
     assert!(mail.subject.contains(&name) && mail.subject.contains(&supervisor_username), "{}", mail.subject);
     assert!(
         mail.text.contains("It is now an observer") && mail.text.contains(&format!("{supervisor_username} (Supervisor)")),
@@ -1310,7 +1310,7 @@ async fn groups_and_placements_follow_their_rules() {
         "{}",
         mail.text
     );
-    assert!(!mail_subjects(&bravo_member.email).await.iter().any(|s| s.contains("the place of")), "members are not written to");
+    assert!(!mail_subjects(&bravo_member.email).await.iter().any(|s| s.contains("the assignment of")), "members are not written to");
     // Its team sees it on its page: the leader, not a member who may not use that access.
     let own = event_seen_by(&bravo.leader, &bravo.id, &event_id).await["access_placements"].clone();
     assert_eq!(
@@ -1341,7 +1341,7 @@ async fn groups_and_placements_follow_their_rules() {
     assert!(mail_about(&bravo.leader.email, &format!("{}-leader", bravo.slug))
         .await
         .text
-        .contains(&format!("in the group \"Blue force\" (channel {channel})")));
+        .contains(&format!("to the group \"Blue force\" (channel {channel})")));
     // The same placement again changes nothing and tells nobody; back with its team.
     let mails = mail_count(&bravo.leader.email).await;
     alpha.leader.put(&access_place(&supervisor), json!({ "role": "observer" })).await.ok();
@@ -1355,7 +1355,7 @@ async fn groups_and_placements_follow_their_rules() {
     // The host places one of its own accesses: the leader who did it gets no e-mail.
     alpha.leader.put(&access_place(&referee), json!({ "role": "observer" })).await.ok();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert!(!mail_subjects(&alpha.leader.email).await.iter().any(|s| s.contains("the place of")));
+    assert!(!mail_subjects(&alpha.leader.email).await.iter().any(|s| s.contains("the assignment of")));
 
     // ---- A team that moves takes along the accesses that follow it, and leaves the ones placed
     // apart where the organisers put them: among the observers, or in a group.
@@ -1532,8 +1532,8 @@ async fn groups_and_placements_follow_their_rules() {
     }
     // An administrator places an access: the leaders of its team are told who did.
     admin.put(&path(&format!("/placements/accesses/{supervisor}")), json!({ "role": "observer" })).await.ok();
-    let mail = mail_about(&bravo.leader.email, &format!("{gathering}: the place of")).await;
-    assert!(mail.text.contains("the platform administration changed the place"), "{}", mail.text);
+    let mail = mail_about(&bravo.leader.email, &format!("{gathering}: the assignment of")).await;
+    assert!(mail.text.contains("the platform administration changed the assignment"), "{}", mail.text);
     let composition = admin.get(&path("/placements")).await.ok();
     assert_eq!(composition["permissions"], json!({ "manage": true, "add_group": true }));
     assert_eq!(team_in(&composition, &alpha)["placement"], json!({ "role": "observer", "group_id": null }));

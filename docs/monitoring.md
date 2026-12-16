@@ -3,7 +3,18 @@
 ## The monitoring page
 
 The **Monitoring** page, for administrators, shows what the platform last saw; nothing on it is
-probed while a page loads.
+probed while a page loads. It is split into tabs:
+
+- **Overview** says whether everything is fine: the open alerts and the updates to make, each with
+  what can be done from there, then the server, TAK Server, one line per group of services, the
+  certificates and the platform;
+- **Services** has TeamTAK's version with the **Check for updates** button, and the services in three
+  groups: TeamTAK (`app`, `agent`), the imported components (TAK Server and its database, PostgreSQL,
+  OpenLDAP, Caddy, the video server) and CloudTAK;
+- **History** has the charts;
+- **Connected devices**, **Backups**, **Audit log** and **Settings**.
+
+A count on a tab says that something there waits for an administrator.
 
 | Shown | Where it comes from |
 |---|---|
@@ -157,8 +168,8 @@ does not answer), which release of TeamTAK is the latest: one anonymous request 
 `api.github.com/repos/Titou74/TeamTAK/releases/latest`, which leaves drafts and pre-releases out.
 The answer is kept across restarts. While the version that runs is newer than that answer (the
 platform was updated to a release published since, or not published yet), GitHub is asked again
-at once when that version starts, then every hour until it has it. The **Check again** button
-asks it at once, whenever it was last asked. When it is newer than the version that runs, the page shows it with a link to its release notes and
+at once when that version starts, then every hour until it has it. The **Check for updates**
+button of the Services tab asks it at once, whenever it was last asked. When it is newer than the version that runs, the page shows it with a link to its release notes and
 the update command, and a minor alert is raised; the alert is resolved once the new version is
 installed. Nothing is downloaded or installed by the platform: the update is
 [done over SSH](../README.md#updating-teamtak). A fork points the check at its own repository, and
@@ -173,7 +184,7 @@ tak.gov, and whoever may write to the repository keeps it up to date
 ([how](development.md#a-new-tak-server-on-takgov)).
 
 The platform reads that file when it asks GitHub for TeamTAK's latest release: twice a day, every
-hour while it cannot be read, and when an administrator uses **Check again**. It is one more
+hour while it cannot be read, and when an administrator uses **Check for updates**. It is one more
 anonymous request, to `api.github.com/repos/Titou74/TeamTAK/contents/tak-server-version.txt`, which
 gives the file of the default branch: a new version reaches every installed platform without a
 release of TeamTAK, or an update of the platform. The answer is kept across restarts.
@@ -234,7 +245,7 @@ the page, the list of resolved alerts opens by itself for a day after a resoluti
 | The host agent not answering | warning |
 
 Thresholds, the reminder period and the e-mail switch are in **Monitoring, Settings**. Its button
-**Send me a test e-mail** sends one to the administrator who clicks, in their language, and says
+**Send a test e-mail** sends one to the administrator who clicks, in their language, and says
 at once whether the mail server took it, or what it answered (the same text, without addresses,
 as on the dashboard). The command `teamtak send-test-mail` does the same from the server (see
 [operations](operations.md)).

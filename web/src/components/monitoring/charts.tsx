@@ -2,13 +2,15 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Section } from "@/components/section";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Segmented } from "@/components/ui/segmented";
 import { api } from "@/lib/api";
 import { formatBytes, formatDateTimeRange, formatNumber, formatPercent, fromLocalInput, toLocalInput } from "@/lib/format";
 import type { History, HistoryRange, Sample, ServiceSample } from "@/lib/monitoring-types";
+import { byServiceGroup } from "@/lib/service-groups";
 import { cn } from "@/lib/utils";
 
 import { CombinedChart, type ComparedSeries, type Frame, LineChart, type Point, series } from "./line-chart";
@@ -16,6 +18,9 @@ import { QueryState } from "./shared";
 
 /** The periods offered, in hours: up to six months. Further back, or between two dates, is a custom period. */
 const PERIODS = [1, 6, 24, 168, 720, 2160, 4320] as const;
+
+/** In the list of periods, the one between two dates. */
+const CUSTOM = 0;
 
 type View = "grid" | "rows" | "combined";
 const VIEWS: View[] = ["grid", "rows", "combined"];
@@ -62,7 +67,7 @@ function serviceSeries(history: History, metric: Metric): { service: string; poi
     .sort((a, b) => b.average - a.average || a.service.localeCompare(b.service));
 }
 
-/** One chart per service for the chosen measure, on one scale, the heaviest first. */
+/** One chart per service for the chosen measure, on one scale, by group as in the tab of the services, the heaviest first. */
 function ServiceCharts({
   history,
   frame,
@@ -88,14 +93,13 @@ function ServiceCharts({
       <div className="space-y-1">
         {/* The buttons stay on the title's line whatever the help below says, so they never jump when the measure changes. */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold">{t("monitoring.charts.byService")}</h3>
-          <span className="flex gap-1" role="group" aria-label={t("monitoring.charts.measure")}>
-            {METRICS.map((m) => (
-              <Button key={m.id} variant={metric === m.id ? "secondary" : "ghost"} size="sm" aria-pressed={metric === m.id} onClick={() => onMetric(m.id)}>
-                {t(`monitoring.charts.serviceMetric.${m.id}`)}
-              </Button>
-            ))}
-          </span>
+          <h3 className="text-lg font-extrabold tracking-tight">{t("monitoring.charts.byService")}</h3>
+          <Segmented
+            label={t("monitoring.charts.measure")}
+            options={METRICS.map((m) => ({ value: m.id, label: t(`monitoring.charts.serviceMetric.${m.id}`) }))}
+            value={metric}
+            onChange={onMetric}
+          />
         </div>
         <p className="text-sm text-muted-foreground">{t(`monitoring.charts.serviceMetricHelp.${metric}`)}</p>
       </div>
@@ -104,11 +108,16 @@ function ServiceCharts({
       ) : (
         <>
           <p className="text-xs text-muted-foreground">{t("monitoring.charts.sameScale", { value: format(top) })}</p>
-          <div className={cn("grid gap-3", !wide && "sm:grid-cols-2 lg:grid-cols-3")}>
-            {charts.map((chart) => (
-              <LineChart key={chart.service} title={chart.service} titleIsName points={chart.points} max={top} format={format} frame={frame} wide={wide} />
-            ))}
-          </div>
+          {byServiceGroup(charts, (chart) => chart.service).map(({ group, items }) => (
+            <div key={group} className="space-y-2 pt-1">
+              <h4 className="text-sm font-bold">{t(`monitoring.services.group.${group}.title`)}</h4>
+              <div className={cn("grid gap-3", !wide && "sm:grid-cols-2 xl:grid-cols-3")}>
+                {items.map((chart) => (
+                  <LineChart key={chart.service} title={chart.service} titleIsName points={chart.points} max={top} format={format} frame={frame} wide={wide} />
+                ))}
+              </div>
+            </div>
+          ))}
         </>
       )}
     </section>
@@ -137,7 +146,7 @@ function CustomPeriod({ history, onShow }: { history: History | undefined; onSho
   const min = history ? toLocalInput(new Date(history.oldest)) : undefined;
   const max = toLocalInput(new Date());
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/40 p-3">
+    <form onSubmit={submit} className="flex flex-wrap items-end gap-3 rounded-lg bg-card p-4">
       <div className="space-y-1">
         <Label htmlFor="history-start">{t("monitoring.charts.customStart")}</Label>
         <Input id="history-start" type="datetime-local" value={start} min={min} max={max} onChange={(e) => setStart(e.target.value)} className="w-auto" required />
@@ -269,32 +278,26 @@ export function HistoryCharts() {
   ];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          {t("monitoring.charts.title")}
-          <span className="flex flex-wrap gap-1" role="group" aria-label={t("monitoring.charts.period")}>
-            {PERIODS.map((period) => {
-              const active = "hours" in range && range.hours === period && zooms.length === 0 && !customOpen;
-              return (
-                <Button key={period} variant={active ? "secondary" : "ghost"} size="sm" aria-pressed={active} onClick={() => choosePeriod(period)}>
-                  {periodLabel(period)}
-                </Button>
-              );
-            })}
-            <Button variant={customActive ? "secondary" : "ghost"} size="sm" aria-pressed={customActive} aria-expanded={customOpen} onClick={() => setCustomOpen(!customOpen)}>
-              {t("monitoring.charts.custom")}
-            </Button>
-          </span>
-        </CardTitle>
-        <CardDescription>
+    <Section
+      title={t("monitoring.charts.title")}
+      action={
+        <Segmented
+          label={t("monitoring.charts.period")}
+          options={[...PERIODS.map((period): { value: number; label: string } => ({ value: period, label: periodLabel(period) })), { value: CUSTOM, label: t("monitoring.charts.custom") }]}
+          value={customActive ? CUSTOM : "hours" in range && zooms.length === 0 ? range.hours : undefined}
+          onChange={(period) => (period === CUSTOM ? setCustomOpen(!customOpen) : choosePeriod(period))}
+        />
+      }
+      description={
+        <>
           {t("monitoring.charts.description", { days: data?.retention_days ?? 14, years: Math.round((data?.hourly_retention_days ?? 3650) / 365) })}{" "}
           {data?.hourly
             ? t("monitoring.charts.pointsHours", { count: Math.round(data.bucket_seconds / 3600) })
             : t("monitoring.charts.points", { count: bucketMinutes })}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+        </>
+      }
+    >
+      <div className="space-y-4">
         {customOpen && (
           <CustomPeriod
             history={data}
@@ -309,13 +312,12 @@ export function HistoryCharts() {
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex gap-1" role="group" aria-label={t("monitoring.charts.view")}>
-                {VIEWS.map((v) => (
-                  <Button key={v} variant={view === v ? "secondary" : "ghost"} size="sm" aria-pressed={view === v} onClick={() => setView(v)}>
-                    {t(`monitoring.charts.views.${v}`)}
-                  </Button>
-                ))}
-              </span>
+              <Segmented
+                label={t("monitoring.charts.view")}
+                options={VIEWS.map((v) => ({ value: v, label: t(`monitoring.charts.views.${v}`) }))}
+                value={view}
+                onChange={setView}
+              />
               <span className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="text-muted-foreground tabular-nums">{formatDateTimeRange(data.from, data.to)}</span>
                 {zooms.length > 0 && (
@@ -338,7 +340,7 @@ export function HistoryCharts() {
             ) : (
             <div className={cn("space-y-6 transition-opacity", query.isPlaceholderData && "opacity-60")}>
               <section className="space-y-3">
-                <h3 className="font-semibold">{t("monitoring.charts.machine")}</h3>
+                <h3 className="text-lg font-extrabold tracking-tight">{t("monitoring.charts.machine")}</h3>
                 {view === "combined" ? (
                   <>
                     <CombinedChart series={combined} hidden={hidden} onToggle={toggleSeries} frame={frame} />
@@ -367,7 +369,7 @@ export function HistoryCharts() {
                     )}
                   </>
                 ) : (
-                  <div className={cn("grid gap-3", view === "grid" && "sm:grid-cols-2 lg:grid-cols-3")}>
+                  <div className={cn("grid gap-3", view === "grid" && "sm:grid-cols-2 xl:grid-cols-3")}>
                     {machine.map((m) => (
                       <LineChart key={m.key} title={m.title} points={m.points} max={m.max} format={m.format} frame={frame} wide={view === "rows"} />
                     ))}
@@ -379,7 +381,7 @@ export function HistoryCharts() {
             )}
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }

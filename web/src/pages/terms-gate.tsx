@@ -3,8 +3,7 @@ import { CheckIcon, LogOutIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Brand } from "@/components/app-shell";
-import { LanguageSwitcher } from "@/components/language-switcher";
+import { BrandBar } from "@/components/app-shell";
 import { SiteFooter } from "@/components/site-footer";
 import { TermsText } from "@/components/terms";
 import { Button } from "@/components/ui/button";
@@ -47,10 +46,7 @@ export function TermsGate() {
 
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-4">
-        <Brand />
-        <LanguageSwitcher />
-      </header>
+      <BrandBar />
       <main className="flex flex-1 flex-col items-center justify-center px-4 pb-8">
         <Card className="w-full max-w-2xl">
           <CardHeader>

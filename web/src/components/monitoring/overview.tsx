@@ -1,77 +1,88 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { BellIcon, CircleArrowUpIcon, CircleCheckIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
+import { ArchiveIcon, ChevronRightIcon, CircleArrowUpIcon, CircleCheckIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Section } from "@/components/section";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { WaitingItem, WaitingList } from "@/components/waiting-list";
 import { api } from "@/lib/api";
-import {
-  formatBytes,
-  formatDate,
-  formatDateTime,
-  formatDateTimeRange,
-  formatDuration,
-  formatList,
-  formatNumber,
-  formatPercent,
-  formatRelative,
-} from "@/lib/format";
+import { formatBytes, formatDate, formatDateTime, formatDateTimeRange, formatDuration, formatList, formatNumber, formatPercent, formatRelative } from "@/lib/format";
 import { useNotifyError } from "@/lib/hooks";
-import type { Alert as AlertData, Certificate, CloudTakView, Monitoring, Release, Service, Snapshot, VideoView } from "@/lib/monitoring-types";
+import type { Alert as AlertData, Certificate, Monitoring, Snapshot } from "@/lib/monitoring-types";
+import { byServiceGroup } from "@/lib/service-groups";
 
-import { HistoryCharts } from "./charts";
-import { Command, Field, Meter, ResolvedBadge, SeverityBadge, StateDot, useAlertText } from "./shared";
+import { useBackupNow } from "./backups";
+import { canUpdateImage, ReleaseDialog, RunningCount, useServiceActions, useServiceRole } from "./services";
+import { Command, Field, Meter, ResolvedBadge, State, StateDot, useAlertText } from "./shared";
 
 /** Thresholds used to colour the gauges; the alerts themselves follow the settings. */
 const DISK_WARN = 90;
 const MEMORY_WARN = 92;
+const CPU_WARN = 95;
 
 // Commands shown to the administrator, to run over SSH. The platform never runs them.
 const APT_UPGRADE = "sudo apt update && sudo apt full-upgrade";
 const REBOOT = "sudo reboot";
-const PULL_IMAGES = "cd deploy && docker compose pull && docker compose up -d && docker image prune -f";
 const UPGRADE_TAK = "sudo ./install.sh --upgrade-tak";
-/** Installs that release, whatever the mode. `version` is a release's version as the server
- * reads it from its tag (`1.0.4`): nothing for the shell to interpret. */
-const updateTeamtak = (version: string) => `sudo deploy/scripts/backup.sh && sudo ./install.sh --release ${version}`;
-/** Adds CloudTAK to this installation, which stays on the release it runs; the script asks for
- * CloudTAK's address. */
-const ADD_CLOUDTAK = "sudo ./install.sh --release current --cloudtak on";
 const START_AGENT = "cd deploy && docker compose up -d agent && docker compose logs --tail 20 agent";
-
-/** An image reference with its digest shortened to what the eye can compare. */
-function shortImage(image: string): string {
-  return image.replace(/@sha256:([0-9a-f]{12})[0-9a-f]+$/, "@sha256:$1…");
-}
 
 /** An alert resolved this recently is shown without having to unfold the list. */
 const RECENTLY_RESOLVED_MS = 24 * 3600 * 1000;
 
-function AlertsCard({ data }: { data: Monitoring }) {
+/** The way to another tab of the monitoring, beside a title. */
+function More({ tab, children }: { tab: string; children: ReactNode }) {
+  return (
+    <Link to={`/monitoring?tab=${tab}`} className="inline-flex items-center gap-1 rounded-sm text-sm font-semibold text-primary hover:underline">
+      {children}
+      <ChevronRightIcon aria-hidden className="size-4" />
+    </Link>
+  );
+}
+
+/** What calls for the administrator: the open alerts and the updates to make, each with what can be done from here. */
+function AttentionSection({ data, reload }: { data: Monitoring; reload: () => Promise<unknown> }) {
   const { t } = useTranslation();
   const alertText = useAlertText();
+  const roleOf = useServiceRole();
+  const { askUpdate, dialogs } = useServiceActions(reload);
+  const backup = useBackupNow(data);
+  const [releaseOpen, setReleaseOpen] = useState(false);
   const { open, resolved } = data.alerts;
-  const openRow = (alert: AlertData) => (
-    <li key={alert.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5">
-      <SeverityBadge severity={alert.severity} />
-      <span className="font-medium">{alertText(alert)}</span>
-      <span className="text-xs text-muted-foreground" title={formatDateTime(alert.raised_at)}>
-        {t("alerts.since", { when: formatRelative(alert.raised_at) })}
-      </span>
-    </li>
-  );
+  const release = data.snapshot?.platform.release;
+  const newRelease = release?.status === "update_available" && release.latest ? release.latest : null;
+  // The new TeamTAK has a line of its own below, with or without its alert.
+  const alerts = open.filter((alert) => alert.kind !== "teamtak_update" || !newRelease);
+  const images = data.snapshot?.agent.status === "ok" ? data.snapshot.services.services.filter(canUpdateImage) : [];
+
+  const action = (alert: AlertData) => {
+    if (alert.kind === "backup_failed" || alert.kind === "backup_stale") {
+      return (
+        <Button disabled={!backup.possible} onClick={backup.ask}>
+          <ArchiveIcon />
+          {backup.label}
+        </Button>
+      );
+    }
+    if (alert.kind.startsWith("service_")) {
+      return (
+        <Link to="/monitoring?tab=services" className={buttonVariants({ variant: "outline" })}>
+          {t("monitoring.services.see")}
+        </Link>
+      );
+    }
+    return null;
+  };
+
   // A resolved alert says so first, in green: its sentence describes the problem as it was.
   const resolvedRow = (alert: AlertData) => {
     const resolvedAt = alert.resolved_at ?? alert.last_seen_at;
     return (
-      <li key={alert.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5">
+      <li key={alert.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-2">
         <ResolvedBadge />
         <span className="text-muted-foreground">{alertText(alert)}</span>
         <span className="text-xs text-muted-foreground" title={formatDateTimeRange(alert.raised_at, resolvedAt)}>
@@ -88,31 +99,89 @@ function AlertsCard({ data }: { data: Monitoring }) {
     data.notifications.emails ? t("alerts.channels.email") : t("alerts.channels.emailOff"),
     ...(data.notifications.webhook_set ? [data.notifications.webhook_last?.ok === false ? t("alerts.channels.webhookFailing") : t("alerts.channels.webhook")] : []),
   ];
+  const nothing = alerts.length + images.length === 0 && !newRelease;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          {open.length === 0 ? <CircleCheckIcon className="size-4 text-success" /> : <BellIcon className="size-4 text-destructive" />}
-          {t("alerts.title", { count: open.length })}
-        </CardTitle>
-        <CardDescription>
+    <section className="space-y-3" aria-label={t("alerts.title", { count: open.length })}>
+      {nothing ? (
+        <p className="flex items-center gap-2 text-base font-semibold text-success">
+          <CircleCheckIcon aria-hidden className="size-5" />
+          {t("alerts.none")}
+        </p>
+      ) : (
+        <WaitingList>
+          {alerts.map((alert) => (
+            <WaitingItem
+              key={alert.id}
+              icon={alert.kind.endsWith("_update") || alert.kind === "security_updates" ? CircleArrowUpIcon : TriangleAlertIcon}
+              tone={alert.severity === "critical" ? "alarm" : "call"}
+              title={alertText(alert)}
+              text={
+                <span title={formatDateTime(alert.raised_at)}>
+                  {t(`alerts.severity.${alert.severity}`)}, {t("alerts.since", { when: formatRelative(alert.raised_at) })}
+                </span>
+              }
+            >
+              {action(alert)}
+            </WaitingItem>
+          ))}
+          {release && newRelease && (
+            <WaitingItem
+              icon={CircleArrowUpIcon}
+              tone="call"
+              title={t("monitoring.release.updateTitle", { version: newRelease.version })}
+              text={t("monitoring.release.installedIs", { version: release.installed })}
+            >
+              <Button variant="outline" onClick={() => setReleaseOpen(true)}>
+                {t("monitoring.services.updateImage")}
+              </Button>
+            </WaitingItem>
+          )}
+          {images.map((service) => (
+            <WaitingItem
+              key={service.service}
+              icon={CircleArrowUpIcon}
+              tone="call"
+              title={t("monitoring.services.newerImage", { service: service.service })}
+              text={[roleOf(service.service), service.image].filter(Boolean).join(", ")}
+            >
+              <Button variant="outline" onClick={() => askUpdate(service)}>
+                {t("monitoring.services.updateImage")}
+              </Button>
+            </WaitingItem>
+          ))}
+        </WaitingList>
+      )}
+      <details className="text-sm" open={recentlyResolved}>
+        <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground">
+          {resolved.length > 0 ? t("alerts.resolvedTitle", { count: resolved.length }) : t("alerts.howTitle")}
+        </summary>
+        {resolved.length > 0 && <ul className="mt-1 divide-y">{resolved.map(resolvedRow)}</ul>}
+        <p className="mt-2 text-xs text-muted-foreground">
           {formatList(channels)}. {t("alerts.reminder", { count: data.notifications.reminder_hours })}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {open.length === 0 ? <p className="text-sm text-muted-foreground">{t("alerts.none")}</p> : <ul className="divide-y text-sm">{open.map(openRow)}</ul>}
-        {resolved.length > 0 && (
-          <details className="text-sm" open={recentlyResolved}>
-            <summary className="cursor-pointer text-muted-foreground">{t("alerts.resolvedTitle", { count: resolved.length })}</summary>
-            <ul className="mt-1 divide-y">{resolved.map(resolvedRow)}</ul>
-          </details>
-        )}
-      </CardContent>
-    </Card>
+        </p>
+      </details>
+      {dialogs}
+      {backup.dialog}
+      {release && <ReleaseDialog release={release} open={releaseOpen} onOpenChange={setReleaseOpen} />}
+    </section>
   );
 }
 
-function HostCard({ snapshot }: { snapshot: Snapshot }) {
+/** A share of something the server has, with what is left of it. */
+function Gauge({ label, percent, warnAt, text }: { label: string; percent: number; warnAt: number; text?: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-3">
+        <span>{label}</span>
+        <span className="font-bold tabular-nums">{formatPercent(percent)}</span>
+      </div>
+      <Meter percent={percent} warnAt={warnAt} label={label} />
+      {text && <p className="text-xs text-muted-foreground">{text}</p>}
+    </div>
+  );
+}
+
+function HostSection({ snapshot }: { snapshot: Snapshot }) {
   const { t, i18n } = useTranslation();
   const host = snapshot.host;
   if (!host) return null;
@@ -125,30 +194,46 @@ function HostCard({ snapshot }: { snapshot: Snapshot }) {
   const started = host.uptime_seconds === null ? null : new Date(measuredAt - host.uptime_seconds * 1000).toISOString();
   const listsAt = updates.lists_age_seconds === null ? null : new Date(measuredAt - updates.lists_age_seconds * 1000).toISOString();
   const diskName = (name: string) => (i18n.exists(`monitoring.host.disk.${name}`) ? t(`monitoring.host.disk.${name}`) : name);
+  const load = [host.cpu.load1, host.cpu.load5, host.cpu.load15].map((v) => (v === null ? "–" : formatNumber(v))).join(" · ");
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("monitoring.host.title")}</CardTitle>
-        <CardDescription translate="no">{[host.os.pretty_name, host.kernel].filter(Boolean).join(" · ")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4 text-sm">
-        <dl className="grid gap-x-8 sm:grid-cols-2">
-          <Field label={t("monitoring.host.cpu")}>
-            {host.cpu.percent === null ? t("monitoring.unknown") : formatPercent(host.cpu.percent)}
-            {host.cpu.cores !== null && <span className="text-muted-foreground"> · {t("monitoring.host.cores", { count: host.cpu.cores })}</span>}
+    <Section title={t("monitoring.host.title")} action={<More tab="history">{t("monitoring.host.seeHistory")}</More>}>
+      <div className="space-y-4 text-sm">
+        {host.disks.map((disk) => (
+          <Gauge
+            key={disk.name}
+            label={t("monitoring.host.diskNamed", { name: diskName(disk.name) })}
+            percent={disk.used_percent}
+            warnAt={DISK_WARN}
+            text={
+              <>
+                {t("monitoring.host.freeOf", { free: formatBytes(disk.available_bytes), total: formatBytes(disk.total_bytes) })}
+                {disk.also.length > 0 && <> · {t("monitoring.host.alsoHolds", { list: formatList(disk.also.map(diskName)) })}</>}
+              </>
+            }
+          />
+        ))}
+        {memory && memoryUsed !== null && (
+          <Gauge
+            label={t("monitoring.host.memory")}
+            percent={memoryUsed}
+            warnAt={MEMORY_WARN}
+            text={t("monitoring.host.freeOf", { free: formatBytes(memory.available_bytes), total: formatBytes(memory.total_bytes) })}
+          />
+        )}
+        {host.cpu.percent !== null && (
+          <Gauge
+            label={t("monitoring.host.cpu")}
+            percent={host.cpu.percent}
+            warnAt={CPU_WARN}
+            text={host.cpu.cores !== null ? t("monitoring.host.cores", { count: host.cpu.cores }) : undefined}
+          />
+        )}
+        <dl>
+          <Field label={t("monitoring.host.system")}>
+            <span translate="no">{[host.os.pretty_name, host.kernel].filter(Boolean).join(" · ")}</span>
           </Field>
           <Field label={t("monitoring.host.load")}>
-            <span className="tabular-nums">{[host.cpu.load1, host.cpu.load5, host.cpu.load15].map((v) => (v === null ? "–" : formatNumber(v))).join(" · ")}</span>
-          </Field>
-          <Field label={t("monitoring.host.memory")}>
-            {memory && memoryUsed !== null ? (
-              <>
-                {formatPercent(memoryUsed)}
-                <span className="text-muted-foreground"> · {t("monitoring.host.freeOf", { free: formatBytes(memory.available_bytes), total: formatBytes(memory.total_bytes) })}</span>
-              </>
-            ) : (
-              t("monitoring.unknown")
-            )}
+            <span className="tabular-nums">{load}</span>
           </Field>
           <Field label={t("monitoring.host.swap")}>
             {swapUsed === null ? <span className="text-muted-foreground">{t("monitoring.host.noSwap")}</span> : formatPercent(swapUsed)}
@@ -158,34 +243,10 @@ function HostCard({ snapshot }: { snapshot: Snapshot }) {
             {host.clock.synchronized === null ? (
               t("monitoring.unknown")
             ) : (
-              <span className="inline-flex items-center gap-1.5">
-                <StateDot state={host.clock.synchronized ? "ok" : "warning"} />
-                {host.clock.synchronized ? t("monitoring.host.clockOk") : t("monitoring.host.clockOff")}
-              </span>
+              <State state={host.clock.synchronized ? "ok" : "warning"}>{host.clock.synchronized ? t("monitoring.host.clockOk") : t("monitoring.host.clockOff")}</State>
             )}
           </Field>
         </dl>
-        {memory && memoryUsed !== null && <Meter percent={memoryUsed} warnAt={MEMORY_WARN} label={t("monitoring.host.memory")} />}
-
-        <div className="space-y-2">
-          <h3 className="font-semibold">{t("monitoring.host.disks")}</h3>
-          {host.disks.map((disk) => (
-            <div key={disk.name} className="space-y-1">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span>
-                  {diskName(disk.name)}
-                  {disk.also.length > 0 && <span className="text-muted-foreground"> · {t("monitoring.host.alsoHolds", { list: formatList(disk.also.map(diskName)) })}</span>}
-                </span>
-                <span className="tabular-nums">
-                  {formatPercent(disk.used_percent)}
-                  <span className="text-muted-foreground"> · {t("monitoring.host.freeOf", { free: formatBytes(disk.available_bytes), total: formatBytes(disk.total_bytes) })}</span>
-                </span>
-              </div>
-              <Meter percent={disk.used_percent} warnAt={DISK_WARN} label={diskName(disk.name)} />
-            </div>
-          ))}
-        </div>
-
         <div className="space-y-2">
           <h3 className="font-semibold">{t("monitoring.updates.title")}</h3>
           {updates.manager === null ? (
@@ -196,10 +257,7 @@ function HostCard({ snapshot }: { snapshot: Snapshot }) {
                 {updates.pending === null ? (
                   <span className="text-muted-foreground">{t("monitoring.updates.notRead")}</span>
                 ) : updates.pending === 0 ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <StateDot state="ok" />
-                    {t("monitoring.updates.upToDate")}
-                  </span>
+                  <State state="ok">{t("monitoring.updates.upToDate")}</State>
                 ) : (
                   <span className="inline-flex items-center gap-1.5">
                     <StateDot state={updates.security ? "warning" : "unknown"} />
@@ -231,195 +289,26 @@ function HostCard({ snapshot }: { snapshot: Snapshot }) {
             </>
           )}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }
 
-function serviceState(service: Service): "ok" | "warning" | "bad" | "unknown" {
-  if (!service.present) return "bad";
-  if (service.state !== "running") return "bad";
-  if (service.health === "unhealthy") return "warning";
-  if (service.health === "starting") return "unknown";
-  return "ok";
-}
-
-/** What a service uses now: processor, memory, and the space its data takes. */
-function ServiceUsage({ service }: { service: Service }) {
+/** One line per group of services: whether they run, and the way to their tab. */
+function ServicesSummary({ snapshot }: { snapshot: Snapshot }) {
   const { t } = useTranslation();
-  const figures = [
-    { label: t("monitoring.services.usage.cpu"), value: service.cpu_percent === null ? null : formatPercent(service.cpu_percent, service.cpu_percent < 10 ? 1 : 0) },
-    { label: t("monitoring.services.usage.memory"), value: service.memory_bytes === null ? null : formatBytes(service.memory_bytes) },
-    { label: t("monitoring.services.usage.disk"), value: service.disk_bytes === null ? null : formatBytes(service.disk_bytes) },
-  ].filter((f) => f.value !== null);
-  if (figures.length === 0) return <span className="text-muted-foreground">—</span>;
-  return (
-    <dl className="grid grid-cols-[auto_auto] gap-x-2 text-xs">
-      {figures.map((f) => (
-        <div key={f.label} className="contents">
-          <dt className="text-muted-foreground">{f.label}</dt>
-          <dd className="text-right tabular-nums">{f.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function ServicesCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => Promise<unknown> }) {
-  const { t, i18n } = useTranslation();
-  const notifyError = useNotifyError();
-  const [restarting, setRestarting] = useState<Service | null>(null);
-  const [updating, setUpdating] = useState<Service | null>(null);
-  const services = snapshot.services.services;
   if (snapshot.agent.status !== "ok") return null;
-
-  async function restart(service: Service) {
-    try {
-      const result = await api.restartService(service.service);
-      if (result.restarted) toast.success(t("monitoring.services.restarted", { service: service.service }));
-      else toast.info(t("monitoring.services.restartAccepted", { service: service.service }));
-      await reload();
-    } catch (e) {
-      notifyError(e);
-    }
-  }
-
-  // Answers when the image is pulled and the service runs again: a minute or more.
-  async function update(service: Service) {
-    try {
-      const result = await api.updateServiceImage(service.service);
-      if (result.updated) toast.success(t("monitoring.services.imageUpdated", { service: service.service }));
-      else if (service.service === "caddy") toast.info(t("monitoring.services.imageUpdateAccepted", { service: service.service }));
-      else toast.info(t("monitoring.services.imageUnchanged", { service: service.service }));
-      await reload();
-    } catch (e) {
-      notifyError(e);
-    }
-  }
-
-  const stateLabel = (service: Service) => {
-    if (!service.present) return t("monitoring.services.state.missing");
-    const state = i18n.exists(`monitoring.services.state.${service.state}`) ? t(`monitoring.services.state.${service.state}`) : (service.state ?? "");
-    return service.health && service.state === "running" ? `${state} · ${t(`monitoring.services.health.${service.health}`)}` : state;
-  };
-  const restartWarning = (service: string) =>
-    i18n.exists(`monitoring.services.restartText.${service}`) ? t(`monitoring.services.restartText.${service}`) : t("monitoring.services.restartText.other");
-  const anyUpdate = services.some((s) => s.update.status === "update_available");
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("monitoring.services.title")}</CardTitle>
-        <CardDescription>{t("monitoring.services.description")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {snapshot.services.error && (
-          <Alert variant="destructive">
-            <AlertTitle>{t("monitoring.services.dockerError")}</AlertTitle>
-            <AlertDescription className="font-mono text-xs" lang="en">
-              {snapshot.services.error}
-            </AlertDescription>
-          </Alert>
-        )}
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("monitoring.services.columns.service")}</TableHead>
-              <TableHead>{t("monitoring.services.columns.state")}</TableHead>
-              <TableHead>{t("monitoring.services.columns.usage")}</TableHead>
-              <TableHead>{t("monitoring.services.columns.image")}</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {services.map((service) => (
-              <TableRow key={service.service}>
-                <TableCell className="font-medium" translate="no">
-                  {service.service}
-                </TableCell>
-                <TableCell>
-                  <span className="inline-flex items-center gap-1.5">
-                    <StateDot state={serviceState(service)} />
-                    {stateLabel(service)}
-                  </span>
-                  <div className="text-xs text-muted-foreground">
-                    {service.started_at && service.state === "running" && t("monitoring.services.since", { when: formatRelative(service.started_at) })}
-                    {service.restart_count > 0 && (
-                      <>
-                        {" · "}
-                        <span className={service.recent_restarts > 0 ? "text-destructive" : ""}>
-                          {t("monitoring.services.restarts", { count: service.restart_count })}
-                          {service.recent_restarts > 0 && <> {t("monitoring.services.recentRestarts", { count: service.recent_restarts })}</>}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <ServiceUsage service={service} />
-                </TableCell>
-                <TableCell className="whitespace-normal">
-                  <span className="font-mono text-xs break-all" translate="no">
-                    {shortImage(service.image)}
-                  </span>
-                  {service.present && (
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <Badge variant={service.update.status === "update_available" ? "warning" : "outline"}>{t(`monitoring.services.update.${service.update.status}`)}</Badge>
-                      {service.image_created && t("monitoring.services.built", { date: formatDate(service.image_created) })}
-                      {service.update.checked_at && <> · {t("monitoring.services.checked", { when: formatRelative(service.update.checked_at) })}</>}
-                    </div>
-                  )}
-                </TableCell>
-                <TableCell className="text-right whitespace-nowrap">
-                  {service.updatable && service.present && service.update.status === "update_available" && (
-                    <Button variant="ghost" size="sm" onClick={() => setUpdating(service)}>
-                      <CircleArrowUpIcon />
-                      {t("monitoring.services.updateImage")}
-                    </Button>
-                  )}
-                  {service.restartable && service.present && (
-                    <Button variant="ghost" size="sm" onClick={() => setRestarting(service)}>
-                      <RotateCwIcon />
-                      {t("monitoring.services.restart")}
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <details className="text-sm">
-          <summary className="cursor-pointer text-muted-foreground">{t("monitoring.services.updateHelpTitle")}</summary>
-          <div className="mt-2 space-y-2 text-muted-foreground">
-            <p>{t("monitoring.services.updateHelp")}</p>
-            <Command label={t("monitoring.services.updateCommandLabel")}>{PULL_IMAGES}</Command>
-          </div>
-        </details>
-        {anyUpdate && <p className="text-sm">{t("monitoring.services.updateAvailable")}</p>}
-      </CardContent>
-      <ConfirmDialog
-        open={restarting !== null}
-        onOpenChange={(open) => !open && setRestarting(null)}
-        title={t("monitoring.services.restartTitle", { service: restarting?.service ?? "" })}
-        description={<p>{restartWarning(restarting?.service ?? "")}</p>}
-        confirmLabel={t("monitoring.services.restart")}
-        destructive
-        onConfirm={() => (restarting ? restart(restarting) : Promise.resolve())}
-      />
-      <ConfirmDialog
-        open={updating !== null}
-        onOpenChange={(open) => !open && setUpdating(null)}
-        title={t("monitoring.services.updateImageTitle", { service: updating?.service ?? "" })}
-        description={
-          <>
-            <p>{t("monitoring.services.updateImageText", { image: shortImage(updating?.image ?? "") })}</p>
-            <p>{restartWarning(updating?.service ?? "")}</p>
-          </>
-        }
-        confirmLabel={t("monitoring.services.updateImage")}
-        destructive
-        onConfirm={() => (updating ? update(updating) : Promise.resolve())}
-      />
-    </Card>
+    <Section title={t("monitoring.services.title")} action={<More tab="services">{t("monitoring.services.see")}</More>}>
+      <ul className="grid gap-x-6 gap-y-3 rounded-lg bg-card p-4 sm:grid-cols-3 sm:px-5">
+        {byServiceGroup(snapshot.services.services, (service) => service.service).map(({ group, items }) => (
+          <li key={group} className="space-y-0.5">
+            <p className="text-sm font-bold">{t(`monitoring.services.group.${group}.title`)}</p>
+            <RunningCount services={items} />
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
@@ -431,29 +320,26 @@ function TakCard({ snapshot }: { snapshot: Snapshot }) {
   const unpublished = tak.ports.filter((port) => port.published === false).map((port) => port.port);
   const apiUnpublished = tak.ports.some((port) => port.role === "api" && port.published === false);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("monitoring.tak.title")}</CardTitle>
-        <CardDescription>
+    <Section
+        title={t("monitoring.tak.title")}
+        description={<>
           {tak.version ? t("monitoring.tak.running", { version: tak.version }) : t("monitoring.tak.notAnswering")}
           {tak.api_ok && <> · {t("monitoring.tak.devices", { count: devices.identified })}</>}
           {tak.api_ok && devices.unidentified > 0 && <> · {t("monitoring.tak.unidentified", { count: devices.unidentified })}</>}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4 text-sm">
-        <div className="grid gap-2 sm:grid-cols-3">
+        </>}
+      >
+        <div className="space-y-4 text-sm">
+        <ul className="divide-y border-y">
           {tak.ports.map((port) => (
-            <div key={`${port.role}-${port.port}`} className="flex items-center gap-2 rounded-lg border bg-card p-2.5">
-              <StateDot state={port.open ? "ok" : "bad"} />
-              <span className="flex-1">
-                <span className="font-medium tabular-nums">{port.port}</span> <span className="text-muted-foreground">{t(`monitoring.tak.port.${port.role}`)}</span>
-              </span>
-              <span className={port.open ? "text-muted-foreground" : "text-destructive"}>
+            <li key={`${port.role}-${port.port}`} className="flex items-center gap-2.5 py-2">
+              <span className="font-mono text-sm font-semibold tabular-nums">{port.port}</span>
+              <span className="flex-1">{t(`monitoring.tak.port.${port.role}`)}</span>
+              <State state={port.open ? "ok" : "bad"}>
                 {port.open ? t("monitoring.tak.open") : port.published === false ? t("monitoring.tak.notPublished") : t("monitoring.tak.closed")}
-              </span>
-            </div>
+              </State>
+            </li>
           ))}
-        </div>
+        </ul>
         {unpublished.length > 0 && (
           <p className="text-muted-foreground">
             {t("monitoring.tak.notPublishedHint", { ports: unpublished.join(", ") })}
@@ -512,102 +398,8 @@ function TakCard({ snapshot }: { snapshot: Snapshot }) {
             {repository ? t("monitoring.tak.versionHelp", { repository }) : t("monitoring.tak.versionHelpOff")}
           </p>
         </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function VideoCard({ video }: { video: VideoView }) {
-  const { t } = useTranslation();
-  const publishing = video.live.filter((s) => s.publishing).length;
-  const readers = video.live.reduce((sum, s) => sum + s.readers, 0);
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("monitoring.video.title")}</CardTitle>
-        <CardDescription>
-          {video.reachable ? t("monitoring.video.live", { count: publishing }) : t("monitoring.video.notAnswering")}
-          {video.reachable && <> · {t("monitoring.video.readers", { count: readers })}</>}
-          {" · "}
-          {t("monitoring.video.declared", { count: video.declared })}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        <p className="text-muted-foreground">{t("monitoring.video.ports", { rtsp: video.ports.rtsp, rtmp: video.ports.rtmp, srt: video.ports.srt })}</p>
-        {video.live.length > 0 && (
-          <ul className="divide-y rounded-lg border">
-            {video.live.map((stream) => (
-              <li key={stream.path} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <StateDot state={stream.publishing ? "ok" : "warning"} />
-                <span className="min-w-0 flex-1 truncate">
-                  {stream.label ?? stream.path}
-                  {stream.team && <span className="text-muted-foreground"> · {stream.team}</span>}
-                  <span className="ml-2 font-mono text-xs text-muted-foreground">{stream.path}</span>
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {stream.publishing
-                    ? t("monitoring.video.streamLive", { relative: formatRelative(stream.since), protocol: (stream.protocol ?? "").toUpperCase() })
-                    : t("monitoring.video.streamWaiting")}
-                  {" · "}
-                  {t("monitoring.video.readers", { count: stream.readers })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="text-xs text-muted-foreground">{t("monitoring.video.help")}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
-/** CloudTAK, which is optional: whether it works, or how to add it to this installation. */
-function CloudTakCard({ cloudtak }: { cloudtak: CloudTakView | null }) {
-  const { t } = useTranslation();
-  if (!cloudtak) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("monitoring.cloudtak.title")}</CardTitle>
-          <CardDescription>{t("monitoring.cloudtak.notInstalled")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <p>{t("monitoring.cloudtak.about")}</p>
-          <p className="text-muted-foreground">{t("monitoring.cloudtak.addHelp")}</p>
-          <Command label={t("monitoring.cloudtak.addLabel")}>{ADD_CLOUDTAK}</Command>
-          <p className="text-xs text-muted-foreground">{t("monitoring.cloudtak.addEffect")}</p>
-        </CardContent>
-      </Card>
-    );
-  }
-  const { ready, error, version } = cloudtak.status;
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("monitoring.cloudtak.title")}</CardTitle>
-        <CardDescription>
-          <span className="inline-flex items-center gap-1.5">
-            <StateDot state={ready ? "ok" : "warning"} />
-            {ready ? t("monitoring.cloudtak.ready", { version: version ?? t("monitoring.unknown") }) : t("monitoring.cloudtak.notReady")}
-          </span>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        <dl>
-          <Field label={t("monitoring.cloudtak.address")}>
-            <span className="break-all" translate="no">
-              {cloudtak.url}
-            </span>
-          </Field>
-        </dl>
-        {error && (
-          <p className="font-mono text-xs break-words text-destructive" lang="en">
-            {error}
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">{t("monitoring.cloudtak.help")}</p>
-      </CardContent>
-    </Card>
+      </div>
+      </Section>
   );
 }
 
@@ -625,12 +417,11 @@ function CertificatesCard({ snapshot }: { snapshot: Snapshot }) {
   const clients = snapshot.client_certificates;
   const level = (days: number): Certificate["level"] => (days < 0 ? "expired" : days <= clients.critical_days ? "critical" : days <= clients.warning_days ? "warning" : "ok");
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("monitoring.certs.title")}</CardTitle>
-        <CardDescription>{t("monitoring.certs.description", { warning: clients.warning_days, critical: clients.critical_days })}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
+    <Section
+        title={t("monitoring.certs.title")}
+        description={<>{t("monitoring.certs.description", { warning: clients.warning_days, critical: clients.critical_days })}</>}
+      >
+        <div className="space-y-5">
         <Table>
           <TableHeader>
             <TableRow>
@@ -703,87 +494,8 @@ function CertificatesCard({ snapshot }: { snapshot: Snapshot }) {
             </details>
           )}
         </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-/** The version that runs, the latest one on GitHub, and how to move to it. */
-function ReleaseSection({ release, reload }: { release: Release; reload: () => Promise<unknown> }) {
-  const { t } = useTranslation();
-  const notifyError = useNotifyError();
-  const [checking, setChecking] = useState(false);
-  const latest = release.latest;
-
-  async function checkAgain() {
-    setChecking(true);
-    try {
-      const { release: checked } = await api.checkRelease();
-      if (checked.error) toast.error(t("monitoring.release.checkFailed"));
-      else if (checked.status === "update_available" && checked.latest) toast.info(t("monitoring.release.updateTitle", { version: checked.latest.version }));
-      else toast.success(t("monitoring.release.noNewer"));
-      await reload();
-    } catch (e) {
-      notifyError(e);
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  let latestText: ReactNode;
-  if (release.status === "off") latestText = t("monitoring.release.off");
-  else if (release.status === "unknown") latestText = t("monitoring.release.unknown");
-  else if (release.status === "no_release" || !latest) latestText = t("monitoring.release.none");
-  else
-    latestText = (
-      <span className="inline-flex items-center gap-1.5">
-        <StateDot state={release.status === "update_available" ? "warning" : "ok"} />
-        <a href={latest.url} target="_blank" rel="noreferrer" className="hover:underline" translate="no">
-          {latest.version}
-        </a>
-        {latest.published_at && <span className="text-muted-foreground">({formatDate(latest.published_at)})</span>}
-      </span>
-    );
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">{t("monitoring.release.title")}</h3>
-        {release.repository && (
-          <Button variant="outline" size="sm" disabled={checking} onClick={() => void checkAgain()}>
-            <RotateCwIcon className={checking ? "animate-spin" : undefined} />
-            {checking ? t("common.working") : t("monitoring.release.checkAgain")}
-          </Button>
-        )}
       </div>
-      <dl>
-        <Field label={t("monitoring.release.installed")}>
-          <span translate="no">{release.installed}</span>
-        </Field>
-        <Field label={t("monitoring.release.latest")}>{latestText}</Field>
-        {release.checked_at && <Field label={t("monitoring.release.checked")}>{formatRelative(release.checked_at)}</Field>}
-      </dl>
-      {release.status === "update_available" && latest && (
-        <Alert>
-          <TriangleAlertIcon />
-          <AlertTitle>{t("monitoring.release.updateTitle", { version: latest.version })}</AlertTitle>
-          <AlertDescription className="space-y-2">
-            <p>
-              {t("monitoring.release.updateText")}{" "}
-              <a href={latest.url} target="_blank" rel="noreferrer">
-                {t("monitoring.release.notes")}
-              </a>
-            </p>
-            <Command label={t("monitoring.release.commandLabel")}>{updateTeamtak(latest.version)}</Command>
-          </AlertDescription>
-        </Alert>
-      )}
-      {release.error && (
-        <p className="font-mono text-xs text-muted-foreground" lang="en">
-          {release.error}
-        </p>
-      )}
-      {release.repository && <p className="text-xs text-muted-foreground">{t("monitoring.release.help", { repository: release.repository })}</p>}
-    </div>
+      </Section>
   );
 }
 
@@ -810,34 +522,27 @@ function PlatformCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("monitoring.platform.title")}</CardTitle>
-        <CardDescription>{t("monitoring.platform.description")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4 text-sm">
-        <dl className="grid gap-x-8 sm:grid-cols-2">
+    <Section
+        title={t("monitoring.platform.title")}
+        description={<>{t("monitoring.platform.description")}</>}
+      >
+        <div className="space-y-4 text-sm">
+        <dl>
+          <Field label={t("app.name")}>
+            <State state={platform.release.status === "update_available" ? "warning" : "ok"}>{t("monitoring.release.installedIs", { version: platform.release.installed })}</State>
+          </Field>
           <Field label={t("monitoring.platform.directory")}>
-            <span className="inline-flex items-center gap-1.5">
-              <StateDot state={platform.directory_open && reconcile.directory_reachable ? "ok" : "bad"} />
-              {platform.directory_open && reconcile.directory_reachable ? t("admin.sync.reachable") : t("admin.sync.unreachable")}
-            </span>
+            <State state={platform.directory_open && reconcile.directory_reachable ? "ok" : "bad"}>{platform.directory_open && reconcile.directory_reachable ? t("admin.sync.reachable") : t("admin.sync.unreachable")}</State>
           </Field>
           <Field label={t("monitoring.platform.lastSync")}>{reconcile.last_ok_at ? formatRelative(reconcile.last_ok_at) : t("admin.accounts.never")}</Field>
           <Field label={t("monitoring.platform.drift")}>
             <span className={platform.drift_24h > 0 ? "font-medium text-destructive" : ""}>{t("monitoring.platform.driftValue", { day: platform.drift_24h, week: platform.drift_7d })}</span>
           </Field>
           <Field label={t("monitoring.platform.schedule")}>
-            <span className="inline-flex items-center gap-1.5">
-              <StateDot state={platform.overdue_events.length === 0 ? "ok" : "bad"} />
-              {platform.overdue_events.length === 0 ? t("monitoring.platform.scheduleOk") : t("monitoring.platform.scheduleLate", { count: platform.overdue_events.length })}
-            </span>
+            <State state={platform.overdue_events.length === 0 ? "ok" : "bad"}>{platform.overdue_events.length === 0 ? t("monitoring.platform.scheduleOk") : t("monitoring.platform.scheduleLate", { count: platform.overdue_events.length })}</State>
           </Field>
           <Field label={t("monitoring.platform.mail")}>
-            <span className="inline-flex items-center gap-1.5">
-              <StateDot state={!mail.configured || mailFailing ? "bad" : "ok"} />
-              {!mail.configured ? t("monitoring.platform.mailOff") : mailFailing ? t("monitoring.platform.mailFailing") : t("monitoring.platform.mailOk")}
-            </span>
+            <State state={!mail.configured || mailFailing ? "bad" : "ok"}>{!mail.configured ? t("monitoring.platform.mailOff") : mailFailing ? t("monitoring.platform.mailFailing") : t("monitoring.platform.mailOk")}</State>
           </Field>
           <Field label={t("monitoring.platform.mailFailures")}>{t("monitoring.platform.mailFailuresValue", { hour: mail.failures_last_hour, day: mail.failures_24h })}</Field>
         </dl>
@@ -865,7 +570,7 @@ function PlatformCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
           </ul>
         )}
         {le?.enabled && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-card p-3">
             <span className="inline-flex items-center gap-1.5">
               <StateDot state={le.handed_over ? "ok" : "warning"} />
               {!le.certificate_found ? t("monitoring.letsencrypt.noCertificate") : le.handed_over ? t("monitoring.letsencrypt.handedOver") : t("monitoring.letsencrypt.pending")}
@@ -875,9 +580,8 @@ function PlatformCard({ snapshot, reload }: { snapshot: Snapshot; reload: () => 
             </Button>
           </div>
         )}
-        <ReleaseSection release={platform.release} reload={reload} />
-      </CardContent>
-    </Card>
+      </div>
+      </Section>
   );
 }
 
@@ -897,39 +601,31 @@ function AgentNotice({ snapshot }: { snapshot: Snapshot }) {
   );
 }
 
-/** The dashboard: alerts first, then the machine, the services, TAK Server, certificates, the platform, and the history. */
-export function OverviewTab({ data }: { data: Monitoring }) {
+/** Whether everything is fine: what calls for the administrator, then the server, TAK Server, the services, the certificates and the platform, in short. */
+export function OverviewTab({ data, reload }: { data: Monitoring; reload: () => Promise<unknown> }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  // After an action the platform looks again at once, so the page shows its effect.
-  const reload = async () => {
-    try {
-      queryClient.setQueryData(["admin", "monitoring"], await api.monitoring(true));
-    } catch {
-      await queryClient.invalidateQueries({ queryKey: ["admin", "monitoring"] });
-    }
-  };
   const snapshot = data.snapshot;
   if (!snapshot) {
     return (
       <div className="space-y-6">
-        <AlertsCard data={data} />
+        <AttentionSection data={data} reload={reload} />
         <p className="text-sm text-muted-foreground">{t("monitoring.starting")}</p>
       </div>
     );
   }
   return (
-    <div className="space-y-6">
+    <div className="space-y-9">
       <AgentNotice snapshot={snapshot} />
-      <AlertsCard data={data} />
-      <HostCard snapshot={snapshot} />
-      <ServicesCard snapshot={snapshot} reload={reload} />
-      <TakCard snapshot={snapshot} />
-      {snapshot.video && <VideoCard video={snapshot.video} />}
-      <CloudTakCard cloudtak={data.cloudtak} />
-      <CertificatesCard snapshot={snapshot} />
-      <PlatformCard snapshot={snapshot} reload={reload} />
-      {snapshot.agent.status !== "disabled" && <HistoryCharts />}
+      <AttentionSection data={data} reload={reload} />
+      <div className="grid grid-cols-1 gap-x-12 gap-y-9 xl:grid-cols-2">
+        <HostSection snapshot={snapshot} />
+        <TakCard snapshot={snapshot} />
+      </div>
+      <ServicesSummary snapshot={snapshot} />
+      <div className="grid grid-cols-1 gap-x-12 gap-y-9 xl:grid-cols-2">
+        <CertificatesCard snapshot={snapshot} />
+        <PlatformCard snapshot={snapshot} reload={reload} />
+      </div>
     </div>
   );
 }

@@ -2,9 +2,9 @@
 // every change. Seen from a team (`/teams/:id/events/:eventId`) or from the administration area
 // (`/admin/events/:eventId`); the same page reads only for whoever may not change it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftIcon, CalendarClockIcon, LockIcon, LogOutIcon, MailIcon, MapIcon, PencilIcon, RadioTowerIcon, SquareIcon, UserPlusIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, LockIcon, LogOutIcon, MailIcon, MapIcon, PencilIcon, SquareIcon, UserPlusIcon, XIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -16,7 +16,6 @@ import { AccessName, EventBoard, EventStreams, OBSERVER, ObserverLimits, placeme
 import {
   adminEventActions,
   ChangeDatesDialog,
-  EventWhen,
   InvitationText,
   organizerText,
   teamEventActions,
@@ -26,15 +25,19 @@ import {
   type Reload,
   type TeamChoice,
 } from "@/components/events-section";
+import { EventDeadline, EventProgress } from "@/components/event-timing";
 import { MapChooserDialog, MapRow } from "@/components/maps-section";
+import { Section } from "@/components/section";
+import { TeamMark } from "@/components/team-mark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { WaitingItem, WaitingList } from "@/components/waiting-list";
 import { currentLanguage } from "@/i18n";
 import { api, ApiError } from "@/lib/api";
+import { formatDateTimeRange } from "@/lib/format";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
 import type { EventComposition, Team, TeamEvent } from "@/lib/types";
 
@@ -43,24 +46,9 @@ type Viewpoint = { kind: "team"; team: Team; isMember: boolean } | { kind: "admi
 
 type Confirmation = { kind: "end" | "cancel" | "leave" } | { kind: "remove"; teamId: string; name: string };
 
-/** One line of the summary: what it is about, then what it says. */
-function Fact({ icon, label, children, action }: { icon: ReactNode; label: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5 py-3 first:pt-0 last:pb-0">
-      <span className="mt-0.5 text-muted-foreground [&_svg]:size-4">{icon}</span>
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <div className="text-sm">{children}</div>
-      </div>
-      {action}
-    </div>
-  );
-}
-
-/** What the viewer may do here, and when nothing, why: the same page reads only for them. */
+/** Why the viewer may change nothing here, or who may: the same page reads only for them. */
 function rightsText(t: ReturnType<typeof useTranslation>["t"], event: TeamEvent, viewpoint: Viewpoint): string {
   const { permissions } = event;
-  if (permissions.manage) return t("events.page.rights.manage");
   if (event.phase === "ended") return t("events.page.rights.ended");
   if (event.phase === "cancelled") return t("events.page.rights.cancelled");
   const host = event.host_team_name ?? "";
@@ -72,65 +60,75 @@ function rightsText(t: ReturnType<typeof useTranslation>["t"], event: TeamEvent,
 }
 
 /**
- * Where the team the page is looked at from stands: its group and the channel its devices show,
- * or every channel for a team that observes, and its accesses placed apart from it.
+ * Where the team the page is looked at from stands, said first to whoever takes part without
+ * running the event: its group and the channel its devices show, or every channel for a team that
+ * observes, and its accesses placed apart from it.
  */
 function YourPlace({ event, team, isMember }: { event: TeamEvent; team: Team; isMember: boolean }) {
   const { t } = useTranslation();
   const observes = event.placement?.role === "observer";
   const own = event.placement?.role === "player" ? event.groups.find((group) => group.id === event.placement?.group_id) : undefined;
   const apart = event.access_placements;
+  // The first group starts with the event's name: saying it twice tells nothing.
+  const title = observes ? (
+    t("events.standing.observing", { team: team.name })
+  ) : own && own.name !== event.name ? (
+    <Trans i18nKey="home.now.group" values={{ team: team.name, group: own.name }} components={{ b: <span /> }} />
+  ) : (
+    t("events.standing.taking", { team: team.name })
+  );
   return (
-    <div className="space-y-2">
-      {observes ? (
-        <p>{isMember ? t("events.standing.observesOwn") : t("events.standing.observes")}</p>
-      ) : (
-        own && (
-          <p>
-            {/* The first group starts with the event's name: saying it twice tells nothing. */}
-            {own.name !== event.name && (
-              <>
-                {t("events.standing.group")} <span className="font-medium">{own.name}</span>
-                {" · "}
-              </>
-            )}
-            {t("events.channel")} <span className="font-mono wrap-anywhere">{own.channel}</span>
+    <section className="flex items-start gap-4 rounded-lg bg-card p-4 sm:gap-5 sm:p-6">
+      <TeamMark name={team.name} className="size-10 sm:size-12" />
+      <div className="min-w-0 space-y-2 text-sm">
+        {event.relation === "invited" && <p className="font-semibold text-muted-foreground">{t("events.page.placeIfAccepted")}</p>}
+        <h2 className="text-xl leading-tight font-extrabold tracking-tight wrap-anywhere">{title}</h2>
+        {observes ? (
+          <p>{isMember ? t("events.standing.observesOwn") : t("events.standing.observes")}</p>
+        ) : (
+          own && (
+            <p>
+              {t("events.channel")}{" "}
+              <span className="font-mono wrap-anywhere" translate="no">
+                {own.channel}
+              </span>
+            </p>
+          )
+        )}
+        {apart.length > 0 && (
+          <div className="text-muted-foreground">
+            <p>{t("events.standing.accesses")}</p>
+            <ul className="mt-1 space-y-1">
+              {apart.map((access) => {
+                const group = access.placement?.role === "player" ? event.groups.find((g) => g.id === access.placement?.group_id) : undefined;
+                return (
+                  <li key={access.id}>
+                    <AccessName access={access} />
+                    {" — "}
+                    {group ? (
+                      <>
+                        {t("events.standing.accessGroup", { group: group.name })} <span className="font-mono wrap-anywhere text-foreground">{group.channel}</span>
+                      </>
+                    ) : (
+                      t("events.standing.accessObserver")
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        {/* Those who run the event read it on the board: here it is said to whoever observes. */}
+        {event.observer_channel && (observes || apart.some((access) => access.placement?.role === "observer")) && (
+          <p className="text-xs text-muted-foreground">
+            {t("events.standing.observerChannel")} <span className="font-mono wrap-anywhere text-foreground">{event.observer_channel}</span>
+            {" · "}
+            {t("events.standing.observerChannelHelp")}
           </p>
-        )
-      )}
-      {apart.length > 0 && (
-        <div className="text-xs text-muted-foreground">
-          <p>{t("events.standing.accesses")}</p>
-          <ul className="mt-1 space-y-1 border-l pl-3">
-            {apart.map((access) => {
-              const group = access.placement?.role === "player" ? event.groups.find((g) => g.id === access.placement?.group_id) : undefined;
-              return (
-                <li key={access.id}>
-                  <AccessName access={access} />
-                  {" — "}
-                  {group ? (
-                    <>
-                      {t("events.standing.accessGroup", { group: group.name })} <span className="font-mono wrap-anywhere text-foreground">{group.channel}</span>
-                    </>
-                  ) : (
-                    t("events.standing.accessObserver")
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-      {/* Those who run the event read it on the board: here it is said to whoever observes. */}
-      {event.observer_channel && (observes || apart.some((access) => access.placement?.role === "observer")) && (
-        <p className="text-xs text-muted-foreground">
-          {t("events.standing.observerChannel")} <span className="font-mono wrap-anywhere text-foreground">{event.observer_channel}</span>
-          {" · "}
-          {t("events.standing.observerChannelHelp")}
-        </p>
-      )}
-      {team.mode === "shared" && isMember && <p className="text-xs text-muted-foreground">{t("events.sharedNote")}</p>}
-    </div>
+        )}
+        {team.mode === "shared" && isMember && <p className="text-xs text-muted-foreground">{t("events.sharedNote")}</p>}
+      </div>
+    </section>
   );
 }
 
@@ -247,38 +245,35 @@ function EventMapsCard({ event, actions, scope }: { event: TeamEvent; actions: E
   const query = useQuery({ queryKey, queryFn: actions.maps, retry: false });
   const maps = query.data?.maps ?? [];
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("events.page.maps.title")}</CardTitle>
-        <CardDescription>{t("maps.choose.eventDescription")}</CardDescription>
-        {query.data && (
-          <CardAction>
-            <Button variant="outline" onClick={() => setChoosing(true)}>
-              <MapIcon />
-              {t("events.page.maps.choose")}
-            </Button>
-          </CardAction>
-        )}
-      </CardHeader>
-      <CardContent>
-        {query.isPending && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
-        {query.isError && (
-          <Alert variant="destructive">
-            <AlertDescription>{errorText(query.error)}</AlertDescription>
-          </Alert>
-        )}
-        {query.data &&
-          (maps.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("events.page.maps.none")}</p>
-          ) : (
-            <ul className="divide-y">
-              {maps.map((source) => (
-                <MapRow key={source.id} source={source} />
-              ))}
-            </ul>
-          ))}
-        {event.phase === "scheduled" && maps.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{t("maps.channel.scheduledHelp")}</p>}
-      </CardContent>
+    <Section
+      title={t("events.page.maps.title")}
+      description={t("maps.choose.eventDescription")}
+      action={
+        query.data && (
+          <Button variant="outline" onClick={() => setChoosing(true)}>
+            <MapIcon />
+            {t("events.page.maps.choose")}
+          </Button>
+        )
+      }
+    >
+      {query.isPending && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
+      {query.isError && (
+        <Alert variant="destructive">
+          <AlertDescription>{errorText(query.error)}</AlertDescription>
+        </Alert>
+      )}
+      {query.data &&
+        (maps.length === 0 ? (
+          <p className="text-sm">{t("events.page.maps.none")}</p>
+        ) : (
+          <ul className="divide-y border-y">
+            {maps.map((source) => (
+              <MapRow key={source.id} source={source} />
+            ))}
+          </ul>
+        ))}
+      {event.phase === "scheduled" && maps.length > 0 && <p className="text-xs text-muted-foreground">{t("maps.channel.scheduledHelp")}</p>}
       {choosing && query.data && (
         <MapChooserDialog
           title={t("maps.choose.eventTitle", { name: event.name })}
@@ -291,17 +286,17 @@ function EventMapsCard({ event, actions, scope }: { event: TeamEvent; actions: E
           onSaved={() => Promise.all([queryClient.invalidateQueries({ queryKey }), queryClient.invalidateQueries({ queryKey: ["maps"] })])}
         />
       )}
-    </Card>
+    </Section>
   );
 }
 
 /** One way to stop: ending, calling off or leaving the event, said with what it does. */
 function StopRow({ title, text, button }: { title: string; text: string; button: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 p-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="max-w-xl space-y-0.5">
-        <p className="text-sm font-medium">{title}</p>
-        <p className="text-xs text-muted-foreground">{text}</p>
+        <p className="text-sm font-bold">{title}</p>
+        <p className="text-sm text-muted-foreground">{text}</p>
       </div>
       {button}
     </div>
@@ -405,58 +400,42 @@ function EventPageBody({
         title={event.name}
         description={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <EventPhaseBadge phase={event.phase} />
-            <span>{organizerText(t, event, isMember)}</span>
+            {event.phase !== "running" && <EventPhaseBadge phase={event.phase} />}
+            <span>
+              {organizerText(t, event, isMember)} · {formatDateTimeRange(event.starts_at, event.ends_at)}
+            </span>
+            {event.phase === "cancelled" && event.cancel_reason && <span>{t(`events.cancelReason.${event.cancel_reason}`)}</span>}
           </span>
         }
+        actions={<EventDeadline event={event} />}
       />
-      <div className="space-y-6">
+      <EventProgress event={event} className="mb-7" />
+      <div className="space-y-9">
         {event.relation === "invited" && viewpoint.kind === "team" && <InvitationAlert event={event} team={viewpoint.team} reload={reload} back={back} />}
+        {/* Whoever runs the event reads the place of their team on the board, with the others. */}
+        {viewpoint.kind === "team" && !permissions.manage && (event.placement !== null || event.access_placements.length > 0) && (
+          <YourPlace event={event} team={viewpoint.team} isMember={viewpoint.isMember} />
+        )}
 
-        <Card>
-          <CardContent className="divide-y">
-            <Fact
-              icon={<CalendarClockIcon />}
-              label={t("events.page.when")}
-              action={
-                permissions.manage && (
-                  <Button variant="outline" size="sm" onClick={() => setEditingDates(true)}>
-                    <PencilIcon />
-                    {t("events.dates.action")}
-                  </Button>
-                )
-              }
-            >
-              <p>
-                <EventWhen event={event} />
-              </p>
-              {event.phase === "cancelled" && event.cancel_reason && <p className="text-xs text-muted-foreground">{t(`events.cancelReason.${event.cancel_reason}`)}</p>}
-            </Fact>
-            {viewpoint.kind === "team" && (event.placement !== null || event.access_placements.length > 0) && (
-              <Fact icon={<RadioTowerIcon />} label={event.relation === "invited" ? t("events.page.placeIfAccepted") : t("events.page.place")}>
-                <YourPlace event={event} team={viewpoint.team} isMember={viewpoint.isMember} />
-              </Fact>
-            )}
-            <Fact icon={permissions.manage ? <PencilIcon /> : <LockIcon />} label={permissions.manage ? t("events.page.rights.titleManage") : t("events.page.rights.titleRead")}>
-              <p className="text-muted-foreground">{rightsText(t, event, viewpoint)}</p>
-            </Fact>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("events.page.board.title")}</CardTitle>
-            <CardDescription>{permissions.composition ? t("events.page.board.description") : t("events.page.board.descriptionOwn")}</CardDescription>
-            {permissions.manage && (
-              <CardAction>
-                <Button variant="outline" onClick={() => setAddingTeam(true)}>
+        <Section
+          title={!permissions.composition && event.placement?.role === "player" ? t("events.page.board.titleOwn") : t("events.page.board.title")}
+          description={permissions.composition ? t("events.page.board.description") : t("events.page.board.descriptionOwn")}
+          action={
+            permissions.manage && (
+              <>
+                <Button variant="outline" onClick={() => setEditingDates(true)}>
+                  <PencilIcon />
+                  {t("events.dates.action")}
+                </Button>
+                <Button onClick={() => setAddingTeam(true)}>
                   {assigns ? <UserPlusIcon /> : <MailIcon />}
                   {assigns ? t("events.assign.label") : t("events.invite.label")}
                 </Button>
-              </CardAction>
-            )}
-          </CardHeader>
-          <CardContent className="space-y-4">
+              </>
+            )
+          }
+        >
+          <div className="space-y-4">
             {composition.isPending && permissions.composition && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
             {composition.isError && (
               <Alert variant="destructive">
@@ -487,28 +466,29 @@ function EventPageBody({
             )}
             {board.editable && <p className="text-xs text-muted-foreground">{t("events.page.board.help")}</p>}
             {packages && <PackagesHelp from={packages} scheduled={event.phase === "scheduled"} />}
-          </CardContent>
-        </Card>
+            {permissions.manage && isMember && viewpoint.team.mode === "shared" && <p className="text-xs text-muted-foreground">{t("events.sharedNote")}</p>}
+          </div>
+        </Section>
 
         {streams.length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("events.groups.streams.title")}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <EventStreams streams={streams} groups={board.groups} editable={board.editable} groupsApi={actions.groups} refresh={reload} />
-            </CardContent>
-          </Card>
+          <Section title={t("events.groups.streams.title")}>
+            <EventStreams streams={streams} groups={board.groups} editable={board.editable} groupsApi={actions.groups} refresh={reload} />
+          </Section>
         )}
 
         {permissions.manage && <EventMapsCard event={event} actions={actions} scope={scope} />}
 
+        {!permissions.manage && (
+          <p className="flex max-w-[75ch] items-start gap-2.5 text-sm text-muted-foreground">
+            <LockIcon aria-hidden className="mt-0.5 size-4.5 shrink-0" />
+            <span>
+              <strong className="font-bold text-foreground">{t("events.page.rights.titleRead")}.</strong> {rightsText(t, event, viewpoint)}
+            </span>
+          </p>
+        )}
+
         {stops && (
-          <Card>
-            <CardHeader>
-              <CardTitle>{permissions.leave ? t("events.page.stop.titleLeave") : t("events.page.stop.title")}</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
+          <Section title={permissions.leave ? t("events.page.stop.titleLeave") : t("events.page.stop.title")} className="border-t pt-6">
               {permissions.end && (
                 <StopRow
                   title={t("events.end.action")}
@@ -546,8 +526,7 @@ function EventPageBody({
                   }
                 />
               )}
-            </CardContent>
-          </Card>
+          </Section>
         )}
       </div>
 
@@ -574,31 +553,30 @@ function InvitationAlert({ event, team, reload, back }: { event: TeamEvent; team
   const navigate = useNavigate();
   const { answer, pending } = useAnswerInvitation(team, event, reload);
   return (
-    <Alert className="border-primary/40">
-      <MailIcon />
-      <AlertTitle>{t("events.invitation.text", { host: event.host_team_name ?? "", event: event.name })}</AlertTitle>
-      <AlertDescription className="space-y-3">
-        <p>
-          <InvitationText event={event} />
-        </p>
+    <WaitingList>
+      <WaitingItem
+        icon={MailIcon}
+        tone="call"
+        title={t("events.invitation.text", { host: event.host_team_name ?? "", event: event.name })}
+        text={<InvitationText event={event} />}
+      >
         {event.permissions.answer && (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={pending || team.status !== "active"} onClick={() => void answer(true)}>
+          <>
+            <Button disabled={pending || team.status !== "active"} onClick={() => void answer(true)}>
               {t("events.invitation.accept")}
             </Button>
             <Button
               variant="outline"
-              size="sm"
               disabled={pending}
               // Declined, the event no longer exists for the team.
               onClick={() => void answer(false).then((done) => done && navigate(back))}
             >
               {t("events.invitation.decline")}
             </Button>
-          </div>
+          </>
         )}
-      </AlertDescription>
-    </Alert>
+      </WaitingItem>
+    </WaitingList>
   );
 }
 

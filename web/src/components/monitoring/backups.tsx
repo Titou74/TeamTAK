@@ -27,17 +27,13 @@ function localHour(hourUtc: number, language: string): string {
   return new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(at);
 }
 
-/** Backups: what exists, what ran, a button to run one now, and how to restore. */
-export function BackupsTab({ data }: { data: Monitoring }) {
-  const { t, i18n } = useTranslation();
+/** A backup run now, after a confirmation: from the list of backups, and from the alert that asks for one. */
+export function useBackupNow(data: Monitoring) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const notifyError = useNotifyError();
   const [confirming, setConfirming] = useState(false);
-  const snapshot = data.snapshot;
-  if (!snapshot) return <p className="text-sm text-muted-foreground">{t("monitoring.starting")}</p>;
-  const backups = snapshot.backups;
-  const agentOk = snapshot.agent.status === "ok";
-  const daily = backups.daily_report;
+  const backups = data.snapshot?.backups;
 
   async function run() {
     try {
@@ -54,6 +50,33 @@ export function BackupsTab({ data }: { data: Monitoring }) {
       }
     }
   }
+
+  return {
+    possible: data.snapshot?.agent.status === "ok" && !backups?.running,
+    label: backups?.running ? t("backups.running") : t("backups.runNow"),
+    ask: () => setConfirming(true),
+    dialog: (
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t("backups.confirmTitle")}
+        description={<p>{backups?.passphrase_set ? t("backups.confirmEncrypted") : t("backups.confirmPlain")}</p>}
+        confirmLabel={t("backups.runNow")}
+        onConfirm={run}
+      />
+    ),
+  };
+}
+
+/** Backups: what exists, what ran, a button to run one now, and how to restore. */
+export function BackupsTab({ data }: { data: Monitoring }) {
+  const { t, i18n } = useTranslation();
+  const backup = useBackupNow(data);
+  const snapshot = data.snapshot;
+  if (!snapshot) return <p className="text-sm text-muted-foreground">{t("monitoring.starting")}</p>;
+  const backups = snapshot.backups;
+  const agentOk = snapshot.agent.status === "ok";
+  const daily = backups.daily_report;
 
   return (
     <div className="space-y-6">
@@ -75,9 +98,9 @@ export function BackupsTab({ data }: { data: Monitoring }) {
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center justify-between gap-2">
             {t("backups.title")}
-            <Button disabled={!agentOk || backups.running} onClick={() => setConfirming(true)}>
+            <Button disabled={!backup.possible} onClick={backup.ask}>
               <ArchiveIcon />
-              {backups.running ? t("backups.running") : t("backups.runNow")}
+              {backup.label}
             </Button>
           </CardTitle>
           <CardDescription>{t("backups.description")}</CardDescription>
@@ -213,14 +236,7 @@ export function BackupsTab({ data }: { data: Monitoring }) {
         </CardContent>
       </Card>
 
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title={t("backups.confirmTitle")}
-        description={<p>{backups.passphrase_set ? t("backups.confirmEncrypted") : t("backups.confirmPlain")}</p>}
-        confirmLabel={t("backups.runNow")}
-        onConfirm={run}
-      />
+      {backup.dialog}
     </div>
   );
 }

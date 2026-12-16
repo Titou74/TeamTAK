@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClockIcon, CalendarPlusIcon, ChevronDownIcon, ChevronRightIcon, MailIcon } from "lucide-react";
+import { CalendarPlusIcon, ChevronDownIcon, ChevronRightIcon, MailIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
@@ -9,10 +9,10 @@ import { EventPhaseBadge } from "@/components/badges";
 import { ChannelField } from "@/components/event-groups";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { WaitingItem, WaitingList } from "@/components/waiting-list";
 import { api, ApiError, type EventFilesApi, type EventGroupsApi, type NewEvent, type Synced } from "@/lib/api";
 import { browserTimeZone, formatDateTimeRange, formatRelative, fromLocalInput, toLocalInput } from "@/lib/format";
 import { currentLanguage } from "@/i18n";
@@ -430,11 +430,10 @@ export function EventListItem({ event, to, isMember }: { event: TeamEvent; to: s
   const place = event.relation === null ? null : placeText(t, event);
   return (
     <li>
-      <Link to={to} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring">
-        <CalendarClockIcon className="size-4 shrink-0 text-muted-foreground" />
+      <Link to={to} className="-mx-2 flex items-center gap-3 rounded-md px-2 py-3 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-sm font-medium wrap-anywhere">{event.name}</span>
+            <span className="text-base font-bold wrap-anywhere">{event.name}</span>
             <EventPhaseBadge phase={event.phase} />
           </p>
           <p className="text-sm">
@@ -455,7 +454,7 @@ export function EventListItem({ event, to, isMember }: { event: TeamEvent; to: s
             {place && <> · {place}</>}
           </p>
         </div>
-        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+        <ChevronRightIcon aria-hidden className="size-4.5 shrink-0" />
       </Link>
     </li>
   );
@@ -504,32 +503,29 @@ function InvitationItem({ team, event, reload }: { team: Team; event: TeamEvent;
   const { t } = useTranslation();
   const { answer, pending } = useAnswerInvitation(team, event, reload);
   return (
-    <li className="space-y-2 rounded-lg border border-primary/40 p-3">
-      <div className="flex flex-wrap items-start gap-3">
-        <MailIcon className="mt-0.5 size-4 text-primary" />
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-sm font-medium">{t("events.invitation.text", { host: event.host_team_name ?? "", event: event.name })}</p>
-          <p className="text-sm">
+    <WaitingItem
+      icon={MailIcon}
+      tone="call"
+      title={t("events.invitation.text", { host: event.host_team_name ?? "", event: event.name })}
+      text={
+        <>
+          <span className="block text-foreground">
             <EventWhen event={event} />
-          </p>
-          <p className="text-xs text-muted-foreground">
-            <InvitationText event={event} />
-          </p>
-          <Link to={`/teams/${team.id}/events/${event.id}`} className="inline-flex items-center gap-0.5 text-xs font-medium underline-offset-2 hover:underline">
+          </span>
+          <InvitationText event={event} />{" "}
+          <Link to={`/teams/${team.id}/events/${event.id}`} className="font-semibold text-primary underline underline-offset-3">
             {t("events.list.details")}
-            <ChevronRightIcon className="size-3.5" />
           </Link>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={pending} onClick={() => void answer(false)}>
-            {t("events.invitation.decline")}
-          </Button>
-          <Button size="sm" disabled={pending || team.status !== "active"} onClick={() => void answer(true)}>
-            {t("events.invitation.accept")}
-          </Button>
-        </div>
-      </div>
-    </li>
+        </>
+      }
+    >
+      <Button disabled={pending || team.status !== "active"} onClick={() => void answer(true)}>
+        {t("events.invitation.accept")}
+      </Button>
+      <Button variant="outline" disabled={pending} onClick={() => void answer(false)}>
+        {t("events.invitation.decline")}
+      </Button>
+    </WaitingItem>
   );
 }
 
@@ -587,71 +583,67 @@ export function EventsSection({ team, isMember }: { team: Team; isMember: boolea
   const canCreate = query.data?.permissions.create ?? false;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("events.title")}</CardTitle>
-        <CardDescription>{isMember ? t("events.description") : t("events.descriptionOutside")}</CardDescription>
+    <section className="space-y-4">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="text-xl font-extrabold tracking-tight">{t("events.title")}</h2>
         {canCreate && (
-          <CardAction>
-            <Button variant="outline" onClick={() => setCreating(true)}>
-              <CalendarPlusIcon />
-              {t("events.create.open")}
-            </Button>
-          </CardAction>
+          <Button onClick={() => setCreating(true)}>
+            <CalendarPlusIcon />
+            {t("events.create.open")}
+          </Button>
         )}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {query.isPending && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
-        {query.isError && (
-          <Alert variant="destructive">
-            <AlertDescription>{errorText(query.error)}</AlertDescription>
-          </Alert>
-        )}
-        {events && (
-          <>
-            {invitations.length > 0 && (
-              <ul className="space-y-2" aria-label={t("events.invitation.title")}>
-                {invitations.map((event) => (
-                  <InvitationItem key={event.id} team={team} event={event} reload={reload} />
-                ))}
-              </ul>
-            )}
-            {current.length > 0 ? (
-              <ul className="divide-y">
-                {current.map((event) => (
-                  <EventListItem key={event.id} event={event} to={`/teams/${team.id}/events/${event.id}`} isMember={isMember} />
-                ))}
-              </ul>
-            ) : (
-              invitations.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  {t("events.none")} {canCreate ? t("events.noneLeader") : t("events.noneMember")}
-                </p>
-              )
-            )}
-            {past.length > 0 && (
-              <div className="border-t pt-3">
-                <button
-                  type="button"
-                  className="flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
-                  aria-expanded={showPast}
-                  onClick={() => setShowPast(!showPast)}
-                >
-                  {showPast ? <ChevronDownIcon className="size-4" /> : <ChevronRightIcon className="size-4" />}
-                  {t("events.past", { count: past.length })}
-                </button>
-                {showPast && (
-                  <ul className="mt-1 divide-y">
-                    {past.map((event) => (
-                      <EventListItem key={event.id} event={event} to={`/teams/${team.id}/events/${event.id}`} isMember={isMember} />
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </CardContent>
+      </div>
+      {query.isPending && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
+      {query.isError && (
+        <Alert variant="destructive">
+          <AlertDescription>{errorText(query.error)}</AlertDescription>
+        </Alert>
+      )}
+      {events && (
+        <>
+          {invitations.length > 0 && (
+            <WaitingList label={t("events.invitation.title")}>
+              {invitations.map((event) => (
+                <InvitationItem key={event.id} team={team} event={event} reload={reload} />
+              ))}
+            </WaitingList>
+          )}
+          {current.length > 0 ? (
+            <ul className="divide-y border-y">
+              {current.map((event) => (
+                <EventListItem key={event.id} event={event} to={`/teams/${team.id}/events/${event.id}`} isMember={isMember} />
+              ))}
+            </ul>
+          ) : (
+            invitations.length === 0 && (
+              <p className="text-sm">
+                {t("events.none")} {canCreate ? t("events.noneLeader") : t("events.noneMember")}
+              </p>
+            )
+          )}
+          {past.length > 0 && (
+            <div>
+              <button
+                type="button"
+                className="flex items-center gap-1 rounded-sm text-sm font-semibold text-muted-foreground hover:text-foreground"
+                aria-expanded={showPast}
+                onClick={() => setShowPast(!showPast)}
+              >
+                {showPast ? <ChevronDownIcon className="size-4" /> : <ChevronRightIcon className="size-4" />}
+                {t("events.past", { count: past.length })}
+              </button>
+              {showPast && (
+                <ul className="mt-2 divide-y border-y">
+                  {past.map((event) => (
+                    <EventListItem key={event.id} event={event} to={`/teams/${team.id}/events/${event.id}`} isMember={isMember} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </>
+      )}
+      <p className="max-w-[75ch] text-xs text-muted-foreground">{isMember ? t("events.description") : t("events.descriptionOutside")}</p>
       <CreateEventDialog
         open={creating}
         onOpenChange={setCreating}
@@ -661,6 +653,6 @@ export function EventsSection({ team, isMember }: { team: Team; isMember: boolea
         reload={reload}
         pageOf={(eventId) => `/teams/${team.id}/events/${eventId}`}
       />
-    </Card>
+    </section>
   );
 }

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
   CalendarClockIcon,
+  CircleCheckIcon,
   FolderIcon,
   GlobeIcon,
   KeyRoundIcon,
@@ -11,6 +12,7 @@ import {
   SettingsIcon,
   SmartphoneIcon,
   Trash2Icon,
+  TriangleAlertIcon,
   UserMinusIcon,
   UsersIcon,
   VideoIcon,
@@ -23,13 +25,14 @@ import { toast } from "sonner";
 
 import { AccessDialog, type AccessTab } from "@/components/access-dialog";
 import { PageHeader } from "@/components/app-shell";
-import { ModeBadge, RoleBadge, StatusBadge, VirtualBadge } from "@/components/badges";
+import { RoleBadge, StatusBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EventsSection } from "@/components/events-section";
 import { TeamDevicesSection } from "@/components/monitoring/devices";
 import { FilesSection } from "@/components/files-section";
 import { MapsSection } from "@/components/maps-section";
 import { ModePicker } from "@/components/mode-picker";
+import { TeamMark } from "@/components/team-mark";
 import { VideoSection } from "@/components/video-section";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -38,12 +41,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { WaitingCount, WaitingMark } from "@/components/waiting-list";
 import { currentLanguage } from "@/i18n";
 import { LANGUAGES } from "@/i18n/languages";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatRelative } from "@/lib/format";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
 import type { AccessKind, AccessSummary, Me, Member, TeamDetail, TeamMode } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 type Reload = () => Promise<unknown>;
 
@@ -51,24 +56,60 @@ function memberName(member: Member): string {
   return member.display_name || member.email;
 }
 
-/** One line of the access list: an existing access, or a place where one can be created. */
-function AccessRow({
-  title,
-  subtitle,
-  access,
-  canCreate,
-  onCreate,
+/** Where an access stands: devices connected with it now, a device set up, or none yet. */
+function AccessState({ access, connected, canCreate }: { access?: AccessSummary; /** Devices connected now, for those who may know. */ connected: number; canCreate: boolean }) {
+  const { t } = useTranslation();
+  if (!access) {
+    return (
+      <span className="flex items-center gap-2 text-sm font-semibold">
+        {canCreate && <WaitingMark icon={TriangleAlertIcon} tone="call" className="size-6 [&_svg]:size-4" />}
+        {t("team.access.notCreated")}
+      </span>
+    );
+  }
+  if (connected > 0) {
+    return (
+      <span className="flex items-center gap-2 text-sm font-semibold text-success">
+        <CircleCheckIcon aria-hidden className="size-4.5 shrink-0" />
+        {t("team.access.connected", { count: connected })}
+      </span>
+    );
+  }
+  return (
+    <span className="text-sm text-muted-foreground">
+      {access.active_certificates > 0
+        ? t("team.access.certificates", { count: access.active_certificates, relative: formatRelative(access.next_expiry) })
+        : t("team.access.noCertificate")}
+    </span>
+  );
+}
+
+/** One access of the section: whose it is, and the access itself once it exists. */
+interface AccessEntry {
+  key: string;
+  /** As its line says it. */
+  name: string;
+  /** As the title of its window says it. */
+  title: string;
+  external?: boolean;
+  access?: AccessSummary;
+  canCreate: boolean;
+  create: () => Promise<unknown>;
+}
+
+/** The buttons of an access: show it, open CloudTAK with it, or create it. */
+function AccessActions({
+  entry,
+  main = false,
   onOpen,
   onOpenCloudTak,
 }: {
-  title: string;
-  subtitle?: string;
-  access?: AccessSummary;
-  canCreate: boolean;
-  onCreate: () => Promise<unknown>;
-  onOpen: (access: AccessSummary, title: string) => void;
+  entry: AccessEntry;
+  /** The access the page is first about: its button is the page's one solid button. */
+  main?: boolean;
+  onOpen: (entry: AccessEntry) => void;
   /** Shows how to open CloudTAK with the access. Absent when it is not installed, or the team not active. */
-  onOpenCloudTak?: (access: AccessSummary, title: string) => void;
+  onOpenCloudTak?: (entry: AccessEntry) => void;
 }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
@@ -76,67 +117,86 @@ function AccessRow({
   async function create() {
     setPending(true);
     try {
-      await onCreate();
+      await entry.create();
     } finally {
       setPending(false);
     }
   }
 
+  if (!entry.access) {
+    if (!entry.canCreate) return null;
+    return (
+      <Button variant={main ? "default" : "outline"} size={main ? "lg" : "sm"} className={cn(main && "max-sm:w-full")} disabled={pending} onClick={() => void create()}>
+        <PlusIcon />
+        {pending ? t("common.working") : t("team.access.create")}
+      </Button>
+    );
+  }
   return (
-    <li className="flex flex-wrap items-center gap-3 py-3">
-      <KeyRoundIcon className="size-4 text-muted-foreground" />
-      {/* On a phone the name keeps a readable width: the button goes under it. */}
-      <div className="min-w-0 flex-1 basis-40">
-        <p className="truncate text-sm font-medium">{title}</p>
-        <p className="truncate text-xs text-muted-foreground">
-          {access ? (
-            <>
-              <span className="font-mono">{access.username}</span>
-              {" · "}
-              {access.active_certificates > 0
-                ? t("team.access.certificates", {
-                    count: access.active_certificates,
-                    relative: formatRelative(access.next_expiry),
-                  })
-                : t("team.access.noCertificate")}
-            </>
-          ) : (
-            (subtitle ?? t("team.access.notCreated"))
-          )}
-        </p>
-      </div>
-      {access ? (
-        <div className="flex flex-wrap gap-2">
-          {onOpenCloudTak && (
-            <Button key="cloudtak" size="sm" variant="outline" onClick={() => onOpenCloudTak(access, title)}>
-              <GlobeIcon />
-              {t("access.tabs.cloudtak")}
-            </Button>
-          )}
-          <Button key="open" size="sm" onClick={() => onOpen(access, title)}>
-            <SmartphoneIcon />
-            {t("team.access.show")}
-          </Button>
-        </div>
-      ) : (
-        canCreate && (
-          <Button key="create" size="sm" variant="outline" disabled={pending} onClick={() => void create()}>
-            <PlusIcon />
-            {pending ? t("common.working") : t("team.access.create")}
-          </Button>
-        )
+    <div className={cn("flex flex-wrap gap-2", main && "max-sm:w-full max-sm:flex-col-reverse")}>
+      {onOpenCloudTak && (
+        <Button variant={main ? "outline" : "ghost"} size={main ? "lg" : "sm"} onClick={() => onOpenCloudTak(entry)}>
+          <GlobeIcon />
+          {t("access.tabs.cloudtak")}
+        </Button>
       )}
-    </li>
+      <Button variant={main ? "default" : "ghost"} size={main ? "lg" : "sm"} onClick={() => onOpen(entry)}>
+        {main && <SmartphoneIcon />}
+        {t("team.access.show")}
+      </Button>
+    </div>
   );
 }
 
+/** Adds a named access for somebody without an account: asked for by a button, it takes no room until then. */
+function ExternalAccessForm({ onAdd, onClose }: { onAdd: (label: string) => Promise<unknown>; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [label, setLabel] = useState("");
+  const [adding, setAdding] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setAdding(true);
+    await onAdd(label.trim());
+    setAdding(false);
+    onClose();
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} className="flex flex-wrap items-end gap-2 rounded-lg bg-card p-4">
+      <div className="min-w-52 flex-1 space-y-1.5">
+        <Label htmlFor="external-label">{t("team.access.externalLabel")}</Label>
+        <Input id="external-label" maxLength={40} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("team.access.externalPlaceholder")} autoFocus />
+      </div>
+      <Button type="button" variant="outline" onClick={onClose}>
+        {t("common.cancel")}
+      </Button>
+      <Button type="submit" disabled={adding || label.trim().length === 0}>
+        {adding ? t("common.working") : t("team.access.externalSubmit")}
+      </Button>
+      <p className="w-full text-xs text-muted-foreground">{t("team.access.externalHelp")}</p>
+    </form>
+  );
+}
+
+/**
+ * The accesses of the team: first the one the viewer uses, their own or the one the team shares,
+ * set apart; then the others, those still to create first.
+ */
 function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; reload: Reload }) {
   const { t } = useTranslation();
   const notifyError = useNotifyError();
   const [open, setOpen] = useState<{ id: string; title: string; tab?: AccessTab } | null>(null);
-  const [label, setLabel] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [addingExternal, setAddingExternal] = useState(false);
   const { team, accesses, members, permissions } = detail;
+  // The same question as the list of devices under this section.
+  const devices = useQuery({
+    queryKey: ["team", team.id, "devices"],
+    queryFn: () => api.teamDevices(team.id),
+    refetchInterval: 15_000,
+    enabled: permissions.view_devices,
+  });
+  const connected = (access?: AccessSummary) => (access ? (devices.data?.devices ?? []).filter((device) => device.username === access.username).length : 0);
 
   async function create(body: { kind: AccessKind; account_id?: string; label?: string }, title: string) {
     try {
@@ -152,89 +212,119 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
     }
   }
 
-  async function addExternal(event: FormEvent) {
-    event.preventDefault();
-    setAdding(true);
-    await create({ kind: "external", label }, t("team.access.externalTitle", { label: label.trim() }));
-    setLabel("");
-    setAdding(false);
-  }
-
-  const openAccess = (access: AccessSummary, title: string) => setOpen({ id: access.id, title });
-  const openCloudTak = (access: AccessSummary, title: string) => setOpen({ id: access.id, title, tab: "cloudtak" });
+  const openAccess = (entry: AccessEntry) => entry.access && setOpen({ id: entry.access.id, title: entry.title });
+  const openCloudTak = (entry: AccessEntry) => entry.access && setOpen({ id: entry.access.id, title: entry.title, tab: "cloudtak" });
   const onOpenCloudTak = me.cloudtak_url && team.status === "active" ? openCloudTak : undefined;
-  const shared = accesses.find((a) => a.kind === "shared");
-  const externals = accesses.filter((a) => a.kind === "external");
-  // A leader sees every member's access; a member only their own.
-  const individualMembers = permissions.create_member_access ? members : members.filter((m) => m.account_id === me.account.id);
+
+  const memberEntry = (member: Member): AccessEntry => {
+    const own = member.account_id === me.account.id;
+    const title = own ? t("team.access.mine") : memberName(member);
+    return {
+      key: member.account_id,
+      name: title,
+      title,
+      access: accesses.find((a) => a.kind === "individual" && a.account_id === member.account_id),
+      canCreate: own ? permissions.create_own_access : permissions.create_member_access,
+      create: () => create({ kind: "individual", account_id: member.account_id }, title),
+    };
+  };
+  const sharedTitle = t("team.access.sharedTitle", { team: team.name });
+  const self = members.find((member) => member.account_id === me.account.id);
+  const main: AccessEntry | undefined =
+    team.mode === "shared"
+      ? {
+          key: "shared",
+          name: sharedTitle,
+          title: sharedTitle,
+          access: accesses.find((a) => a.kind === "shared"),
+          canCreate: permissions.create_shared_access,
+          create: () => create({ kind: "shared" }, sharedTitle),
+        }
+      : self && memberEntry(self);
+  const others: AccessEntry[] = [
+    // A leader sees every member's access; a member only their own.
+    ...(team.mode === "individual" && permissions.create_member_access ? members.filter((member) => member !== self).map(memberEntry) : []),
+    ...accesses
+      .filter((access) => access.kind === "external")
+      .map((access): AccessEntry => ({
+        key: access.id,
+        name: access.label,
+        title: t("team.access.externalTitle", { label: access.label }),
+        external: true,
+        access,
+        canCreate: false,
+        create: async () => undefined,
+      })),
+  ].sort((a, b) => Number(a.access !== undefined) - Number(b.access !== undefined));
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("team.access.title")}</CardTitle>
-        <CardDescription>{team.is_virtual ? t("team.virtual.access") : t(`mode.${team.mode}.description`)}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <ul className="divide-y">
-          {team.mode === "shared" && (
-            <AccessRow
-              title={t("team.access.sharedTitle", { team: team.name })}
-              subtitle={permissions.create_shared_access ? undefined : t("team.access.sharedNotReady")}
-              access={shared}
-              canCreate={permissions.create_shared_access}
-              onCreate={() => create({ kind: "shared" }, t("team.access.sharedTitle", { team: team.name }))}
-              onOpen={openAccess}
-              onOpenCloudTak={onOpenCloudTak}
+    <div className="space-y-8">
+      {main && (
+        <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-lg bg-card p-4 sm:p-6">
+          <div className="min-w-0 space-y-1.5">
+            <h2 className="text-xl font-extrabold tracking-tight">{main.name}</h2>
+            {main.access && (
+              <p className="font-mono text-sm wrap-anywhere" translate="no">
+                {main.access.username}
+              </p>
+            )}
+            {main.access || main.canCreate ? (
+              <AccessState access={main.access} connected={connected(main.access)} canCreate={main.canCreate} />
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("team.access.sharedNotReady")}</p>
+            )}
+          </div>
+          <AccessActions entry={main} main onOpen={openAccess} onOpenCloudTak={onOpenCloudTak} />
+        </section>
+      )}
+
+      {(others.length > 0 || permissions.create_external_access) && (
+        <section className="space-y-3">
+          <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h2 className="text-xl font-extrabold tracking-tight">{team.mode === "shared" ? t("team.access.externalsTitle") : t("team.access.othersTitle")}</h2>
+            {permissions.create_external_access && !addingExternal && (
+              <Button variant="outline" onClick={() => setAddingExternal(true)}>
+                <PlusIcon />
+                {t("team.access.externalAdd")}
+              </Button>
+            )}
+          </div>
+          {addingExternal && (
+            <ExternalAccessForm
+              onAdd={(label) => create({ kind: "external", label }, t("team.access.externalTitle", { label }))}
+              onClose={() => setAddingExternal(false)}
             />
           )}
-          {team.mode === "individual" &&
-            individualMembers.map((member) => {
-              const own = member.account_id === me.account.id;
-              const title = own ? t("team.access.mine") : memberName(member);
-              return (
-                <AccessRow
-                  key={member.account_id}
-                  title={title}
-                  access={accesses.find((a) => a.kind === "individual" && a.account_id === member.account_id)}
-                  canCreate={own ? permissions.create_own_access : permissions.create_member_access}
-                  onCreate={() => create({ kind: "individual", account_id: member.account_id }, title)}
-                  onOpen={openAccess}
-                  onOpenCloudTak={onOpenCloudTak}
-                />
-              );
-            })}
-          {externals.map((access) => (
-            <AccessRow
-              key={access.id}
-              title={t("team.access.externalTitle", { label: access.label })}
-              access={access}
-              canCreate={false}
-              onCreate={async () => undefined}
-              onOpen={openAccess}
-              onOpenCloudTak={onOpenCloudTak}
-            />
-          ))}
-        </ul>
-        {permissions.create_external_access && (
-          <form onSubmit={(e) => void addExternal(e)} className="flex flex-wrap items-end gap-2 border-t pt-4">
-            <div className="min-w-52 flex-1 space-y-1.5">
-              <Label htmlFor="external-label">{t("team.access.externalLabel")}</Label>
-              <Input
-                id="external-label"
-                maxLength={40}
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder={t("team.access.externalPlaceholder")}
-              />
-            </div>
-            <Button type="submit" variant="outline" disabled={adding || label.trim().length === 0}>
-              <PlusIcon />
-              {t("team.access.externalAdd")}
-            </Button>
-            <p className="w-full text-xs text-muted-foreground">{t("team.access.externalHelp")}</p>
-          </form>
-        )}
-      </CardContent>
+          {others.length === 0 ? (
+            !addingExternal && <p className="text-sm text-muted-foreground">{t("team.access.othersNone")}</p>
+          ) : (
+            // The lines share their columns (a subgrid); on a phone each is a small stack.
+            <ul className="divide-y border-y md:grid md:grid-cols-[minmax(9rem,auto)_minmax(0,1fr)_auto_auto] md:gap-x-6">
+              {others.map((entry) => (
+                <li key={entry.key} className="space-y-1 py-2.5 md:col-span-full md:grid md:min-h-13 md:grid-cols-subgrid md:items-center md:space-y-0 md:py-1.5">
+                  <p className="text-sm font-bold wrap-anywhere">
+                    {entry.name}
+                    {entry.external && <span className="ml-2 font-normal text-muted-foreground">{t("events.groups.kind.external")}</span>}
+                  </p>
+                  <p className="font-mono text-xs wrap-anywhere text-muted-foreground" translate="no">
+                    {entry.access?.username}
+                  </p>
+                  <AccessState access={entry.access} connected={connected(entry.access)} canCreate={entry.canCreate} />
+                  <div className="max-md:has-[[data-slot=button]:nth-child(2)]:-ml-3 md:justify-self-end">
+                    <AccessActions entry={entry} onOpen={openAccess} onOpenCloudTak={onOpenCloudTak} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <details className="text-sm text-muted-foreground">
+        <summary className="w-fit cursor-pointer rounded-sm font-semibold">{team.is_virtual ? t("team.virtual.title") : t("team.access.about", { mode: t(`mode.${team.mode}.name`) })}</summary>
+        <p className="mt-2 max-w-[70ch]">{team.is_virtual ? t("team.virtual.access") : t(`mode.${team.mode}.description`)}</p>
+      </details>
+
       <AccessDialog
         accessId={open?.id ?? null}
         title={open?.title ?? ""}
@@ -243,7 +333,7 @@ function AccessSection({ detail, me, reload }: { detail: TeamDetail; me: Me; rel
         initialTab={open?.tab}
         onClose={() => setOpen(null)}
       />
-    </Card>
+    </div>
   );
 }
 
@@ -314,7 +404,7 @@ function MembersSection({ detail, me, reload }: { detail: TeamDetail; me: Me; re
           {members.map((member) => {
             const self = member.account_id === me.account.id;
             return (
-              <li key={member.account_id} className="flex flex-wrap items-center gap-3 py-2.5">
+              <li key={member.account_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">
                     {memberName(member)}
@@ -323,20 +413,23 @@ function MembersSection({ detail, me, reload }: { detail: TeamDetail; me: Me; re
                   {member.display_name && <p className="truncate text-xs text-muted-foreground">{member.email}</p>}
                 </div>
                 <RoleBadge role={member.role} />
-                {permissions.manage_members && !self && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void act(() => api.setMemberRole(team.id, member.account_id, member.role === "leader" ? "member" : "leader"))}
-                  >
-                    {member.role === "leader" ? t("team.members.demote") : t("team.members.promote")}
-                  </Button>
-                )}
+                {/* On a phone the buttons have their own line: beside them, nothing of the name would be left. */}
                 {(permissions.manage_members || self) && (
-                  <Button variant="ghost" size="sm" onClick={() => setRemoving(member)}>
-                    <UserMinusIcon />
-                    {self ? t("team.members.leave") : t("team.members.remove")}
-                  </Button>
+                  <div className="-ml-2.5 flex w-full flex-wrap gap-x-1 sm:ml-0 sm:w-auto sm:gap-x-3">
+                    {permissions.manage_members && !self && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void act(() => api.setMemberRole(team.id, member.account_id, member.role === "leader" ? "member" : "leader"))}
+                      >
+                        {member.role === "leader" ? t("team.members.demote") : t("team.members.promote")}
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={() => setRemoving(member)}>
+                      <UserMinusIcon />
+                      {self ? t("team.members.leave") : t("team.members.remove")}
+                    </Button>
+                  </div>
                 )}
               </li>
             );
@@ -602,23 +695,19 @@ function TeamTabs({ detail, me, reload }: { detail: TeamDetail; me: Me; reload: 
   return (
     <Tabs value={open.id} onValueChange={(next) => setParams(next === tabs[0].id ? {} : { tab: String(next) }, { replace: true })}>
       {/* On a phone the tabs are wider than the screen: the row scrolls, the page does not. */}
-      <div className="-mx-4 overflow-x-auto px-4 pb-1">
         <TabsList aria-label={t("team.tabs.label", { team: team.name })}>
           {tabs.map((tab) => (
-            <TabsTrigger key={tab.id} value={tab.id} className="px-2.5">
+            <TabsTrigger key={tab.id} value={tab.id} className="max-sm:px-2.5">
               {tab.icon}
               {tab.label}
               {tab.waiting && (
-                <span className="rounded-full bg-primary px-1.5 text-xs leading-5 font-semibold text-primary-foreground tabular-nums" aria-label={tab.waiting.label}>
-                  {tab.waiting.count}
-                </span>
+                <WaitingCount count={tab.waiting.count} label={tab.waiting.label} />
               )}
             </TabsTrigger>
           ))}
         </TabsList>
-      </div>
       {tabs.map((tab) => (
-        <TabsContent key={tab.id} value={tab.id} className="space-y-6 pt-3">
+        <TabsContent key={tab.id} value={tab.id} className="space-y-8 pt-5">
           {tab.content}
         </TabsContent>
       ))}
@@ -639,9 +728,9 @@ export function TeamPage({ me }: { me: Me }) {
   // A virtual team is in nobody's list of teams: it is reached from the administration area.
   const fromAdmin = query.data?.team.is_virtual ?? false;
   const back = (
-    <Link to={fromAdmin ? "/admin" : "/"} className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+    <Link to={fromAdmin ? "/admin" : "/"} className={cn("mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground", !fromAdmin && "lg:hidden")}>
       <ArrowLeftIcon className="size-4" />
-      {fromAdmin ? t("nav.admin") : t("nav.teams")}
+      {fromAdmin ? t("nav.admin") : t("nav.home")}
     </Link>
   );
   if (query.isPending) {
@@ -665,13 +754,25 @@ export function TeamPage({ me }: { me: Me }) {
     <>
       {back}
       <PageHeader
+        mark={<TeamMark name={team.name} className="size-11 sm:size-14" />}
         title={team.name}
         description={
-          <span className="flex flex-wrap items-center gap-1.5">
-            <StatusBadge status={team.status} />
-            {detail.my_role && <RoleBadge role={detail.my_role} />}
-            {team.is_virtual ? <VirtualBadge /> : <ModeBadge mode={team.mode} />}
-            <span>{t("team.channel", { slug: team.slug })}</span>
+          // The state is said when it is not the expected one; the rest is a sentence, not a row of badges.
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {team.status !== "active" && <StatusBadge status={team.status} />}
+            <span>
+              {[
+                detail.my_role && t(`team.youAre.${detail.my_role}`),
+                team.is_virtual ? t("team.virtual.badge") : t(`mode.${team.mode}.name`),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              {" · "}
+              {t("team.channelLabel")}{" "}
+              <span className="font-mono text-foreground" translate="no">
+                {team.slug}
+              </span>
+            </span>
           </span>
         }
       />

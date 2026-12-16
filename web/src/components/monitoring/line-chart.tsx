@@ -214,9 +214,9 @@ export function LineChart({
   const dot = shown ?? (points.length === 1 ? points[0] : null);
 
   return (
-    <figure className="rounded-lg border bg-card p-3">
+    <figure className="rounded-lg bg-card p-3.5">
       <figcaption className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-        <span className="truncate font-medium" translate={titleIsName ? "no" : undefined}>
+        <span className="truncate font-bold" translate={titleIsName ? "no" : undefined}>
           {title}
         </span>
         <span className={cn("tabular-nums", shown ? "font-medium text-foreground" : "text-muted-foreground")} aria-live="polite">
@@ -309,7 +309,7 @@ export function CombinedChart({
   const y = (share: number) => height - Math.min(1, share) * (height - 6) - 3;
 
   return (
-    <figure className="rounded-lg border bg-card p-3">
+    <figure className="rounded-lg bg-card p-3.5">
       <figcaption className="mb-2 space-y-1">
         <span className="text-sm font-medium">{t("monitoring.charts.combined")}</span>
         <p className="text-xs text-muted-foreground">{t("monitoring.charts.combinedHelp")}</p>

@@ -7,104 +7,104 @@
   "decimal_separator": ".",
   "login_code": {
     "subject": "Your sign-in code: {{code}}",
-    "body": "Hello,\n\nYour sign-in code for TeamTAK is:\n\n    {{code}}\n\nIt is valid for {{minutes}} minutes and can be used once. If you did not ask for it, ignore this message: nobody can sign in without the code."
+    "body": "Hello,\n\nYour sign-in code for TeamTAK is:\n\n    {{code}}\n\nIt is valid for {{minutes}} minutes and can be used only once. If you did not request it, please ignore this message: nobody can sign in without this code."
   },
   "signups_closed": {
     "subject": "Sign-up by invitation only",
-    "body": "Hello,\n\nSomeone, probably you, asked to sign in to TeamTAK with this e-mail address. This server accepts new accounts by invitation only, and no invitation is waiting for this address.\n\nAsk a team leader to invite you to their team, or an administrator to invite you to the platform, with this address. Then sign in again:\n\n    {{url}}\n\nIf you did not ask, ignore this message."
+    "body": "Hello,\n\nA request to sign in to TeamTAK was made with this e-mail address, probably by you. This server accepts new accounts by invitation only, and no invitation exists for this address.\n\nPlease ask a team leader to invite you to their team, or an administrator to invite you to the platform, with this address. Then sign in again:\n\n    {{url}}\n\nIf you did not make this request, please ignore this message."
   },
   "invitation": {
     "subject": "{{inviter}} invites you to the team {{team}}",
-    "body": "Hello,\n\n{{inviter}} invites you to join the team \"{{team}}\" on TeamTAK, where you will get your access to the TAK server.\n\nTo answer, sign in with this e-mail address ({{email}}):\n\n    {{url}}\n\nThe invitation is waiting on your home page. If you do not know this team, ignore this message."
+    "body": "Hello,\n\n{{inviter}} invites you to join the team \"{{team}}\" on TeamTAK, where you will obtain your access to TAK Server.\n\nTo answer, please sign in with this e-mail address ({{email}}):\n\n    {{url}}\n\nThe invitation is shown on your home page. If you do not know this team, please ignore this message."
   },
   "platform_invitation": {
     "subject": "{{inviter}} invites you to TeamTAK",
-    "body": "Hello,\n\n{{inviter}}, an administrator, invites you to TeamTAK, where teams get their access to the TAK server. An account is ready for this e-mail address ({{email}}).\n\nSign in with it; there is no password, a code arrives by e-mail:\n\n    {{url}}\n\nOnce signed in, you can ask for your own team, or join the one whose leader invites you. If you were not expecting this invitation, ignore this message."
+    "body": "Hello,\n\n{{inviter}}, an administrator of the platform, invites you to TeamTAK, where teams obtain their access to TAK Server. An account has been created for this e-mail address ({{email}}).\n\nPlease sign in with this address. No password is necessary: a code is sent to you by e-mail.\n\n    {{url}}\n\nOnce signed in, you can request the creation of a team, or join the one whose leader invites you. If you were not expecting this invitation, please ignore this message."
   },
   "account_deleted": {
-    "subject": "Your TeamTAK account was deleted",
-    "body": "Hello,\n\nAn administrator deleted your TeamTAK account ({{email}}) and what was tied to it: your sessions, your place in your teams, your invitations, your own TAK accesses, whose certificates are revoked, and the video streams you declared.\n\nThe map sources and files you added to a team stay with that team, without your name. The log of the actions done on the service keeps the entries that name this address until they are {{days}} days old, then erases them.\n\nIf you did not ask for this, contact the administrators of the service."
+    "subject": "Your TeamTAK account has been deleted",
+    "body": "Hello,\n\nAn administrator has deleted your TeamTAK account ({{email}}) and everything linked to it: your sessions, your membership of your teams, your invitations, your personal TAK accesses, whose certificates are revoked, and the video streams you declared.\n\nThe map sources and files you added to a team are kept by that team, without your name. The platform's audit log keeps the entries that mention this address for {{days}} days, then deletes them.\n\nIf you did not request this deletion, please contact the administrators of the platform."
   },
   "team_request": {
-    "subject": "New team request: {{team}}",
-    "body": "Hello,\n\n{{requester}} asks to create the team \"{{team}}\".\n\nMessage: {{message}}\n\nApprove or reject the request in the administration area:\n\n    {{url}}"
+    "subject": "Request to create a team: {{team}}",
+    "body": "Hello,\n\n{{requester}} requests the creation of the team \"{{team}}\".\n\nMessage: {{message}}\n\nPlease approve or decline this request in the administration area:\n\n    {{url}}"
   },
   "team_approved": {
     "subject": "Your team {{team}} is approved",
-    "body": "Hello,\n\nYour team \"{{team}}\" has been approved. You can now invite its members and set up its access to the TAK server:\n\n    {{url}}"
+    "body": "Hello,\n\nYour team \"{{team}}\" has been approved. You can now invite its members and set up its access to TAK Server:\n\n    {{url}}"
   },
   "team_rejected": {
-    "subject": "Your team request {{team}} was not approved",
-    "body": "Hello,\n\nYour request to create the team \"{{team}}\" was not approved.\n\nReason given: {{note}}"
+    "subject": "Your request to create the team {{team}} has been declined",
+    "body": "Hello,\n\nYour request to create the team \"{{team}}\" has been declined.\n\nReason given: {{note}}"
   },
   "event_organizer": {
     "team": "the team \"{{host}}\"",
     "admin": "the platform administration"
   },
   "event_visibility": {
-    "player": "the members of your team and those of the other teams on the same channel see each other on the TAK server, from the start of the event to its end. The channel is named {{channel}}: it appears by itself in ATAK and iTAK and disappears at the end.",
-    "observer": "your team is an observer: from the start of the event to its end, its members see every team of the event on the TAK server and no team of the event sees them; they still see each other on your team's channel. Channels of the event: {{channel}}. They appear by themselves in ATAK and iTAK and disappear at the end."
+    "player": "the members of your team and those of the other teams on the same channel will see one another on TAK Server, from the start of the event to its end. The channel is named {{channel}}: it appears automatically in ATAK and iTAK, then disappears at the end.",
+    "observer": "your team is an observer: from the start of the event to its end, its members see every team of the event on TAK Server and no team of the event sees them; they still see one another on your team's channel. Channels of the event: {{channel}}. They appear automatically in ATAK and iTAK, then disappear at the end."
   },
   "event_standing": {
     "player": "Its members are on the channel {{channel}} for the duration of the event.",
-    "observer": "It takes part as an observer: its members see every team of the event and none of them sees its members."
+    "observer": "It takes part as an observer: its members see every team of the event, and none of those teams sees them."
   },
   "event_access_placement": {
-    "observer": "It is now an observer: while the event runs, it sees every team of the event and none of them sees it. Your own team still sees it on the team's channel, unless the person switches that channel off on the device (in ATAK: the Channels tool). Before and after the event it is an ordinary access of your team.",
-    "group": "It now plays in the group \"{{group}}\" (channel {{channel}}), whatever the group of your team: while the event runs, it sees the teams of that group and they see it.",
-    "with_team": "It follows your team again: in the event, it is wherever your team is."
+    "observer": "It is now an observer: during the event, it sees every team of the event and none of them sees it. Your own team still sees it on the team's channel, unless the person deactivates that channel on their device (in ATAK: the Channels tool). Before and after the event, it is an ordinary access of your team.",
+    "group": "It is now assigned to the group \"{{group}}\" (channel {{channel}}), whatever the group of your team: during the event, it sees the teams of that group and is seen by them.",
+    "with_team": "It follows your team again: in the event, it has the same assignment as your team."
   },
   "event_invitation": {
     "subject": "{{host}} invites your team to the event {{event}}",
-    "body": "Hello,\n\nThe team \"{{host}}\" invites your team \"{{team}}\" to the event \"{{event}}\".\n\n    Start: {{start}}\n    End:   {{end}}\n\nIf you accept, {{visibility}} Nothing has to be installed or set up on the devices.\n\nAs a team leader, accept or decline on your team's page (the dates are shown there in your own time zone):\n\n    {{url}}"
+    "body": "Hello,\n\nThe team \"{{host}}\" invites your team \"{{team}}\" to the event \"{{event}}\".\n\n    Start: {{start}}\n    End:   {{end}}\n\nIf you accept, {{visibility}} Nothing needs to be installed or configured on the devices.\n\nAs a team leader, please accept or decline this invitation on your team's page (the dates are shown there in your time zone):\n\n    {{url}}"
   },
   "event_accepted": {
     "subject": "{{team}} joins your event {{event}}",
-    "body": "Hello,\n\nThe team \"{{team}}\" accepted your invitation to the event \"{{event}}\" ({{start}} to {{end}}).\n\n{{standing}}\n\n    {{url}}"
+    "body": "Hello,\n\nThe team \"{{team}}\" has accepted your invitation to the event \"{{event}}\" ({{start}} to {{end}}).\n\n{{standing}}\n\n    {{url}}"
   },
   "event_declined": {
     "subject": "{{team}} declined your event {{event}}",
-    "body": "Hello,\n\nThe team \"{{team}}\" declined your invitation to the event \"{{event}}\" ({{start}} to {{end}}).\n\nYou can invite it again from your team's page:\n\n    {{url}}"
+    "body": "Hello,\n\nThe team \"{{team}}\" has declined your invitation to the event \"{{event}}\" ({{start}} to {{end}}).\n\nYou can invite it again from your team's page:\n\n    {{url}}"
   },
   "event_left": {
     "subject": "{{team}} left your event {{event}}",
-    "body": "Hello,\n\nThe team \"{{team}}\" no longer takes part in your event \"{{event}}\". Its members stopped seeing the other teams, and being seen by them, at once.\n\n    {{url}}"
+    "body": "Hello,\n\nThe team \"{{team}}\" no longer takes part in your event \"{{event}}\". Its members immediately stopped seeing the other teams and being seen by them.\n\n    {{url}}"
   },
   "event_cancelled": {
     "subject": "The event {{event}} is cancelled",
-    "body": "Hello,\n\nThe event \"{{event}}\" organised by {{organizer}} ({{start}} to {{end}}) has been cancelled.\n\nNothing of it is left on the TAK server (channel: {{channel}}): the teams that took part no longer see each other.\n\n    {{url}}"
+    "body": "Hello,\n\nThe event \"{{event}}\", organised by {{organizer}} ({{start}} to {{end}}), has been cancelled.\n\nThe event no longer has any effect on TAK Server (channel: {{channel}}): the teams that were taking part no longer see one another.\n\n    {{url}}"
   },
   "event_rescheduled": {
     "subject": "New dates for the event {{event}}",
-    "body": "Hello,\n\nThe dates of the event \"{{event}}\" have been changed by {{organizer}}. It now runs:\n\n    Start: {{start}}\n    End:   {{end}}\n\nIn ATAK and iTAK it appears and disappears by itself at these times (channel: {{channel}}). Your team's page shows them in your own time zone:\n\n    {{url}}"
+    "body": "Hello,\n\nThe dates of the event \"{{event}}\" have been modified by {{organizer}}. It will now take place:\n\n    Start: {{start}}\n    End:   {{end}}\n\nIn ATAK and iTAK, it appears and disappears automatically on these dates (channel: {{channel}}). Your team's page shows them in your time zone:\n\n    {{url}}"
   },
   "event_ended_early": {
     "subject": "The event {{event}} has ended",
-    "body": "Hello,\n\nThe event \"{{event}}\" has been ended before its planned end by {{organizer}}.\n\nNothing of it is left on the TAK server (channel: {{channel}}): the teams that took part no longer see each other.\n\n    {{url}}"
+    "body": "Hello,\n\nThe event \"{{event}}\" has been ended before its planned end by {{organizer}}.\n\nThe event no longer has any effect on TAK Server (channel: {{channel}}): the teams that were taking part no longer see one another.\n\n    {{url}}"
   },
   "event_team_removed": {
     "subject": "Your team is no longer part of the event {{event}}",
-    "body": "Hello,\n\nYour team \"{{team}}\" has been taken out of the event \"{{event}}\" ({{start}} to {{end}}) by {{organizer}}.\n\nIf your team was taking part, its members stopped seeing the other teams, and being seen by them, at once.\n\n    {{url}}"
+    "body": "Hello,\n\nYour team \"{{team}}\" has been removed from the event \"{{event}}\" ({{start}} to {{end}}) by {{organizer}}.\n\nIf your team was taking part, its members immediately stopped seeing the other teams and being seen by them.\n\n    {{url}}"
   },
   "event_assigned": {
     "subject": "Your team takes part in the event {{event}}",
-    "body": "Hello,\n\nThe platform administration has added your team \"{{team}}\" to the event \"{{event}}\".\n\n    Start: {{start}}\n    End:   {{end}}\n\nIn this event, {{visibility}} Nothing has to be installed or set up on the devices.\n\nYour team's page shows the event and the dates in your own time zone. As a team leader, you can also make your team leave the event there:\n\n    {{url}}"
+    "body": "Hello,\n\nThe platform administration has added your team \"{{team}}\" to the event \"{{event}}\".\n\n    Start: {{start}}\n    End:   {{end}}\n\nIn this event, {{visibility}} Nothing needs to be installed or configured on the devices.\n\nYour team's page shows the event and its dates in your time zone. As a team leader, you can also withdraw your team from the event there:\n\n    {{url}}"
   },
   "event_access_placed": {
-    "subject": "Event {{event}}: the place of {{access}} has changed",
-    "body": "Hello,\n\nIn the event \"{{event}}\" ({{start}} to {{end}}), {{organizer}} changed the place of a TAK access of your team \"{{team}}\":\n\n    {{access}}\n\n{{placement}}\n\nYour team's page shows where each of its accesses stands in the event:\n\n    {{url}}"
+    "subject": "Event {{event}}: the assignment of {{access}} has changed",
+    "body": "Hello,\n\nIn the event \"{{event}}\" ({{start}} to {{end}}), {{organizer}} changed the assignment of a TAK access of your team \"{{team}}\":\n\n    {{access}}\n\n{{placement}}\n\nYour team's page shows the assignment of each of its accesses in the event:\n\n    {{url}}"
   },
   "alert_digest": {
     "subject": "{{subject}}",
-    "body": "Hello,\n\n{{sections}}\n\nThe monitoring page has the details and the history:\n\n    {{url}}\n\nYou receive this message because you are an administrator of this platform. An alert is announced once, recalled at most once a day while it lasts, and announced again when it is over."
+    "body": "Hello,\n\n{{sections}}\n\nThe details and the history are available on the monitoring page:\n\n    {{url}}\n\nYou are receiving this message because you are an administrator of this platform. An alert is announced when it is raised, repeated at regular intervals for as long as it lasts, then announced again when it is resolved."
   },
   "certificate_notice": {
     "subject": "{{team}}: the TAK certificate of {{access}} expires in {{days}} days",
-    "body": "Hello,\n\nThe connection zip of the access \"{{access}}\" of your team \"{{team}}\" carries a client certificate that expires on {{date}}, in {{days}} days.\n\nNothing renews it. After that date the devices set up with this zip will no longer connect to the TAK server.\n\nBefore then, as a team leader:\n\n  1. open the access on your team's page and choose \"Regenerate\";\n  2. download the new zip and hand it out again to everyone who uses it.\n\nRegenerating disconnects the devices that use the access at once: plan it when the team can set its devices up again.\n\n    {{url}}"
+    "body": "Hello,\n\nThe connection zip file of the access \"{{access}}\" of your team \"{{team}}\" contains a client certificate that expires on {{date}}, in {{days}} days.\n\nNothing renews it automatically. After that date, the devices configured with this zip file will no longer be able to connect to TAK Server.\n\nBefore then, as a team leader, please:\n\n  1. open the access on your team's page and choose \"Regenerate\";\n  2. download the new zip file and distribute it to everyone who uses this access.\n\nRegenerating an access immediately disconnects the devices that use it: please choose a time when the team can configure its devices again.\n\n    {{url}}"
   },
   "mail_test": {
     "subject": "[TeamTAK] Test e-mail",
-    "body": "Hello,\n\nThis is a test e-mail from TeamTAK, sent on {{date}}.\n\nIf you are reading it, outgoing e-mail works: sign-in codes, invitations and alerts can reach their recipients. Nothing else needs to be done.\n\n    {{url}}"
+    "body": "Hello,\n\nThis is a test e-mail from TeamTAK, sent on {{date}}.\n\nIf you are reading it, outgoing e-mail works: sign-in codes, invitations and alerts can reach their recipients. No further action is necessary.\n\n    {{url}}"
   },
   "alerts": {
     "subject_raised": "[TeamTAK] Alert: {{text}}",
@@ -132,7 +132,7 @@
     },
     "subjects": {
       "root": "the system disk",
-      "docker": "Docker's disk",
+      "docker": "Docker's data disk",
       "data": "the platform's data disk",
       "backups": "the backup disk",
       "root_ca": "the root certificate authority",
@@ -145,28 +145,28 @@
       "web": "the website (Let's Encrypt)"
     },
     "kinds": {
-      "agent_unreachable": "The host agent does not answer: the server and the services are no longer watched.",
-      "disk_full": "Disk nearly full: {{subject}} is {{percent}} % used.",
+      "agent_unreachable": "The host agent is not answering: the server and the services are no longer monitored.",
+      "disk_full": "Disk almost full: {{subject}} is {{percent}} % used.",
       "memory_pressure": "Memory is {{percent}} % used.",
       "service_down": "The service {{subject}} is not running (state: {{state}}).",
-      "service_unhealthy": "The service {{subject}} runs but fails its health check.",
-      "service_restarting": "The service {{subject}} keeps restarting ({{restarts}} restarts in the last 15 minutes).",
-      "tak_process_down": "TAK Server's \"{{subject}}\" process is not running.",
-      "tak_unreachable": "TAK Server does not answer (failing: {{what}}).",
-      "directory_unreachable": "The directory (OpenLDAP) does not answer.",
-      "reconciliation_failing": "The synchronisation with the directory and TAK Server has not succeeded for {{minutes}} minutes.",
-      "event_not_started": "The event \"{{event}}\" should have started {{minutes}} minutes ago and has not: its teams do not see each other yet.",
-      "event_not_ended": "The event \"{{event}}\" should have ended {{minutes}} minutes ago and has not: its teams still see each other.",
-      "certificate_expiring": "Certificate expiring in {{days}} days: {{subject}}.",
-      "certificate_expired": "Certificate expired {{days}} days ago: {{subject}}.",
-      "client_certificates_expiring": "Client certificates expiring within {{days}} days: {{count}}, of which {{urgent}} within {{urgent_days}} days.",
+      "service_unhealthy": "The service {{subject}} is running but does not pass its health check.",
+      "service_restarting": "The service {{subject}} restarts repeatedly ({{restarts}} restarts in the last 15 minutes).",
+      "tak_process_down": "The \"{{subject}}\" process of TAK Server is not running.",
+      "tak_unreachable": "TAK Server is not answering (failed checks: {{what}}).",
+      "directory_unreachable": "The directory (OpenLDAP) is not answering.",
+      "reconciliation_failing": "The synchronisation with the directory and TAK Server has been failing for {{minutes}} minutes.",
+      "event_not_started": "The event \"{{event}}\" should have started {{minutes}} minutes ago but has not: its teams do not see one another yet.",
+      "event_not_ended": "The event \"{{event}}\" should have ended {{minutes}} minutes ago but has not: its teams still see one another.",
+      "certificate_expiring": "A certificate expires in {{days}} days: {{subject}}.",
+      "certificate_expired": "A certificate expired {{days}} days ago: {{subject}}.",
+      "client_certificates_expiring": "Client certificates expiring within {{days}} days: {{count}}, including {{urgent}} within {{urgent_days}} days.",
       "backup_failed": "The last backup failed.",
       "backup_stale": "No backup has been made for {{hours}} hours.",
-      "security_updates": "Security updates waiting to be installed on the server: {{count}}.",
-      "reboot_required": "The server must be restarted to finish installing updates.",
-      "teamtak_update": "TeamTAK {{version}} is published (installed: {{installed}}).",
-      "tak_server_update": "TAK Server {{version}} is available on tak.gov (installed: {{installed}}).",
-      "mail_failing": "E-mails are not going out ({{count}} failed in the last hour).",
+      "security_updates": "Security updates to be installed on the server: {{count}}.",
+      "reboot_required": "The server must be restarted to complete the installation of updates.",
+      "teamtak_update": "TeamTAK {{version}} is available (installed version: {{installed}}).",
+      "tak_server_update": "TAK Server {{version}} is available on tak.gov (installed version: {{installed}}).",
+      "mail_failing": "E-mails are no longer being sent ({{count}} failures in the last hour).",
       "clock_unsynchronized": "The server's clock is not synchronised: events may start and end at the wrong time."
     }
   }
