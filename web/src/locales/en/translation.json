@@ -1388,9 +1388,13 @@
           "title": "TeamTAK",
           "text": "Developed by the TeamTAK project and built on this server."
         },
+        "takserver": {
+          "title": "TAK Server",
+          "text": "TAK Server and its database, built on this server from the tak.gov ZIP file."
+        },
         "imported": {
           "title": "Imported components",
-          "text": "Software from other projects, including TAK Server."
+          "text": "Third-party software required for TeamTAK to operate."
         },
         "cloudtak": {
           "title": "CloudTAK",
