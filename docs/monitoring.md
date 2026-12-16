@@ -11,8 +11,8 @@ probed while a page loads. It is split into tabs:
 - **Resolved alerts** lists the alerts resolved over the last 7 days (50 at most), with how long each
   lasted;
 - **Services** has TeamTAK's version with the **Check for updates** button, and the services in four
-  groups: the imported components, which TeamTAK requires to operate (PostgreSQL, OpenLDAP, Caddy, the
-  video server), TeamTAK (`app`, `agent`), TAK Server (`takserver` and its database, `takserver-db`)
+  groups: the imported components, which TeamTAK requires to operate (PostgreSQL, Caddy, the video
+  server), TeamTAK (`app`, `agent` and the directory, `openldap`), TAK Server (`takserver` and its database, `takserver-db`)
   and CloudTAK;
 - **History** has the charts;
 - **Devices** (those connected to TAK Server), **Backups**, **Audit log** and **Settings**.
@@ -146,8 +146,8 @@ newer after all, the service is left running. The action is in the audit log
 (`service_image_updated`, with `ok`, `unchanged` or `failed`).
 
 It cannot change which image or version a service runs: that is the Compose file's, and a newer
-minor or major version comes with a TeamTAK release. The images built on the server (TeamTAK, TAK
-Server) and the directory's, pinned to one build, have no such button.
+minor or major version comes with a TeamTAK release. The images built on the server (TeamTAK, the
+directory, TAK Server) have no such button.
 
 The agent runs its own Compose, which may not be the version installed on the server. Two
 versions can describe the same service differently, so the next `docker compose up -d` or
@@ -160,10 +160,9 @@ them. If the page says the lists are old, the server's own daily `apt update` is
 (`unattended-upgrades` or `apt-daily.timer`).
 
 "A newer image exists" means, for an image pulled by tag (Caddy, PostgreSQL, the video server), that the registry now
-serves another image under the same tag. The directory's image is pinned to one exact build; a
-newer build is shown for information. Registries are asked twice a day at most. The images built on
+serves another image under the same tag. Registries are asked twice a day at most. The images built on
 the server carry their version: TAK Server's (`teamtak/takserver:5.8-RELEASE-103`), and for the
-platform and the agent the version of the checkout given by git (`teamtak/app:1.0.1`, or
+platform, the agent and the directory the version of the checkout given by git (`teamtak/app:1.0.1`, or
 `teamtak/app:1.0.1-3-g28f8b1b` three commits after that release).
 
 **TeamTAK's own version.** The platform asks GitHub, twice a day at most (every hour while GitHub

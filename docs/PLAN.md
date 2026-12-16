@@ -94,7 +94,8 @@ Established in phase 0 (details and evidence in `docs/phase-0-report.md`, refere
 - Directory layout: `inetOrgPerson` users under `ou=People`, `groupOfNames` groups under `ou=Group`; the
   TAK group name is the group's `cn`. A `groupOfNames` cannot be empty: a group exists in the directory
   only while it has at least one member.
-- OpenLDAP image: `vegardit/openldap` (2.6, rebuilt weekly, amd64 and arm64), pinned by digest. Two
+- OpenLDAP image: built on the server from Debian's `slapd` package (`deploy/ldap`) since 2026-12-16;
+  `vegardit/openldap`, pinned by digest, before that ([architecture](architecture.md#the-directorys-image)). Two
   service accounts: read-only for TAK Server, read-write for the platform.
 - A connected user removed from their **last** group keeps the old groups for as long as the session
   stays open. The platform must then cut the session
@@ -194,7 +195,7 @@ Decided or established in phase 3 (details and evidence in `docs/phase-3-report.
   Debian and Ubuntu only, behind a trait; elsewhere the report says "unknown". "Restart required"
   is the flag file `/run/reboot-required`. The clock is the kernel's own answer (`adjtimex`).
 - **"A newer image exists"** means: for an image pulled by tag, the registry serves another image
-  under that tag; for the image pinned by digest (OpenLDAP), information only; for the images
+  under that tag; for the images
   built here, nothing (TAK Server has its own version check). Registries are asked at most every
   twelve hours, with a `HEAD` request.
 - **A newer TAK Server** is known in two ways: the administrator records the latest version seen

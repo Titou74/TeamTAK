@@ -208,6 +208,13 @@ expects what goes with it: run it with the setting off, then on.
 `python3 tests/t9_group_directions.py --phone 1` keeps a scene running for a real ATAK (its
 header says how).
 
+## A change of the directory's image
+
+`scripts/test-directory.sh` builds the image of `deploy/ldap` and tries it on throwaway containers,
+without a running stack: a new directory, the rights of each account, what the platform writes, a
+crash, the load of an export. With `--from-stack` it also opens a **copy** of the running stack's
+directory and compares every entry, as the platform and TAK Server read them, before and after.
+
 ## Restore proof
 
 ```bash

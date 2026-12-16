@@ -6,9 +6,9 @@
 //!   the registry now serves another image under the same tag, that is a patch release or a
 //!   rebuild. A newer minor or major tag is a deliberate change of the Compose file and is
 //!   not looked for;
-//! - **pinned by digest** (`vegardit/openldap@sha256:…`): nothing newer can exist under
-//!   that reference. The registry's `latest` is compared for information only; that image
-//!   is rebuilt every week, so it almost always differs;
+//! - **pinned by digest** (`name@sha256:…`; none in the Compose files of this repository, but an
+//!   administrator may pin one): nothing newer can exist under that reference. The registry's
+//!   `latest` is compared for information only;
 //! - **built on this machine** (`teamtak/…`): no registry. TAK Server has its own
 //!   version check.
 //!

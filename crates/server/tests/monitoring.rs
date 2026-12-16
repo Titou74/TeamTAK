@@ -267,7 +267,7 @@ async fn the_agent_reports_the_machine_and_this_stack_only() {
         assert_eq!((status, body["error"].as_str()), (403, Some("service_not_allowed")), "{target}");
     }
     // The same for an image update, and for the services whose image is not pulled by its
-    // tag: built here, or pinned. An image cannot be named either.
+    // tag: built here. An image cannot be named either.
     for target in foreign.iter().copied().chain(["agent", "app", "takserver", "openldap", "teamtak-caddy-1", "caddy:2.12-alpine", "no-such-service"]) {
         let (status, body) = agent_call("POST", &format!("/v1/services/{target}/update"), None);
         assert_eq!((status, body["error"].as_str()), (403, Some("service_not_allowed")), "{target}");

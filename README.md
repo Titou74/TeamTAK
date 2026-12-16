@@ -297,15 +297,14 @@ cd deploy && docker compose exec app teamtak grant-admin you@example.org
 
 ## Updating
 
-There are five things to keep up to date. The monitoring page tells when each of them has
+There are four things to keep up to date. The monitoring page tells when each of them has
 something waiting. Nothing is updated by itself, and only the second line of this table can be
 done from the web UI, by an administrator; the rest is a command, on purpose.
 
 | What | How | Said by the monitoring page |
 |---|---|---|
-| TeamTAK itself | `sudo ./install.sh`, which gets the latest release ([below](#updating-teamtak)) | "TeamTAK … is available", and an alert e-mail |
+| TeamTAK itself, with the directory (OpenLDAP) | `sudo ./install.sh`, which gets the latest release ([below](#updating-teamtak)) | "TeamTAK … is available", and an alert e-mail |
 | Caddy, PostgreSQL, the mail catcher, the video server, CloudTAK's database | On the monitoring page, **Update** next to the service: it pulls the image and re-creates that service alone, its data kept. Or all of them at once: `cd deploy && docker compose pull && docker compose up -d && docker image prune -f` (the last command removes the images the pull replaced) | "Newer image available" |
-| The directory (OpenLDAP) | Pinned by digest in `deploy/docker-compose.yml`: change the digest, test, then `./install.sh` | "Pinned version; a newer one exists" |
 | The server's packages | `sudo apt update && sudo apt full-upgrade`, then `sudo reboot` if asked | pending updates, security updates, restart required |
 | TAK Server | [Upgrading TAK Server](#upgrading-tak-server) | "TAK Server … is available", or a ZIP of a newer version at the repository root |
 
@@ -341,9 +340,9 @@ sudo ./install.sh --release 1.0.4
 
 No other option is needed: the script reads `deploy/.env`. It keeps the settings, the secrets, the
 certificate authority and the TAK Server images, adds to `deploy/.env` the settings a new version
-introduces, rebuilds the platform and agent images, tagged with the new version taken from git
+introduces, rebuilds the platform, agent and directory images, tagged with the new version taken from git
 (`teamtak/app:<version>`), and restarts the services that changed. At the end, once everything is
-healthy, it removes the images the stack no longer runs: the platform and agent of the previous
+healthy, it removes the images the stack no longer runs: the platform, agent and directory of the previous
 version, and those of Caddy, PostgreSQL, the video server or CloudTAK that the new version no longer names.
 The images of the previous TAK Server version are kept ([Upgrading TAK Server](#upgrading-tak-server)).
 In production it also empties Docker's build cache ([Disk space](docs/operations.md#disk-space)). The
