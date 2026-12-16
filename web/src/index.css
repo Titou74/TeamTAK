@@ -207,6 +207,11 @@
   body {
     @apply bg-background text-foreground;
     }
+  /* Tailwind 4 leaves buttons with the arrow: what can be clicked shows the hand, as links do. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+    }
   h1, h2, h3 {
     text-wrap: balance;
     }
