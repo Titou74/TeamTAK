@@ -48,13 +48,13 @@ export function MapRow({ source, showOwner, children }: { source: MapSource; sho
   return (
     <li className="flex flex-wrap items-center gap-3 py-2.5">
       <MapIcon className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="min-w-0 flex-1 space-y-0.5 max-sm:basis-[calc(100%-1.75rem)]">
         <p className="truncate text-sm font-medium">{source.name}</p>
         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
           <span className="font-mono">{source.host}</span>
           {zoomText(source) && <span>· {zoomText(source)}</span>}
           <span>·</span>
-          <span className="font-mono">{source.file_name}</span>
+          <span className="font-mono break-all">{source.file_name}</span>
         </p>
         {source.problem && (
           <p className={source.broken ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>

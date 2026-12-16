@@ -30,12 +30,13 @@ function SenderText({ sender }: { sender: FileSender }) {
 
 type Removal = { kind: "package"; file: TeamDataPackage } | { kind: "mission"; mission: string; file: TeamMissionFile };
 
+/** On a phone the name and its details have a line to themselves: the channels and the buttons go under it. */
 function PackageRow({ file, onDownload, onRemove }: { file: TeamDataPackage; onDownload: () => void; onRemove: () => void }) {
   const { t } = useTranslation();
   return (
     <li className="flex flex-wrap items-center gap-3 py-2.5">
       <FileArchiveIcon className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="min-w-0 flex-1 space-y-0.5 max-sm:basis-[calc(100%-1.75rem)]">
         <p className="truncate text-sm font-medium">{file.name}</p>
         <p className="text-xs text-muted-foreground">
           {formatBytes(file.size)} · {formatDateTime(file.submitted_at)} · <SenderText sender={file.sender} />
@@ -132,7 +133,7 @@ function MissionBlock({
           {mission.files.map((file) => (
             <li key={file.hash} className="flex flex-wrap items-center gap-3 py-2">
               <FileIcon className="size-4 shrink-0 text-muted-foreground" />
-              <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="min-w-0 flex-1 space-y-0.5 max-sm:basis-[calc(100%-1.75rem)]">
                 <p className="truncate text-sm">{file.name}</p>
                 <p className="text-xs text-muted-foreground">
                   {formatBytes(file.size)} · {formatDateTime(file.added_at)} · <SenderText sender={file.sender} />
