@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
+import { Section } from "@/components/section";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -137,22 +138,21 @@ export function TeamDevicesSection({ teamId, shared }: { teamId: string; shared:
   const { t } = useTranslation();
   const query = useQuery({ queryKey: ["team", teamId, "devices"], queryFn: () => api.teamDevices(teamId), refetchInterval: 15_000 });
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("devices.title", { count: query.data?.devices.length ?? 0 })}</CardTitle>
-        <CardDescription>
+    <Section
+      title={t("devices.title", { count: query.data?.devices.length ?? 0 })}
+      description={
+        <>
           {shared ? t("devices.teamDescriptionShared") : t("devices.teamDescription")} {query.data && <AsOf data={query.data} />}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {!query.data ? (
-          <QueryState pending={query.isPending} error={query.error} />
-        ) : query.data.devices.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("devices.noneInTeam")}</p>
-        ) : (
-          <DevicesTable devices={query.data.devices} admin={false} />
-        )}
-      </CardContent>
-    </Card>
+        </>
+      }
+    >
+      {!query.data ? (
+        <QueryState pending={query.isPending} error={query.error} />
+      ) : query.data.devices.length === 0 ? (
+        <p className="text-sm">{t("devices.noneInTeam")}</p>
+      ) : (
+        <DevicesTable devices={query.data.devices} admin={false} />
+      )}
+    </Section>
   );
 }

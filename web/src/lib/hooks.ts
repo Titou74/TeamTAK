@@ -1,9 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { api, ApiError } from "./api";
+import { currentEvents, todosOf } from "./todo";
 import type { Me } from "./types";
 
 /** The signed-in account, or `null` when nobody is signed in. */
@@ -62,4 +63,30 @@ export function useNotifyError() {
     },
     [errorText, queryClient],
   );
+}
+
+/**
+ * What the home page and the menu show of the viewer's teams: what waits for them, and the events
+ * of their teams. Every page asks, so each answer is kept a minute; a page that changes something
+ * asks again for what it changed.
+ */
+export function useOverview(me: Me) {
+  const teams = me.teams.filter((team) => team.status === "active");
+  const kept = { staleTime: 60_000, refetchInterval: 60_000, retry: false } as const;
+  const details = useQueries({ queries: teams.map((team) => ({ queryKey: ["team", team.id], queryFn: () => api.team(team.id), ...kept })) });
+  const events = useQueries({ queries: teams.map((team) => ({ queryKey: ["team-events", team.id], queryFn: () => api.teamEvents(team.id), ...kept })) });
+  const isAdmin = me.account.is_admin;
+  const adminTeams = useQuery({ queryKey: ["admin", "teams"], queryFn: api.adminTeams, enabled: isAdmin, ...kept });
+  const monitoring = useQuery({ queryKey: ["admin", "monitoring"], queryFn: () => api.monitoring(), enabled: isAdmin, ...kept });
+
+  const eventLists = teams.map((team, index) => ({ teamId: team.id, events: events[index]?.data?.events ?? [] }));
+  const todos = todosOf({
+    me,
+    details: details.flatMap((query) => (query.data ? [query.data] : [])),
+    events: eventLists,
+    adminTeams: adminTeams.data?.teams,
+    alerts: monitoring.data?.alerts.open,
+  });
+  const loading = [...details, ...events, ...(isAdmin ? [adminTeams, monitoring] : [])].some((query) => query.isPending);
+  return { todos, events: currentEvents(me, eventLists), eventLists, details, loading };
 }

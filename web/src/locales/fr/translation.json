@@ -25,7 +25,17 @@
     "takAdminHint": "Administration propre à TAK Server, s'ouvre dans un nouvel onglet",
     "openAlerts_one": "{{count}} alerte en cours",
     "openAlerts_many": "{{count}} alertes en cours",
-    "openAlerts_other": "{{count}} alertes en cours"
+    "openAlerts_other": "{{count}} alertes en cours",
+    "home": "Accueil",
+    "platform": "Plateforme",
+    "adminShort": "Admin",
+    "teamsShort": "Équipes",
+    "waiting_one": "{{count}} élément en attente de votre part",
+    "waiting_many": "{{count}} éléments en attente de votre part",
+    "waiting_other": "{{count}} éléments en attente de votre part",
+    "requests_one": "{{count}} demande de création d'équipe à examiner",
+    "requests_many": "{{count}} demandes de création d'équipe à examiner",
+    "requests_other": "{{count}} demandes de création d'équipe à examiner"
   },
   "footer": {
     "poweredBy": "Propulsé par TeamTAK",
@@ -67,9 +77,6 @@
   "home": {
     "title": "Mes équipes",
     "description": "Une équipe est un groupe sur le serveur TAK : ses membres se voient entre eux, et personne d'autre ne les voit, sauf les équipes avec lesquelles elle partage un événement, le temps de cet événement.",
-    "eventInvitations_one": "{{count}} invitation à un événement",
-    "eventInvitations_many": "{{count}} invitations à des événements",
-    "eventInvitations_other": "{{count}} invitations à des événements",
     "empty": {
       "title": "Vous n'êtes dans aucune équipe",
       "description": "Sans équipe, un compte n'a aucun accès au serveur TAK. Il y a deux façons d'en rejoindre une :",
@@ -78,15 +85,13 @@
       "create": "Vous créez une nouvelle équipe : elle est active tout de suite, et vous en devenez le chef."
     },
     "invitations": {
-      "title": "Invitations",
-      "text": "{{inviter}} vous invite à rejoindre l'équipe {{team}}.",
       "accept": "Rejoindre",
       "decline": "Refuser",
       "joined": "Vous êtes maintenant membre de {{team}}."
     },
     "request": {
-      "open": "Demander une équipe",
-      "title": "Demander une équipe",
+      "open": "Demander la création d'une équipe",
+      "title": "Demander la création d'une équipe",
       "description": "Un administrateur examine chaque demande. Une fois l'équipe approuvée, vous invitez vous-même ses membres.",
       "name": "Nom de l'équipe",
       "nameHelp": "Il donne aussi son nom au canal de l'équipe dans ATAK et iTAK.",
@@ -101,7 +106,43 @@
       "description": "Votre équipe est active tout de suite et vous en êtes le chef : vous invitez vous-même ses membres.",
       "submit": "Créer l'équipe",
       "created": "{{team}} est créée."
-    }
+    },
+    "todo": {
+      "title": "À faire",
+      "none": "Rien ne requiert votre attention.",
+      "more_one": "Afficher {{count}} autre élément",
+      "more_many": "Afficher {{count}} autres éléments",
+      "more_other": "Afficher {{count}} autres éléments",
+      "less": "Réduire la liste",
+      "seeAlert": "Voir l'alerte",
+      "teamInvitation": "Invitation à rejoindre l'équipe {{team}}",
+      "invitedBy": "Invitation envoyée par {{inviter}}",
+      "eventInvitation": "{{host}} invite {{team}} à un événement",
+      "answer": "Répondre",
+      "teamRequest": "{{team}} attend votre approbation",
+      "review": "Examiner",
+      "ownAccess": "Vous n'avez pas encore d'accès dans {{team}}",
+      "ownAccessText": "Tant qu'il n'est pas créé, aucun de vos appareils ne peut se connecter.",
+      "sharedAccess": "{{team}} n'a pas encore son accès TAK",
+      "sharedAccessText": "Tant qu'il n'est pas créé, aucun de ses appareils ne peut se connecter.",
+      "memberAccess_one": "{{name}} n'a pas encore d'accès",
+      "memberAccess_many": "{{count}} membres de {{team}} n'ont pas encore d'accès",
+      "memberAccess_other": "{{count}} membres de {{team}} n'ont pas encore d'accès",
+      "memberAccessText": "Membre de {{team}} : aucun appareil ne peut encore se connecter.",
+      "createAccess_one": "Créer l'accès",
+      "createAccess_many": "Créer les accès",
+      "createAccess_other": "Créer les accès"
+    },
+    "now": {
+      "running": "En ce moment",
+      "scheduled": "Prochain événement",
+      "group": "{{team}} est rattachée au groupe <b>{{group}}</b>",
+      "observes": "{{team}} observe cet événement",
+      "emptyGroup": "Aucune équipe pour le moment"
+    },
+    "members_one": "{{count}} membre",
+    "members_many": "{{count}} membres",
+    "members_other": "{{count}} membres"
   },
   "status": {
     "pending": "En attente d'approbation",
@@ -165,7 +206,6 @@
       }
     },
     "access": {
-      "title": "Accès au serveur TAK",
       "sharedTitle": "Accès de l'équipe — {{team}}",
       "sharedNotReady": "Le chef d'équipe n'a pas encore créé l'accès de l'équipe.",
       "mine": "Mon accès",
@@ -181,7 +221,15 @@
       "externalLabel": "Accès externe pour",
       "externalPlaceholder": "Nom de la personne ou du partenaire",
       "externalAdd": "Ajouter un accès externe",
-      "externalHelp": "Pour quelqu'un qui n'a pas de compte sur cette plateforme. Cette personne rejoint le canal de l'équipe comme n'importe quel membre."
+      "externalHelp": "Pour quelqu'un qui n'a pas de compte sur cette plateforme. Cette personne rejoint le canal de l'équipe comme n'importe quel membre.",
+      "connected_one": "{{count}} appareil connecté",
+      "connected_many": "{{count}} appareils connectés",
+      "connected_other": "{{count}} appareils connectés",
+      "othersTitle": "Accès de l'équipe",
+      "externalsTitle": "Accès externes",
+      "othersNone": "Aucun autre accès pour le moment.",
+      "externalSubmit": "Ajouter",
+      "about": "Fonctionnement : {{mode}}"
     },
     "members": {
       "title": "Membres",
@@ -227,7 +275,12 @@
       "deleteConfirmTitle": "Supprimer {{team}} ?",
       "deleteConfirmText": "Tous les accès TAK de l'équipe sont révoqués et ses appareils déconnectés. Cette action est irréversible.",
       "deleted": "{{team}} a été supprimée."
-    }
+    },
+    "youAre": {
+      "leader": "Vous êtes chef d'équipe",
+      "member": "Vous êtes membre"
+    },
+    "channelLabel": "canal TAK"
   },
   "access": {
     "description": "Trois façons de configurer ATAK ou iTAK. Le zip ne contient jamais d'indicatif, de couleur d'équipe ni de rôle : l'appareil garde les siens.",
@@ -447,14 +500,15 @@
       "label": "Placée dans"
     },
     "standing": {
-      "group": "Groupe dans cet événement :",
       "observesOwn": "Observateurs : les appareils de votre équipe reçoivent tous les canaux de l'événement.",
       "observes": "Observateurs : les appareils de l'équipe reçoivent tous les canaux de l'événement.",
       "accesses": "Accès placés à part de l'équipe :",
       "accessGroup": "groupe « {{group}} », canal",
       "accessObserver": "observateur : tous les canaux de l'événement",
       "observerChannel": "Canal des observateurs :",
-      "observerChannelHelp": "en lecture seule. Les data packages réservés aux observateurs y arrivent ; personne n'y est vu."
+      "observerChannelHelp": "en lecture seule. Les data packages réservés aux observateurs y arrivent ; personne n'y est vu.",
+      "observing": "{{team}} observe cet événement",
+      "taking": "{{team}} participe à cet événement"
     },
     "observer": {
       "summary": "Pendant l'événement, un observateur voit tous les groupes de l'événement et reste invisible sur leur carte et dans leur chat. Sa propre équipe le voit toujours sur le canal de l'équipe, sauf si la personne coupe ce canal sur son appareil.",
@@ -527,7 +581,7 @@
       },
       "streams": {
         "title": "Flux vidéo",
-        "help": "Un flux apparaît dans ATAK pour le groupe où joue son équipe. Montrez-le à tous les groupes quand tout le monde en a besoin (un drone au-dessus de toute la zone) ; ses adresses ne changent pas.",
+        "help": "Un flux apparaît dans ATAK pour le groupe auquel son équipe est rattachée. Montrez-le à tous les groupes quand tout le monde en a besoin (un drone au-dessus de toute la zone) ; ses adresses ne changent pas.",
         "byTeam": "par {{team}}",
         "listedTo": "Listé à :",
         "everyGroup": "tous les groupes",
@@ -587,13 +641,9 @@
     "page": {
       "backAdmin": "Administration · événements",
       "notFound": "Cet événement n'existe pas, ou votre équipe n'est plus concernée.",
-      "when": "Quand",
-      "place": "Votre équipe dans cet événement",
       "placeIfAccepted": "Votre équipe, si elle accepte",
       "rights": {
-        "titleManage": "Vous organisez cet événement",
         "titleRead": "Lecture seule",
-        "manage": "Vous pouvez changer ses dates, ses groupes, les équipes qui y participent et la place de chacune, et ses cartes.",
         "ended": "Cet événement est terminé : plus rien ne peut y changer.",
         "cancelled": "Cet événement a été annulé : plus rien ne peut y changer.",
         "adminWatch": "{{host}} organise cet événement : seuls ses chefs d'équipe le modifient. En tant qu'administrateur, vous pouvez l'annuler.",
@@ -607,9 +657,10 @@
       "board": {
         "title": "Groupes et équipes",
         "description": "Les équipes d'un même groupe se voient entre elles et ne voient pas les autres groupes. Les observateurs voient tous les groupes et ne sont vus par aucun.",
-        "descriptionOwn": "Le groupe de votre équipe et ceux qui y jouent avec vous. Les autres groupes de l'événement, s'il y en a, ne vous sont pas montrés.",
+        "descriptionOwn": "Le groupe de votre équipe et les équipes qui y sont rattachées avec elle. Les autres groupes de l'événement, s'il y en a, ne vous sont pas montrés.",
         "notTakingPart": "Ne participent pas :",
-        "help": "Une équipe que personne n'a placée est dans le premier groupe. « Déplacer » change une équipe de groupe, avec les accès qui la suivent ; un accès placé à part reste où il est. Pour placer un seul accès, dépliez les accès sous son équipe. Les groupes et les places peuvent changer avant et pendant l'événement."
+        "help": "Une équipe que personne n'a placée est dans le premier groupe. « Déplacer » change une équipe de groupe, avec les accès qui la suivent ; un accès placé à part reste où il est. Pour placer un seul accès, dépliez les accès sous son équipe. Les groupes et les places peuvent changer avant et pendant l'événement.",
+        "titleOwn": "Équipes de votre groupe"
       },
       "add": {
         "team": "Équipe",
@@ -682,6 +733,16 @@
         "withTeam": "Remettre avec {{team}}"
       },
       "observerChannel": "Canal de leurs data packages :"
+    },
+    "deadline": {
+      "today": {
+        "running": "Se termine à {{when}}",
+        "scheduled": "Commence à {{when}}"
+      },
+      "later": {
+        "running": "Se termine le {{when}}",
+        "scheduled": "Commence le {{when}}"
+      }
     }
   },
   "video": {
@@ -719,7 +780,7 @@
       "channel": "Canal",
       "submit": "Déclarer",
       "help": "Le nom qu'affiche ATAK. Il donne aussi la fin de l'adresse du flux (drone-1). Chaque flux a ses propres clés : une pour diffuser, une pour regarder.",
-      "eventHelp": "Pour un événement, TAK Server liste le flux au groupe où joue votre équipe, et les organisateurs peuvent le montrer à tous les groupes. Ses adresses ne changent pas si l'équipe change de groupe.",
+      "eventHelp": "Pour un événement, TAK Server liste le flux au groupe auquel votre équipe est rattachée, et les organisateurs peuvent le montrer à tous les groupes. Ses adresses ne changent pas si l'équipe change de groupe.",
       "eventHelpObserver": "Votre équipe observe cet événement : TAK Server liste le flux à tous les groupes de l'événement.",
       "pendingSync": "Le flux est déclaré, mais TAK Server n'a pas encore pu être prévenu : il apparaîtra dans ATAK d'ici une minute."
     },
@@ -1218,11 +1279,11 @@
       "cloudtak": "l'accès de CloudTAK à TAK Server",
       "enrollment": "le port d'enrôlement (8446)",
       "web": "le site web (Let's Encrypt)"
-    }
+    },
+    "howTitle": "Comment les alertes sont annoncées"
   },
   "monitoring": {
     "title": "Supervision",
-    "description": "Le serveur, les services, TAK Server, les certificats et les sauvegardes, tels que la plateforme les a vus en dernier.",
     "lastLook": "Dernier relevé : {{when}}",
     "lookNow": "Relever maintenant",
     "starting": "La plateforme vient de démarrer : son premier relevé est en cours. Cette page se remplit d'elle-même dans quelques secondes.",
@@ -1232,7 +1293,9 @@
       "devices": "Appareils connectés",
       "backups": "Sauvegardes",
       "audit": "Journal d'audit",
-      "settings": "Réglages"
+      "settings": "Réglages",
+      "services": "Services",
+      "history": "Historique"
     },
     "agent": {
       "disabledTitle": "Cette plateforme tourne sans son agent de l'hôte",
@@ -1255,14 +1318,16 @@
       "clock": "Horloge",
       "clockOk": "synchronisée",
       "clockOff": "non synchronisée",
-      "disks": "Disques",
       "disk": {
         "root": "Système",
         "docker": "Données de Docker",
         "data": "Données de la plateforme",
         "backups": "Sauvegardes"
       },
-      "alsoHolds": "contient aussi : {{list}}"
+      "alsoHolds": "contient aussi : {{list}}",
+      "system": "Système",
+      "diskNamed": "Disque : {{name}}",
+      "seeHistory": "Voir l'historique"
     },
     "updates": {
       "title": "Mises à jour du système",
@@ -1285,12 +1350,10 @@
     },
     "services": {
       "title": "Services",
-      "description": "Les conteneurs de cette plateforme, et rien d'autre de ce qui tourne sur le même serveur.",
       "dockerError": "Docker n'a pas répondu à l'agent",
       "columns": {
         "service": "Service",
         "state": "État",
-        "usage": "Consommation",
         "image": "Image"
       },
       "usage": {
@@ -1332,7 +1395,6 @@
       "updateHelpTitle": "Ce que veut dire « image plus récente », et comment mettre à jour",
       "updateHelp": "Chaque image est figée. Pour une image tirée par son étiquette (Caddy, PostgreSQL, le capteur de mails, le serveur vidéo), « plus récente » veut dire que le registre sert désormais une autre image sous la même étiquette : une version corrective ou une reconstruction. L'image de l'annuaire est figée sur une construction précise, volontairement ; une construction plus récente est signalée pour information, et y passer est un changement du fichier Compose à tester d'abord. Les images construites sur ce serveur suivent la version de TAK Server et ce dépôt. Les registres sont interrogés au plus deux fois par jour. La plateforme ne télécharge jamais une image d'elle-même : quand une plus récente est disponible, le bouton « Mettre à jour » du service la télécharge et recrée ce seul service, en gardant ses données. Pour toutes à la fois, en SSH (la dernière commande supprime les images que le téléchargement a remplacées) :",
       "updateCommandLabel": "la commande qui met à jour les images",
-      "updateAvailable": "Une image plus récente est disponible pour au moins un service.",
       "updateImage": "Mettre à jour",
       "updateImageTitle": "Mettre à jour l'image de {{service}} ?",
       "updateImageText": "L'image que le registre sert désormais sous {{image}} est téléchargée, puis le service est recréé à partir d'elle. Ses données restent en place. Cela peut prendre quelques minutes ; rien n'est touché si le téléchargement échoue.",
@@ -1359,7 +1421,43 @@
         "cloudtak-store": "Les fichiers conservés par CloudTAK ne s'ouvrent plus pendant quelques secondes. Les clients TAK ne sont pas concernés."
       },
       "restarted": "{{service}} a été redémarré.",
-      "restartAccepted": "{{service}} redémarre : cette page peut cesser de répondre un instant."
+      "restartAccepted": "{{service}} redémarre : cette page peut cesser de répondre un instant.",
+      "see": "Voir les services",
+      "newerImage": "Une image plus récente de {{service}} est disponible",
+      "running_one": "{{running}} sur {{count}} en marche",
+      "running_many": "{{running}} sur {{count}} en marche",
+      "running_other": "{{running}} sur {{count}} en marche",
+      "group": {
+        "teamtak": {
+          "title": "TeamTAK",
+          "text": "Développés par le projet TeamTAK et construits sur ce serveur."
+        },
+        "imported": {
+          "title": "Composants importés",
+          "text": "Logiciels d'autres projets, dont TAK Server."
+        },
+        "cloudtak": {
+          "title": "CloudTAK",
+          "text": "Le client TAK qui fonctionne dans le navigateur."
+        }
+      },
+      "role": {
+        "app": "Site web et gestion des équipes",
+        "agent": "Surveillance du serveur et sauvegardes",
+        "takserver": "TAK Server",
+        "takserver-db": "Base de données de TAK Server",
+        "postgres": "Base de données de TeamTAK",
+        "openldap": "Annuaire des accès TAK",
+        "caddy": "Accès web sécurisé (HTTPS)",
+        "mediamtx": "Serveur vidéo",
+        "mailpit": "Intercepte les e-mails (mode local)",
+        "cloudtak": "Application",
+        "cloudtak-tiles": "Fonds de carte",
+        "cloudtak-events": "Import de fichiers",
+        "cloudtak-retention": "Nettoyage nocturne",
+        "cloudtak-db": "Base de données",
+        "cloudtak-store": "Stockage des fichiers"
+      }
     },
     "tak": {
       "title": "TAK Server",
@@ -1397,7 +1495,7 @@
       "zipTitle": "Un ZIP de TAK Server {{version}} est à la racine du dépôt",
       "zipText": "La montée de version peut être lancée. Elle fait d'abord une sauvegarde, construit les nouvelles images, puis redémarre TAK Server. Lisez « Upgrading TAK Server » dans le README avant ; en SSH :",
       "upgradeLabel": "la commande de montée de version",
-      "versionHelp": "tak.gov ne peut pas être interrogé automatiquement : la dernière version est celle inscrite dans tak-server-version.txt sur github.com/{{repository}}, lu deux fois par jour et par « Revérifier » sous « Version de TeamTAK ». Si vous en voyez une plus récente sur tak.gov avant, renseignez-la dans les réglages. Une alerte prévient quand elle est plus récente que celle installée. Un ZIP d'une version plus récente placé à la racine du dépôt est remarqué tout seul.",
+      "versionHelp": "tak.gov ne peut pas être interrogé automatiquement : la dernière version est celle inscrite dans tak-server-version.txt sur github.com/{{repository}}, lu deux fois par jour et par « Vérifier les mises à jour » dans l'onglet Services. Si vous en voyez une plus récente sur tak.gov avant, renseignez-la dans les réglages. Une alerte prévient quand elle est plus récente que celle installée. Un ZIP d'une version plus récente placé à la racine du dépôt est remarqué tout seul.",
       "versionHelpOff": "tak.gov ne peut pas être interrogé automatiquement, et GitHub ne l'est pas non plus (RELEASE_REPOSITORY=off). Quand vous voyez une version plus récente sur tak.gov, renseignez-la dans les réglages : cette page et une alerte le diront. Un ZIP d'une version plus récente placé à la racine du dépôt est remarqué tout seul.",
       "unidentified_one": "{{count}} session sans canal",
       "unidentified_many": "{{count}} sessions sans canal",
@@ -1430,7 +1528,7 @@
       "ready": "En service · version {{version}}",
       "notReady": "Pas prêt",
       "address": "Adresse",
-      "help": "On y va depuis le menu du haut ou la page de son équipe, et on s'y connecte avec un des accès de l'équipe. TeamTAK le configure lui-même et le vérifie toutes les minutes."
+      "help": "Il est accessible depuis le menu ou la page d'une équipe, et l'on s'y connecte avec l'un des accès de l'équipe. TeamTAK le configure lui-même et le vérifie toutes les minutes."
     },
     "certs": {
       "title": "Certificats",
@@ -1494,10 +1592,6 @@
       "mailFailuresValue": "{{hour}} dans la dernière heure, {{day}} en 24 heures"
     },
     "release": {
-      "title": "Version de TeamTAK",
-      "installed": "Installée",
-      "latest": "Dernière sur GitHub",
-      "checked": "Dernière vérification",
       "off": "non recherchée (RELEASE_REPOSITORY=off)",
       "unknown": "pas encore connue",
       "none": "aucune publiée pour l'instant",
@@ -1505,10 +1599,15 @@
       "updateText": "Lisez ce qu'elle change, puis mettez à jour en SSH depuis la racine du dépôt : la commande ci-dessous fait une sauvegarde, récupère la nouvelle version et l'applique (« Updating TeamTAK » dans le README).",
       "notes": "Notes de version",
       "commandLabel": "la commande de mise à jour",
-      "help": "GitHub (github.com/{{repository}}) est interrogé deux fois par jour sur la dernière version publiée et sur le dernier TAK Server, toutes les heures tant qu'il ne connaît pas encore celle installée ; « Revérifier » l'interroge tout de suite. Une alerte prévient quand une plus récente sort. Rien n'est mis à jour depuis l'interface web.",
-      "checkAgain": "Revérifier",
+      "help": "GitHub (github.com/{{repository}}) est interrogé deux fois par jour sur la dernière version publiée et sur le dernier TAK Server, toutes les heures tant qu'il ne connaît pas encore celle installée ; « Vérifier les mises à jour » l'interroge tout de suite. Une alerte prévient quand une plus récente sort. Rien n'est mis à jour depuis l'interface web.",
+      "checkAgain": "Vérifier les mises à jour",
       "noNewer": "Aucune version plus récente sur GitHub.",
-      "checkFailed": "GitHub n'a pas répondu ; la raison est affichée sous la version."
+      "checkFailed": "GitHub n'a pas répondu ; la raison est affichée sous la version.",
+      "upToDate": "À jour",
+      "installedIs": "Version installée : {{version}}",
+      "latestIs": "Dernière version publiée sur GitHub : {{version}} ({{date}})",
+      "checkedWhen": "Vérification effectuée {{when}}",
+      "about": "Comment TeamTAK recherche les nouvelles versions"
     },
     "letsencrypt": {
       "noCertificate": "Le port d'enrôlement attend un certificat Let's Encrypt : Caddy n'en a pas encore.",
@@ -1582,8 +1681,12 @@
       "chartLabel": "Graphique : {{title}}. Les flèches montrent chaque mesure, + zoome, − dézoome.",
       "peak": "maximum : {{value}} ({{when}})",
       "noData": "aucune mesure",
-      "empty": "L'historique commence une minute après le premier démarrage de la plateforme."
-    }
+      "empty": "L'historique commence une minute après le premier démarrage de la plateforme.",
+      "off": "L'agent de l'hôte est désactivé : aucune mesure n'est effectuée."
+    },
+    "updatesWaiting_one": "{{count}} mise à jour à effectuer",
+    "updatesWaiting_many": "{{count}} mises à jour à effectuer",
+    "updatesWaiting_other": "{{count}} mises à jour à effectuer"
   },
   "devices": {
     "title_one": "{{count}} appareil connecté",

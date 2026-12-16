@@ -1,19 +1,56 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Overpass, drawn for road signs: read from afar and in full sun. Declared here rather than
+ * imported from its package for the two overrides: its own metrics leave the letters above the
+ * middle of their line, and so of every button.
+ */
+@font-face {
+    font-family: 'Overpass Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 900;
+    ascent-override: 98%;
+    descent-override: 28%;
+    line-gap-override: 0%;
+    src: url('../node_modules/@fontsource-variable/overpass/files/overpass-latin-ext-wght-normal.woff2') format('woff2-variations');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: 'Overpass Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 900;
+    ascent-override: 98%;
+    descent-override: 28%;
+    line-gap-override: 0%;
+    src: url('../node_modules/@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2') format('woff2-variations');
+    /* Without the middle dot (U+00B7), which this font sets against the word after it. */
+    unicode-range: U+0000-00B6, U+00B8-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-sans: 'Overpass Variable', ui-sans-serif, system-ui, sans-serif;
     /* Channel names, addresses, commands: the same on every system. */
     --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     /* The smallest text of the interface is 13px: it is read outdoors, on a phone. */
     --text-xs: 0.8125rem;
     --text-xs--line-height: calc(1.125 / 0.8125);
+    /* The text of the interface: 15px. */
+    --text-sm: 0.9375rem;
+    --text-sm--line-height: calc(1.375 / 0.9375);
+    --color-rail: var(--rail);
+    --color-rail-foreground: var(--rail-foreground);
+    --color-rail-muted: var(--rail-muted);
+    --color-call: var(--call);
+    --color-call-foreground: var(--call-foreground);
+    --color-alarm: var(--alarm);
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
@@ -48,48 +85,58 @@
 
 /*
  * What each colour means, in both themes:
+ * - rail: the menu, the one large field of the green of the brand;
  * - primary (green): an action or a selection, never a state;
+ * - call (yellow): something waits for the person. Nothing else is yellow;
+ * - alarm (red): something is broken, as a fill behind white; destructive is the same red as a
+ *   text or an edge, for what is broken, refused, or cannot be undone;
  * - success: a state that is fine (active, running, resolved);
- * - warning: needs attention, nothing is broken yet;
- * - destructive: broken, refused, or an action that cannot be undone;
+ * - warning: the yellow of `call` where a chart or a gauge needs a fill that shows on the card;
  * - observer (blue): what belongs to the observers of an event, apart from its groups. A role,
  *   neither a state nor an action: it tints a surface, an edge or an icon.
- * The neutrals lean towards the green of the brand (hue 160). The contrast ratios in the
- * comments are WCAG 2 ratios on the card; keep them when a value changes.
+ * The ratios in the comments are WCAG 2 ratios, on the page unless said otherwise; keep them
+ * when a value changes.
  */
 :root {
-    --background: oklch(0.985 0.002 160);
-    --foreground: oklch(0.16 0.008 160);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.16 0.008 160);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.16 0.008 160);
-    --primary: oklch(0.39 0.07 160);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.955 0.004 160);
-    --secondary-foreground: oklch(0.2 0.008 160);
-    /* Quiet surfaces (tracks, code, the active item of the navigation). */
-    --muted: oklch(0.955 0.004 160);
-    /* 6.5:1, and 5.7:1 on muted: help text stays readable in daylight. */
-    --muted-foreground: oklch(0.48 0.01 160);
+    --background: #eef4ef;
+    --foreground: #12201a;
+    --card: #ffffff;
+    --card-foreground: #12201a;
+    --popover: #ffffff;
+    --popover-foreground: #12201a;
+    --rail: #123f2b;
+    /* 10:1 on the rail, the muted one 7.2:1. */
+    --rail-foreground: #e3efe8;
+    --rail-muted: #b7d0c2;
+    /* 11.5:1 for the text on it. */
+    --call: #ffd21a;
+    --call-foreground: #14210f;
+    /* White on it 6.6:1. */
+    --alarm: #b3201a;
+    /* 6.7:1 as text, white on it 7.5:1. */
+    --primary: #14613f;
+    --primary-foreground: #ffffff;
+    --secondary: #e1eae3;
+    --secondary-foreground: #12201a;
+    /* Quiet surfaces (tracks, code). */
+    --muted: #e4ece6;
+    /* 6.9:1: help text stays readable in daylight. */
+    --muted-foreground: #47574e;
     /* What is under the pointer or highlighted in a menu. */
-    --accent: oklch(0.935 0.012 160);
-    --accent-foreground: oklch(0.2 0.008 160);
-    /* 6.4:1 as text, 5.3:1 on its own 10% tint, white on it 6.4:1. */
-    --destructive: oklch(0.505 0.213 27.5);
-    --destructive-foreground: oklch(1 0 0);
-    /* 6.2:1 as text, 5.3:1 on its own 10% tint. */
-    --success: oklch(0.48 0.12 155);
-    /* A fill, a dot or an icon (3.8:1); as text, only on itself with warning-foreground (5.1:1). */
+    --accent: #e1ece4;
+    --accent-foreground: #12201a;
+    --destructive: #b3201a;
+    --destructive-foreground: #ffffff;
+    --success: #12683f;
+    /* A fill, a dot or an icon (3.8:1 on the card); as text, only on itself with warning-foreground. */
     --warning: oklch(0.62 0.15 62);
     --warning-foreground: oklch(0.16 0.02 62);
-    --observer: oklch(0.5 0.13 255);
+    --observer: #1f4fd8;
     /* Separators between things. */
-    --border: oklch(0.9 0.005 160);
-    /* The edge of a field is all that shows it: 3.6:1. */
-    --input: oklch(0.62 0.01 160);
-    /* Keyboard focus: 5.7:1. */
-    --ring: oklch(0.5 0.09 160);
+    --border: #cfdbd2;
+    /* The edge of a field or of a quiet button is all that shows it: 3.6:1. */
+    --input: #72847a;
+    --ring: #14613f;
     /* The curves of a chart that compares several measures, in this fixed order: validated
        for colour-blind readers on the card (dataviz palette). */
     --series-1: #2a78d6;
@@ -105,32 +152,35 @@
 }
 
 .dark {
-    /* Same green brand as the light theme, lifted so it reads on a dark ground. */
-    --background: oklch(0.165 0.004 160);
-    --foreground: oklch(0.965 0.002 160);
-    --card: oklch(0.205 0.005 160);
-    --card-foreground: oklch(0.965 0.002 160);
-    --popover: oklch(0.225 0.006 160);
-    --popover-foreground: oklch(0.965 0.002 160);
-    --primary: oklch(0.76 0.1 160);
-    --primary-foreground: oklch(0.2 0.03 160);
-    --secondary: oklch(0.27 0.006 160);
-    --secondary-foreground: oklch(0.965 0.002 160);
-    --muted: oklch(0.27 0.006 160);
-    --muted-foreground: oklch(0.72 0.006 160);
-    --accent: oklch(0.32 0.012 160);
-    --accent-foreground: oklch(0.965 0.002 160);
-    /* 5.8:1 on its own 15% tint, the dark text on it 7.6:1. */
-    --destructive: oklch(0.74 0.16 22);
-    --destructive-foreground: oklch(0.18 0.04 25);
-    --success: oklch(0.77 0.15 155);
+    --background: #0f1613;
+    --foreground: #eef5f1;
+    --card: #18221d;
+    --card-foreground: #eef5f1;
+    --popover: #1d2923;
+    --popover-foreground: #eef5f1;
+    --rail: #0b2c1e;
+    --rail-foreground: #e3efe8;
+    --rail-muted: #b7d0c2;
+    --call: #ffd21a;
+    --call-foreground: #14210f;
+    --alarm: #b3201a;
+    --primary: #7fd6a8;
+    --primary-foreground: #08251a;
+    --secondary: #26332c;
+    --secondary-foreground: #eef5f1;
+    --muted: #26332c;
+    --muted-foreground: #a9b9b0;
+    --accent: #26352d;
+    --accent-foreground: #eef5f1;
+    --destructive: #ff9a90;
+    --destructive-foreground: #3a0b07;
+    --success: #7fd6a8;
     --warning: oklch(0.8 0.15 78);
     --warning-foreground: oklch(0.18 0.03 78);
-    --observer: oklch(0.76 0.1 255);
-    --border: oklch(1 0 0 / 11%);
-    /* 3.3:1 on the card. */
-    --input: oklch(0.52 0.008 160);
-    --ring: oklch(0.76 0.1 160);
+    --observer: #a9c1ff;
+    --border: #2c3a33;
+    --input: #6d8077;
+    --ring: #7fd6a8;
     --series-1: #3987e5;
     --series-2: #d95926;
     --series-3: #199e70;
@@ -157,8 +207,11 @@
   body {
     @apply bg-background text-foreground;
     }
+  h1, h2, h3 {
+    text-wrap: balance;
+    }
   ::selection {
-    background-color: color-mix(in oklch, var(--primary) 28%, transparent);
+    background-color: color-mix(in oklch, var(--call) 55%, transparent);
     }
   /* Keyboard focus on anything that does not draw its own: links, summaries, native fields. */
   :focus-visible {

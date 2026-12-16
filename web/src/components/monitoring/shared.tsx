@@ -1,4 +1,4 @@
-import { CircleCheckIcon } from "lucide-react";
+import { CircleCheckIcon, CircleDashedIcon, CircleXIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -50,7 +50,7 @@ export function useAlertText() {
 /** A label and its value on one line of a details list. */
 export function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex items-baseline justify-between gap-3 py-1", className)}>
+    <div className={cn("flex items-center justify-between gap-4 border-t py-2", className)}>
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-right">{children}</dd>
     </div>
@@ -78,6 +78,33 @@ export function QueryState({ pending, error }: { pending: boolean; error: unknow
     <Alert variant="destructive">
       <AlertDescription>{errorText(error)}</AlertDescription>
     </Alert>
+  );
+}
+
+const STATES = {
+  ok: { icon: CircleCheckIcon, className: "text-success" },
+  warning: { icon: TriangleAlertIcon, className: "text-foreground" },
+  bad: { icon: CircleXIcon, className: "text-destructive" },
+  unknown: { icon: CircleDashedIcon, className: "text-muted-foreground" },
+} as const;
+
+/** A state in words, with an icon of its own: never the colour alone. */
+export function State({ state, children }: { state: keyof typeof STATES; children: ReactNode }) {
+  const { icon: Icon, className } = STATES[state];
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 text-sm font-semibold", className)}>
+      {state === "warning" ? <QuietMark icon={Icon} /> : <Icon aria-hidden className="size-4 shrink-0" />}
+      {children}
+    </span>
+  );
+}
+
+/** The yellow mark of what waits, small enough for a line of a table. */
+export function QuietMark({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span className="grid size-5 shrink-0 place-items-center rounded-sm bg-call text-call-foreground">
+      <Icon aria-hidden className="size-3.5" />
+    </span>
   );
 }
 

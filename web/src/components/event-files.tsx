@@ -163,9 +163,9 @@ export function ColumnPackages({ from, group }: { from: EventPackages; /** Null 
         )
       }
     >
-      <div className="px-3">
+      <div>
         {!own || own.packages.length === 0 ? (
-          <p className="py-2.5 text-sm text-muted-foreground">{own ? t("events.page.files.none") : t("common.loading")}</p>
+          <p className="pb-2 text-sm text-muted-foreground">{own ? t("events.page.files.none") : t("common.loading")}</p>
         ) : (
           <PackageList packages={own.packages} from={from} />
         )}

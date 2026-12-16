@@ -24,9 +24,9 @@ function stored(): Theme {
 
 let current: Theme = stored();
 
-// The page background of each theme (`--background` in index.css), for the browser's own
+// The bar at the top of the page in each theme (`--rail` in index.css), for the browser's own
 // bars on a phone. Read by public/theme-init.js too: keep the values the same.
-const CHROME = { light: "#f9fafa", dark: "#0d0f0e" };
+const CHROME = { light: "#123f2b", dark: "#0b2c1e" };
 
 function render() {
   const root = document.documentElement;

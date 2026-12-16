@@ -12,7 +12,7 @@ export function SiteFooter() {
   const { t } = useTranslation();
   const version = usePublicConfig().data?.version;
   return (
-    <footer className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 py-6 text-xs text-muted-foreground">
+    <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 py-6 text-xs text-muted-foreground">
       <a href={TEAMTAK_URL} target="_blank" rel="noopener" className={linkClass}>
         {t("footer.poweredBy")}
       </a>

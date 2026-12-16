@@ -13,7 +13,6 @@ import {
   Trash2Icon,
   Undo2Icon,
   UserMinusIcon,
-  UsersIcon,
 } from "lucide-react";
 import { Children, useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +21,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ColumnPackages, OrphanedPackages, type EventPackages } from "@/components/event-files";
 import { SubCard } from "@/components/sub-card";
+import { TeamMark } from "@/components/team-mark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -670,9 +670,9 @@ function TeamLine({
   return (
     <li className="py-2">
       <div className="flex items-start gap-2">
-        <UsersIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <TeamMark name={team.name} className="mr-1 size-7" />
         <div className="min-w-0 flex-1">
-          <p className={`flex flex-wrap items-center gap-x-1.5 text-sm font-medium ${waiting ? "text-muted-foreground" : ""}`}>
+          <p className={`flex flex-wrap items-center gap-x-1.5 text-sm font-bold ${waiting ? "text-muted-foreground" : ""}`}>
             <span className="wrap-anywhere">{team.name}</span>
             {team.own && (
               <Badge variant="secondary" className="font-normal">
@@ -701,7 +701,7 @@ function TeamLine({
         )}
       </div>
       {expandable && (
-        <div className="pl-6">
+        <div className="pl-10">
           <button
             type="button"
             className="mt-1 -ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 text-left text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
@@ -772,7 +772,7 @@ function TeamsSubCard({ empty, children }: { empty: string; children: ReactNode[
   const { t } = useTranslation();
   return (
     <SubCard title={t("events.board.teams")}>
-      {children.length === 0 ? <p className="px-3 py-2.5 text-sm text-muted-foreground">{empty}</p> : <ul className="divide-y px-3">{children}</ul>}
+      {children.length === 0 ? <p className="pb-2 text-sm text-muted-foreground">{empty}</p> : <ul className="divide-y">{children}</ul>}
     </SubCard>
   );
 }
@@ -785,10 +785,10 @@ function TeamsSubCard({ empty, children }: { empty: string; children: ReactNode[
 function GroupCard({ group, first, actions, packages, children }: { group: EventGroup; /** Where the teams nobody placed are. */ first: boolean; actions?: ReactNode; packages?: ReactNode; children: ReactNode[] }) {
   const { t } = useTranslation();
   return (
-    <section className={`mb-3 grid min-w-0 grid-rows-subgrid rounded-lg border bg-muted/40 ${packages ? "row-span-3" : "row-span-2"}`}>
-      <header className="flex items-start gap-2 px-3 py-2">
+    <section className={`mb-3 grid min-w-0 grid-rows-subgrid rounded-lg bg-card px-4 pb-3 sm:px-5 ${packages ? "row-span-3" : "row-span-2"}`}>
+      <header className="flex items-start gap-2 pt-4 pb-3">
         <div className="min-w-0 flex-1 space-y-0.5">
-          <h3 className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+          <h3 className="flex flex-wrap items-center gap-1.5 text-lg leading-tight font-extrabold tracking-tight">
             <span className="wrap-anywhere">{group.name}</span>
             {first && (
               <Badge variant="outline" className="font-normal text-muted-foreground">
@@ -802,10 +802,10 @@ function GroupCard({ group, first, actions, packages, children }: { group: Event
         </div>
         {actions && <div className="-mr-1 flex shrink-0 gap-0.5">{actions}</div>}
       </header>
-      <div className="mx-2 mb-2 grid">
+      <div className="grid">
         <TeamsSubCard empty={t("events.board.emptyGroup")}>{children}</TeamsSubCard>
       </div>
-      {packages && <div className="mx-2 mb-2 grid">{packages}</div>}
+      {packages && <div className="grid">{packages}</div>}
     </section>
   );
 }
@@ -817,10 +817,10 @@ function GroupCard({ group, first, actions, packages, children }: { group: Event
 function ObserversCard({ channel, packages, rules, children }: { channel: string | null; packages?: ReactNode; /** What an observer is and may do. */ rules?: ReactNode; children: ReactNode[] }) {
   const { t } = useTranslation();
   return (
-    <section className="min-w-0 rounded-lg border border-observer/40 bg-observer/8">
-      <header className="space-y-0.5 px-3 py-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-          <EyeIcon className="size-4 text-observer" />
+    <section className="min-w-0 rounded-lg bg-[color-mix(in_oklch,var(--observer)_11%,var(--card))] px-4 pb-3 sm:px-5 [--border:color-mix(in_oklch,var(--observer)_28%,var(--card))]">
+      <header className="space-y-0.5 pt-4 pb-3">
+        <h3 className="flex items-center gap-2 text-lg leading-tight font-extrabold tracking-tight text-observer">
+          <EyeIcon aria-hidden className="size-5" />
           {t("events.groups.option.observers")}
         </h3>
         <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
@@ -832,17 +832,17 @@ function ObserversCard({ channel, packages, rules, children }: { channel: string
           )}
         </div>
       </header>
-      <div className={`mx-2 mb-2 grid gap-2 ${packages ? "md:grid-cols-2" : ""}`}>
+      <div className={`grid gap-x-6 ${packages ? "md:grid-cols-2" : ""}`}>
         <TeamsSubCard empty={t("events.board.emptyObservers")}>{children}</TeamsSubCard>
         {packages}
       </div>
-      {rules && <div className="space-y-3 px-3 pt-1 pb-3">{rules}</div>}
+      {rules && <div className="space-y-3 border-t pt-3">{rules}</div>}
     </section>
   );
 }
 
 /**
- * The groups of an event, two on a line, each with its channel and who plays in it, and the
+ * The groups of an event, two on a line, three on a wide screen, each with its channel and who plays in it, and the
  * observers under them: who sees whom, read at a glance. For those who run the event, each line
  * has a button that moves the team or the access, a team opens on its accesses, to place one
  * apart from it, and each card has its data packages; the same board, without the buttons nor
@@ -969,7 +969,7 @@ export function EventBoard({
   return (
     <div className="flex flex-col gap-3">
       {/* The space between two rows is the margin of the cards: a row gap would open inside them, between the lines they share. */}
-      <div className={`-mb-3 grid gap-x-3 ${groups.length > 1 ? "md:grid-cols-2" : ""}`}>
+      <div className={`-mb-3 grid gap-x-3 ${groups.length > 1 ? "md:grid-cols-2" : ""} ${groups.length > 2 ? "2xl:grid-cols-3" : ""}`}>
         {groups.map((group, index) => (
           <GroupCard
             key={group.id}

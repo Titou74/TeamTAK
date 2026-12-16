@@ -4,8 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-import { Brand } from "@/components/app-shell";
-import { LanguageSwitcher } from "@/components/language-switcher";
+import { BrandBar } from "@/components/app-shell";
 import { SiteFooter } from "@/components/site-footer";
 import { TermsLink } from "@/components/terms";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -121,10 +120,7 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-4">
-        <Brand />
-        <LanguageSwitcher />
-      </header>
+      <BrandBar />
       <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4 pb-8">
         {/* Which server this is, when an organisation runs several. */}
         {serverName && (

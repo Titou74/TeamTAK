@@ -51,7 +51,7 @@
   },
   "event_access_placement": {
     "observer": "Il est maintenant observateur : pendant l'événement, il voit toutes les équipes de l'événement et aucune d'elles ne le voit. Votre équipe le voit toujours sur le canal de l'équipe, sauf si la personne coupe ce canal sur son appareil (dans ATAK : outil Channels). Avant et après l'événement, c'est un accès ordinaire de votre équipe.",
-    "group": "Il joue maintenant dans le groupe « {{group}} » (canal {{channel}}), quel que soit le groupe de votre équipe : pendant l'événement, il voit les équipes de ce groupe et elles le voient.",
+    "group": "Il est désormais rattaché au groupe « {{group}} » (canal {{channel}}), quel que soit le groupe de votre équipe : pendant l'événement, il voit les équipes de ce groupe et elles le voient.",
     "with_team": "Il suit de nouveau votre équipe : dans l'événement, il est là où se trouve votre équipe."
   },
   "event_invitation": {

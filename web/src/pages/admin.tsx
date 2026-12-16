@@ -13,6 +13,7 @@ import {
   RefreshCwIcon,
   SettingsIcon,
   Trash2Icon,
+  UsersIcon,
   XIcon,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -25,6 +26,7 @@ import { ModeBadge, StatusBadge, VirtualBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CreateEventDialog, EventListItem, useEventClock, type Reload } from "@/components/events-section";
 import { MapCatalogueTab } from "@/components/map-catalogue";
+import { TeamMark } from "@/components/team-mark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { WaitingCount, WaitingMark } from "@/components/waiting-list";
 import { currentLanguage } from "@/i18n";
 import { api } from "@/lib/api";
 import { formatDate, formatDateTime, formatNumber, formatRelative } from "@/lib/format";
@@ -66,7 +69,8 @@ function RequestCard({ team, defaults, reload }: { team: AdminTeam; defaults: Ad
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
+        <CardTitle className="flex flex-wrap items-center gap-3">
+          <WaitingMark icon={UsersIcon} tone="call" />
           {team.name}
           <ModeBadge mode={team.mode} />
         </CardTitle>
@@ -80,8 +84,8 @@ function RequestCard({ team, defaults, reload }: { team: AdminTeam; defaults: Ad
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {team.request_message && <blockquote className="border-l-2 pl-3 text-sm text-muted-foreground">{team.request_message}</blockquote>}
-        <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
+        {team.request_message && <blockquote className="rounded-md bg-muted px-3.5 py-2.5 text-sm">{team.request_message}</blockquote>}
+        <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
           <div className="space-y-1.5">
             <Label htmlFor={`cap-${team.id}`}>{t("admin.memberCap")}</Label>
             <Input
@@ -137,10 +141,15 @@ function TeamRow({ team, defaults, reload }: { team: AdminTeam; defaults: AdminT
   return (
     <TableRow>
       <TableCell>
-        <Link to={`/teams/${team.id}`} className="font-medium hover:underline">
-          {team.name}
-        </Link>
-        <div className="text-xs text-muted-foreground">{team.is_virtual ? t("admin.teams.virtual.noAccount") : team.requester_email}</div>
+        <div className="flex items-center gap-2.5">
+          <TeamMark name={team.name} className="size-7" />
+          <div>
+            <Link to={`/teams/${team.id}`} className="font-bold hover:underline">
+              {team.name}
+            </Link>
+            <div className="text-xs text-muted-foreground">{team.is_virtual ? t("admin.teams.virtual.noAccount") : team.requester_email}</div>
+          </div>
+        </div>
       </TableCell>
       <TableCell>
         <StatusBadge status={team.status} />
@@ -171,7 +180,7 @@ function TeamRow({ team, defaults, reload }: { team: AdminTeam; defaults: AdminT
               max={defaults.max_member_cap}
               value={cap}
               onChange={(e) => setCap(e.target.value)}
-              className="h-7 w-16"
+              className="h-8 w-18"
               aria-label={t("admin.memberCapFor", { team: team.name })}
             />
             {capChanged && (
@@ -287,7 +296,7 @@ function PolicySummary() {
   const config = usePublicConfig().data;
   if (!config) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card p-3 text-sm">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-card px-4 py-3 text-sm">
       <span>{config.invitation_only ? t("admin.policy.signupsInvitation") : t("admin.policy.signupsOpen")}</span>
       <span>{config.team_approval ? t("admin.policy.approvalOn") : t("admin.policy.approvalOff")}</span>
       <Link to="/monitoring?tab=settings" className="ml-auto inline-flex items-center gap-1 font-medium text-primary hover:underline">
@@ -320,7 +329,7 @@ function TeamsTab() {
     <div className="space-y-8">
       <PolicySummary />
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">{t("admin.requests.title", { count: pending.length })}</h2>
+        <h2 className="text-xl font-extrabold tracking-tight">{t("admin.requests.title", { count: pending.length })}</h2>
         {pending.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("admin.requests.none")}</p>
         ) : (
@@ -329,7 +338,7 @@ function TeamsTab() {
       </section>
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">{t("admin.teams.title")}</h2>
+          <h2 className="text-xl font-extrabold tracking-tight">{t("admin.teams.title")}</h2>
           <Button variant="outline" onClick={() => setCreatingVirtual(true)}>
             <KeyRoundIcon />
             {t("admin.teams.virtual.open")}
@@ -627,8 +636,8 @@ function AccountsTab({ me }: { me: Me }) {
 function Reachable({ ok, label }: { ok: boolean; label: string }) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center gap-2 rounded-lg border bg-card p-3 text-sm">
-      {ok ? <CircleCheckIcon className="size-4 text-primary" /> : <CircleAlertIcon className="size-4 text-destructive" />}
+    <div className="flex items-center gap-2 rounded-lg bg-card p-4 text-sm">
+      {ok ? <CircleCheckIcon className="size-4 text-success" /> : <CircleAlertIcon className="size-4 text-destructive" />}
       <span className="flex-1 font-medium">{label}</span>
       <span className={ok ? "text-muted-foreground" : "text-destructive"}>{ok ? t("admin.sync.reachable") : t("admin.sync.unreachable")}</span>
     </div>
@@ -765,30 +774,35 @@ export function AdminPage({ me }: { me: Me }) {
   // The tab open is in the address: a page that leads back here (an event's) reopens it.
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "teams";
+  const teams = useQuery({ queryKey: ["admin", "teams"], queryFn: api.adminTeams });
+  const requests = teams.data?.teams.filter((team) => team.status === "pending").length ?? 0;
   return (
     <>
       <PageHeader title={t("admin.title")} description={t("admin.description")} />
       <Tabs value={tab} onValueChange={(next) => setParams(next === "teams" ? {} : { tab: String(next) }, { replace: true })}>
         <TabsList>
-          <TabsTrigger value="teams">{t("admin.tabs.teams")}</TabsTrigger>
+          <TabsTrigger value="teams">
+            {t("admin.tabs.teams")}
+            {requests > 0 && <WaitingCount count={requests} label={t("nav.requests", { count: requests })} />}
+          </TabsTrigger>
           <TabsTrigger value="events">{t("admin.tabs.events")}</TabsTrigger>
           <TabsTrigger value="maps">{t("admin.tabs.maps")}</TabsTrigger>
           <TabsTrigger value="accounts">{t("admin.tabs.accounts")}</TabsTrigger>
           <TabsTrigger value="sync">{t("admin.tabs.sync")}</TabsTrigger>
         </TabsList>
-        <TabsContent value="teams" className="pt-4">
+        <TabsContent value="teams" className="pt-5">
           <TeamsTab />
         </TabsContent>
-        <TabsContent value="events" className="pt-4">
+        <TabsContent value="events" className="pt-5">
           <EventsTab />
         </TabsContent>
-        <TabsContent value="maps" className="pt-4">
+        <TabsContent value="maps" className="pt-5">
           <MapCatalogueTab />
         </TabsContent>
-        <TabsContent value="accounts" className="pt-4">
+        <TabsContent value="accounts" className="pt-5">
           <AccountsTab me={me} />
         </TabsContent>
-        <TabsContent value="sync" className="pt-4">
+        <TabsContent value="sync" className="pt-5">
           <SyncTab />
         </TabsContent>
       </Tabs>

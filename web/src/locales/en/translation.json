@@ -24,7 +24,15 @@
     "takAdmin": "TAK Server",
     "takAdminHint": "TAK Server's own administration, opens in a new tab",
     "openAlerts_one": "{{count}} open alert",
-    "openAlerts_other": "{{count}} open alerts"
+    "openAlerts_other": "{{count}} open alerts",
+    "home": "Home",
+    "platform": "Platform",
+    "adminShort": "Admin",
+    "teamsShort": "Teams",
+    "waiting_one": "{{count}} item awaiting your action",
+    "waiting_other": "{{count}} items awaiting your action",
+    "requests_one": "{{count}} team request to review",
+    "requests_other": "{{count}} team requests to review"
   },
   "footer": {
     "poweredBy": "Powered by TeamTAK",
@@ -66,8 +74,6 @@
   "home": {
     "title": "My teams",
     "description": "A team is a group on the TAK server: its members see each other, and nobody else sees them, except the teams it shares an event with, for the duration of that event.",
-    "eventInvitations_one": "{{count}} event invitation",
-    "eventInvitations_other": "{{count}} event invitations",
     "empty": {
       "title": "You are not in a team yet",
       "description": "Without a team, an account has no access to the TAK server. There are two ways to get one:",
@@ -76,15 +82,13 @@
       "create": "You create a new team: it is active at once, and you become its leader."
     },
     "invitations": {
-      "title": "Invitations",
-      "text": "{{inviter}} invites you to join the team {{team}}.",
       "accept": "Join",
       "decline": "Decline",
       "joined": "You are now a member of {{team}}."
     },
     "request": {
-      "open": "Request a team",
-      "title": "Request a team",
+      "open": "Request the creation of a team",
+      "title": "Request the creation of a team",
       "description": "An administrator reviews each request. Once it is approved, you invite the members yourself.",
       "name": "Team name",
       "nameHelp": "It also names the team's channel in ATAK and iTAK.",
@@ -99,7 +103,39 @@
       "description": "Your team is active at once and you are its leader: you invite the members yourself.",
       "submit": "Create the team",
       "created": "{{team}} is created."
-    }
+    },
+    "todo": {
+      "title": "To do",
+      "none": "Nothing requires your attention.",
+      "more_one": "Show {{count}} more",
+      "more_other": "Show {{count}} more",
+      "less": "Show fewer",
+      "seeAlert": "View the alert",
+      "teamInvitation": "Invitation to join the team {{team}}",
+      "invitedBy": "Invitation sent by {{inviter}}",
+      "eventInvitation": "{{host}} invites {{team}} to an event",
+      "answer": "Respond",
+      "teamRequest": "{{team}} is awaiting your approval",
+      "review": "Review",
+      "ownAccess": "You do not have access to {{team}} yet",
+      "ownAccessText": "Until it is created, none of your devices can connect.",
+      "sharedAccess": "{{team}} does not have its TAK access yet",
+      "sharedAccessText": "Until it is created, none of its devices can connect.",
+      "memberAccess_one": "{{name}} does not have access yet",
+      "memberAccess_other": "{{count}} members of {{team}} do not have access yet",
+      "memberAccessText": "Member of {{team}}: no device can connect yet.",
+      "createAccess_one": "Create the access",
+      "createAccess_other": "Create the accesses"
+    },
+    "now": {
+      "running": "In progress",
+      "scheduled": "Next event",
+      "group": "{{team}} is assigned to the group <b>{{group}}</b>",
+      "observes": "{{team}} observes this event",
+      "emptyGroup": "No team yet"
+    },
+    "members_one": "{{count}} member",
+    "members_other": "{{count}} members"
   },
   "status": {
     "pending": "Waiting for approval",
@@ -162,7 +198,6 @@
       }
     },
     "access": {
-      "title": "Access to the TAK server",
       "sharedTitle": "Team access — {{team}}",
       "sharedNotReady": "The team leader has not created the team access yet.",
       "mine": "My access",
@@ -177,7 +212,14 @@
       "externalLabel": "External access for",
       "externalPlaceholder": "Name of the person or partner",
       "externalAdd": "Add an external access",
-      "externalHelp": "For someone who has no account on this platform. They connect to the team's channel like any member."
+      "externalHelp": "For someone who has no account on this platform. They connect to the team's channel like any member.",
+      "connected_one": "{{count}} device connected",
+      "connected_other": "{{count}} devices connected",
+      "othersTitle": "The team's accesses",
+      "externalsTitle": "External accesses",
+      "othersNone": "No other access for the moment.",
+      "externalSubmit": "Add",
+      "about": "How it works: {{mode}}"
     },
     "members": {
       "title": "Members",
@@ -219,7 +261,12 @@
       "deleteConfirmTitle": "Delete {{team}}?",
       "deleteConfirmText": "Every TAK access of the team is revoked and its devices are disconnected. This cannot be undone.",
       "deleted": "{{team}} was deleted."
-    }
+    },
+    "youAre": {
+      "leader": "You are the team leader",
+      "member": "You are a member"
+    },
+    "channelLabel": "TAK channel"
   },
   "access": {
     "description": "Three ways to set up ATAK or iTAK. The zip never contains a callsign, a team colour or a role: the device keeps its own.",
@@ -437,14 +484,15 @@
       "label": "Placed in"
     },
     "standing": {
-      "group": "Group in this event:",
       "observesOwn": "Observers: your team's devices receive every channel of the event.",
       "observes": "Observers: the team's devices receive every channel of the event.",
       "accesses": "Accesses placed apart from the team:",
       "accessGroup": "group “{{group}}”, channel",
       "accessObserver": "observer: every channel of the event",
       "observerChannel": "Observers' channel:",
-      "observerChannelHelp": "read-only. The data packages meant for the observers alone arrive there; nobody is seen through it."
+      "observerChannelHelp": "read-only. The data packages meant for the observers alone arrive there; nobody is seen through it.",
+      "observing": "{{team}} observes this event",
+      "taking": "{{team}} takes part in this event"
     },
     "observer": {
       "summary": "While the event runs, an observer sees every group of the event and stays invisible on their maps and in their chat. Its own team still sees it on the team's channel, unless the person switches that channel off on the device.",
@@ -515,7 +563,7 @@
       },
       "streams": {
         "title": "Video streams",
-        "help": "A stream is listed in ATAK to the group its team plays in. Show it to every group when everyone needs it (a drone over the whole area); its addresses do not change.",
+        "help": "A stream is listed in ATAK to the group its team is assigned to. Show it to every group when everyone needs it (a drone over the whole area); its addresses do not change.",
         "byTeam": "by {{team}}",
         "listedTo": "Listed to:",
         "everyGroup": "every group",
@@ -571,13 +619,9 @@
     "page": {
       "backAdmin": "Administration · events",
       "notFound": "This event does not exist, or your team is no longer concerned by it.",
-      "when": "When",
-      "place": "Your team in this event",
       "placeIfAccepted": "Your team, if it accepts",
       "rights": {
-        "titleManage": "You run this event",
         "titleRead": "Read only",
-        "manage": "You can change its dates, its groups, the teams that take part and where each stands, and its maps.",
         "ended": "This event has ended: nothing about it can change any more.",
         "cancelled": "This event was cancelled: nothing about it can change any more.",
         "adminWatch": "{{host}} runs this event: only its leaders change it. As an administrator, you can cancel it.",
@@ -591,9 +635,10 @@
       "board": {
         "title": "Groups and teams",
         "description": "The teams of a group see each other and do not see the other groups. Observers see every group and are seen by none.",
-        "descriptionOwn": "Your team's group and who plays in it with you. The other groups of the event, if there are any, are not shown to you.",
+        "descriptionOwn": "Your team's group and the teams assigned to it with yours. The other groups of the event, if there are any, are not shown to you.",
         "notTakingPart": "Not taking part:",
-        "help": "A team nobody placed is in the first group. “Move” takes a team to another group, with the accesses that follow it; an access placed apart stays where it is. To place a single access, open the accesses under its team. Groups and places can change before and during the event."
+        "help": "A team nobody placed is in the first group. “Move” takes a team to another group, with the accesses that follow it; an access placed apart stays where it is. To place a single access, open the accesses under its team. Groups and places can change before and during the event.",
+        "titleOwn": "Teams of your group"
       },
       "add": {
         "team": "Team",
@@ -663,6 +708,16 @@
         "withTeam": "Back with {{team}}"
       },
       "observerChannel": "Channel of their data packages:"
+    },
+    "deadline": {
+      "today": {
+        "running": "Ends at {{when}}",
+        "scheduled": "Starts at {{when}}"
+      },
+      "later": {
+        "running": "Ends {{when}}",
+        "scheduled": "Starts {{when}}"
+      }
     }
   },
   "video": {
@@ -698,7 +753,7 @@
       "channel": "Channel",
       "submit": "Declare",
       "help": "The name ATAK shows. It also gives the end of the stream's address (drone-1). Each stream gets its own keys: to publish, and to watch.",
-      "eventHelp": "For an event, TAK Server lists the stream to the group your team plays in, and the organisers can show it to every group. Its addresses stay the same if the team changes group.",
+      "eventHelp": "For an event, TAK Server lists the stream to the group your team is assigned to, and the organisers can show it to every group. Its addresses stay the same if the team changes group.",
       "eventHelpObserver": "Your team observes this event: TAK Server lists the stream to every group of the event.",
       "pendingSync": "The stream is declared, but TAK Server could not be told yet: it will appear in ATAK within a minute."
     },
@@ -1184,11 +1239,11 @@
       "cloudtak": "CloudTAK's access to TAK Server",
       "enrollment": "the enrollment port (8446)",
       "web": "the website (Let's Encrypt)"
-    }
+    },
+    "howTitle": "How alerts are announced"
   },
   "monitoring": {
     "title": "Monitoring",
-    "description": "The server, the services, TAK Server, certificates and backups, as the platform last saw them.",
     "lastLook": "Last look: {{when}}",
     "lookNow": "Look now",
     "starting": "The platform has just started: its first look is in progress. This page fills in by itself in a few seconds.",
@@ -1198,7 +1253,9 @@
       "devices": "Connected devices",
       "backups": "Backups",
       "audit": "Audit log",
-      "settings": "Settings"
+      "settings": "Settings",
+      "services": "Services",
+      "history": "History"
     },
     "agent": {
       "disabledTitle": "This platform runs without its host agent",
@@ -1220,14 +1277,16 @@
       "clock": "Clock",
       "clockOk": "synchronised",
       "clockOff": "not synchronised",
-      "disks": "Disks",
       "disk": {
         "root": "System",
         "docker": "Docker data",
         "data": "Platform data",
         "backups": "Backups"
       },
-      "alsoHolds": "also holds: {{list}}"
+      "alsoHolds": "also holds: {{list}}",
+      "system": "System",
+      "diskNamed": "Disk: {{name}}",
+      "seeHistory": "View the history"
     },
     "updates": {
       "title": "System updates",
@@ -1248,12 +1307,10 @@
     },
     "services": {
       "title": "Services",
-      "description": "The containers of this platform, and nothing else that runs on the same server.",
       "dockerError": "Docker did not answer the agent",
       "columns": {
         "service": "Service",
         "state": "State",
-        "usage": "Usage",
         "image": "Image"
       },
       "usage": {
@@ -1293,7 +1350,6 @@
       "updateHelpTitle": "What “newer image” means, and how to update",
       "updateHelp": "Every image is pinned. For an image pulled by its tag (Caddy, PostgreSQL, the mail catcher, the video server), “newer” means the registry now serves another image under the same tag: a patch release or a rebuild. The directory's image is pinned to one exact build on purpose; a newer build is shown for information, and moving to it is a change of the Compose file to test first. The images built on this server follow the TAK Server version and this repository. Registries are asked twice a day at most. The platform never pulls an image by itself: when a newer one is available, the “Update” button of the service pulls it and re-creates that service alone, its data kept. For all of them at once, over SSH (the last command removes the images the pull replaced):",
       "updateCommandLabel": "the command that updates the images",
-      "updateAvailable": "A newer image is available for at least one service.",
       "updateImage": "Update",
       "updateImageTitle": "Update the image of {{service}}?",
       "updateImageText": "The image the registry now serves as {{image}} is pulled, then the service is re-created from it. Its data stays in place. This can take a few minutes; nothing is touched if the pull fails.",
@@ -1320,7 +1376,42 @@
         "cloudtak-store": "The files kept by CloudTAK cannot be opened for a few seconds. TAK clients are not affected."
       },
       "restarted": "{{service}} was restarted.",
-      "restartAccepted": "{{service}} is restarting: this page may stop answering for a moment."
+      "restartAccepted": "{{service}} is restarting: this page may stop answering for a moment.",
+      "see": "View the services",
+      "newerImage": "A newer image of {{service}} is available",
+      "running_one": "{{running}} of {{count}} running",
+      "running_other": "{{running}} of {{count}} running",
+      "group": {
+        "teamtak": {
+          "title": "TeamTAK",
+          "text": "Developed by the TeamTAK project and built on this server."
+        },
+        "imported": {
+          "title": "Imported components",
+          "text": "Software from other projects, including TAK Server."
+        },
+        "cloudtak": {
+          "title": "CloudTAK",
+          "text": "The TAK client that runs in the browser."
+        }
+      },
+      "role": {
+        "app": "Website and management of the teams",
+        "agent": "Monitoring of the server and backups",
+        "takserver": "TAK Server",
+        "takserver-db": "TAK Server's database",
+        "postgres": "TeamTAK's database",
+        "openldap": "Directory of the TAK accesses",
+        "caddy": "Secure web access (HTTPS)",
+        "mediamtx": "Video server",
+        "mailpit": "Catches the e-mails (local mode)",
+        "cloudtak": "Application",
+        "cloudtak-tiles": "Map tiles",
+        "cloudtak-events": "Import of files",
+        "cloudtak-retention": "Nightly cleaning",
+        "cloudtak-db": "Database",
+        "cloudtak-store": "File storage"
+      }
     },
     "tak": {
       "title": "TAK Server",
@@ -1357,7 +1448,7 @@
       "zipTitle": "A ZIP of TAK Server {{version}} is at the root of the repository",
       "zipText": "The upgrade can be run. It takes a backup first, builds the new images, and restarts TAK Server. Read “Upgrading TAK Server” in the README before; over SSH:",
       "upgradeLabel": "the upgrade command",
-      "versionHelp": "tak.gov cannot be asked automatically: the latest version is the one written in tak-server-version.txt on github.com/{{repository}}, read twice a day and by “Check again” under “TeamTAK version”. If you see a newer one on tak.gov first, record it in the settings. An alert says when it is newer than the installed one. A ZIP of a newer version placed at the root of the repository is noticed by itself.",
+      "versionHelp": "tak.gov cannot be asked automatically: the latest version is the one written in tak-server-version.txt on github.com/{{repository}}, read twice a day and by “Check for updates” in the Services tab. If you see a newer one on tak.gov first, record it in the settings. An alert says when it is newer than the installed one. A ZIP of a newer version placed at the root of the repository is noticed by itself.",
       "versionHelpOff": "tak.gov cannot be asked automatically, and GitHub is not asked either (RELEASE_REPOSITORY=off). When you see a newer version on tak.gov, record it in the settings: this page and an alert will then say so. A ZIP of a newer version placed at the root of the repository is noticed by itself.",
       "unidentified_one": "{{count}} session without a channel",
       "unidentified_other": "{{count}} sessions without a channel"
@@ -1386,7 +1477,7 @@
       "ready": "Working · version {{version}}",
       "notReady": "Not ready",
       "address": "Address",
-      "help": "People reach it from the menu at the top or from their team's page, and sign in with one of the team's accesses. TeamTAK configures it by itself and looks at it every minute."
+      "help": "It is reached from the menu or from a team's page, and people sign in with one of the team's accesses. TeamTAK configures it by itself and checks it every minute."
     },
     "certs": {
       "title": "Certificates",
@@ -1446,10 +1537,6 @@
       "mailFailuresValue": "{{hour}} in the last hour, {{day}} in 24 hours"
     },
     "release": {
-      "title": "TeamTAK version",
-      "installed": "Installed",
-      "latest": "Latest on GitHub",
-      "checked": "Last asked",
       "off": "not looked for (RELEASE_REPOSITORY=off)",
       "unknown": "not known yet",
       "none": "none published yet",
@@ -1457,10 +1544,15 @@
       "updateText": "Read what it changes, then update over SSH from the root of the repository: the command below takes a backup, gets the new version and applies it (“Updating TeamTAK” in the README).",
       "notes": "Release notes",
       "commandLabel": "the update command",
-      "help": "GitHub (github.com/{{repository}}) is asked twice a day for the latest release and the latest TAK Server, every hour while it does not know the installed one yet; “Check again” asks it at once. An alert says when a newer one is published. Nothing is updated from the web UI.",
-      "checkAgain": "Check again",
+      "help": "GitHub (github.com/{{repository}}) is asked twice a day for the latest release and the latest TAK Server, every hour while it does not know the installed one yet; “Check for updates” asks it at once. An alert says when a newer one is published. Nothing is updated from the web UI.",
+      "checkAgain": "Check for updates",
       "noNewer": "No newer release on GitHub.",
-      "checkFailed": "GitHub did not answer; the reason is shown under the version."
+      "checkFailed": "GitHub did not answer; the reason is shown under the version.",
+      "upToDate": "Up to date",
+      "installedIs": "Installed version: {{version}}",
+      "latestIs": "Latest version published on GitHub: {{version}} ({{date}})",
+      "checkedWhen": "Checked {{when}}",
+      "about": "How TeamTAK looks for new versions"
     },
     "letsencrypt": {
       "noCertificate": "The enrollment port waits for a Let's Encrypt certificate: Caddy has none yet.",
@@ -1529,8 +1621,11 @@
       "chartLabel": "Chart: {{title}}. Arrow keys show each measure, + zooms in, − zooms out.",
       "peak": "highest: {{value}} ({{when}})",
       "noData": "no measure",
-      "empty": "The history starts a minute after the platform's first start."
-    }
+      "empty": "The history starts a minute after the platform's first start.",
+      "off": "The host agent is disabled: nothing is measured."
+    },
+    "updatesWaiting_one": "{{count}} update to make",
+    "updatesWaiting_other": "{{count}} updates to make"
   },
   "devices": {
     "title_one": "{{count}} connected device",

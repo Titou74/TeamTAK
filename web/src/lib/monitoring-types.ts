@@ -16,13 +16,6 @@ export interface Alert {
   resolved_at: string | null;
 }
 
-export interface AlertsSummary {
-  open: number;
-  critical: number;
-  warning: number;
-  low: number;
-}
-
 export interface Disk {
   name: string;
   also: string[];

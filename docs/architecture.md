@@ -456,7 +456,7 @@ enrolls a certificate for that username, as a phone does: TeamTAK lists it among
 certificates and devices. Nothing of this goes through TeamTAK; the audit log records who was shown the
 credentials.
 
-**CloudTAK** is also in the menu at the top, for everybody signed in. No access is chosen there, so it
+**CloudTAK** is also in the menu, for everybody signed in. No access is chosen there, so it
 opens a dialog first: CloudTAK asks for the username and password of a TAK access, not for the TeamTAK
 account, which has no password, and this is the way to them. From an access, where they are on screen,
 the button opens CloudTAK at once.
