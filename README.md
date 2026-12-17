@@ -288,8 +288,10 @@ be rebuilt.
 ### If the install stops
 
 The script says which step failed and prints the end of the relevant log. Fix the cause and run the
-same command again: it resumes from what already exists. If login codes do not arrive, the rescue
-command prints one without e-mail:
+same command again: it resumes from what already exists. The administrator and their one-time login
+code are only created by the first run, when it goes to its end. If it stopped before, if you missed
+the code or if login codes do not arrive, the rescue command creates the administrator and prints a
+code without e-mail:
 
 ```bash
 cd deploy && docker compose exec app teamtak grant-admin you@example.org
