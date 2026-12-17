@@ -16,6 +16,7 @@ import { currentLanguage } from "@/i18n";
 import { api, type Synced } from "@/lib/api";
 import { fileToBase64, saveBlob } from "@/lib/download";
 import { useErrorText, useNotifyError } from "@/lib/hooks";
+import { countryName, groupByRegion, isCountry, type NameRegion } from "@/lib/regions";
 import type { MapChannel, MapProblem, MapSource, MapTerms, MapUploadResult, Team } from "@/lib/types";
 
 /** What the provider of a map allows, with the explanation on hover. */
@@ -39,6 +40,42 @@ export function useProblemText() {
 function zoomText(source: MapSource): string {
   if (source.min_zoom === null && source.max_zoom === null) return "";
   return `z${source.min_zoom ?? 0}–${source.max_zoom ?? "?"}`;
+}
+
+/** Names a zone: a country by the browser, the world and the continents by the translations. */
+export function useRegionName(): NameRegion {
+  const { t } = useTranslation();
+  return (code) => (isCountry(code) ? countryName(code, currentLanguage()) : t(`maps.region.names.${code}`));
+}
+
+/**
+ * Maps under the name of the zone they cover: the world, the continents, then the countries. A
+ * team's own sources have no zone and come last, apart. `children` is one row.
+ */
+export function MapsByRegion<T extends { region: string | null; team_id?: string | null }>({ items, children }: { items: T[]; children: (item: T) => ReactNode }) {
+  const { t } = useTranslation();
+  const regionName = useRegionName();
+  const own = items.filter((item) => item.team_id);
+  const groups = groupByRegion(
+    items.filter((item) => !item.team_id),
+    regionName,
+    currentLanguage(),
+  ).map((group) => ({
+    key: group.code ?? "none",
+    name: group.code === null ? t("maps.region.none") : regionName(group.code),
+    items: group.items,
+  }));
+  if (own.length > 0) groups.push({ key: "own", name: t("maps.region.own"), items: own });
+  return (
+    <div className="space-y-4">
+      {groups.map((group) => (
+        <section key={group.key}>
+          <h4 className="border-b pb-1.5 text-sm font-semibold">{group.name}</h4>
+          <ul className="divide-y">{group.items.map(children)}</ul>
+        </section>
+      ))}
+    </div>
+  );
 }
 
 /** A map source in a list; `showOwner` names the team that added it. */
@@ -173,9 +210,7 @@ export function MapChooserDialog({
   const notifyError = useNotifyError();
   const [chosen, setChosen] = useState(() => new Set(selected));
   const [pending, setPending] = useState(false);
-  const sorted = [...catalogue].sort(
-    (a, b) => Number(a.team_id !== null) - Number(b.team_id !== null) || a.name.localeCompare(b.name, currentLanguage()),
-  );
+  const sorted = [...catalogue].sort((a, b) => a.name.localeCompare(b.name, currentLanguage()));
   const tooMany = chosen.size > perChannel;
 
   function toggle(id: string, on: boolean) {
@@ -211,27 +246,28 @@ export function MapChooserDialog({
         {sorted.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("maps.choose.emptyCatalogue")}</p>
         ) : (
-          <ul className="max-h-[50vh] divide-y overflow-y-auto">
-            {sorted.map((source) => (
-              <li key={source.id} className="flex items-center gap-2">
-                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2">
-                  <input type="checkbox" className="size-4" checked={chosen.has(source.id)} onChange={(e) => toggle(source.id, e.target.checked)} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{source.name}</span>
-                    <span className="block truncate font-mono text-xs text-muted-foreground">{source.host}</span>
-                  </span>
-                  {source.team_id && <Badge variant="outline">{t("maps.ownSource")}</Badge>}
-                  {source.broken && <Badge variant="destructive">{t("maps.broken.label")}</Badge>}
-                  <MapTermsBadge terms={source.terms} />
-                </label>
-                {source.team_id && onRemoveSource && (
-                  <Button variant="ghost" size="icon-sm" aria-label={t("maps.removeSource.action", { name: source.name })} onClick={() => onRemoveSource(source)}>
-                    <Trash2Icon />
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <div className="max-h-[50vh] overflow-y-auto">
+            <MapsByRegion items={sorted}>
+              {(source) => (
+                <li key={source.id} className="flex items-center gap-2">
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2">
+                    <input type="checkbox" className="size-4" checked={chosen.has(source.id)} onChange={(e) => toggle(source.id, e.target.checked)} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{source.name}</span>
+                      <span className="block truncate font-mono text-xs text-muted-foreground">{source.host}</span>
+                    </span>
+                    {source.broken && <Badge variant="destructive">{t("maps.broken.label")}</Badge>}
+                    <MapTermsBadge terms={source.terms} />
+                  </label>
+                  {source.team_id && onRemoveSource && (
+                    <Button variant="ghost" size="icon-sm" aria-label={t("maps.removeSource.action", { name: source.name })} onClick={() => onRemoveSource(source)}>
+                      <Trash2Icon />
+                    </Button>
+                  )}
+                </li>
+              )}
+            </MapsByRegion>
+          </div>
         )}
         {restrictedChosen && (
           <Alert>
@@ -277,13 +313,15 @@ function ChannelBlock({ channel, onEdit, reload }: { channel: MapChannel; onEdit
       {channel.maps.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">{t("maps.none")}</p>
       ) : (
-        <ul className="divide-y">
-          {channel.maps.map((source) => (
-            <MapRow key={source.id} source={source}>
-              {channel.can_edit && source.problem && <CheckAgainButton source={source} onChecked={reload} />}
-            </MapRow>
-          ))}
-        </ul>
+        <div className="pt-2">
+          <MapsByRegion items={channel.maps}>
+            {(source) => (
+              <MapRow key={source.id} source={source}>
+                {channel.can_edit && source.problem && <CheckAgainButton source={source} onChecked={reload} />}
+              </MapRow>
+            )}
+          </MapsByRegion>
+        </div>
       )}
     </section>
   );

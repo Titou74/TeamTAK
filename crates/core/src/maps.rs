@@ -33,6 +33,7 @@ use std::io::{Cursor, Read, Write};
 use uuid::Uuid;
 
 use crate::names::slugify;
+use crate::regions::{Region, EUROPE, WORLD};
 use crate::tak::{DeviceProfile, ProfileFile, ProfileKind};
 
 /// Largest map source file. Real ones are a few hundred bytes.
@@ -218,12 +219,13 @@ pub fn source_file_name(uploaded: Option<&str>, map_name: &str) -> String {
 /// it is stored and the UI explains it (`maps.terms.<code>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Terms {
-    /// Open data on a public service meant for it (IGN's Géoplateforme).
+    /// Open data on a public service meant for it: the mapping agencies ([`OPEN_SERVICES`]).
     Open,
-    /// Free to use from an app, without mass downloads (OpenTopoMap, a volunteer server).
+    /// Free to use from an app, without mass downloads (OpenTopoMap, a volunteer server; EOX's
+    /// Sentinel-2 mosaic, a company's).
     LightUse,
     /// Interactive viewing only: no offline download, attribution on the map
-    /// (OpenStreetMap's own tile servers).
+    /// (OpenStreetMap's own tile servers, Belgium's CartoWeb, Esri's World Imagery).
     NoOffline,
     /// The provider allows its tiles only through its own APIs and terms (Google, Bing):
     /// never in the suggestions, and flagged in the catalogue.
@@ -246,6 +248,36 @@ impl Terms {
     pub const ALL: &'static [Terms] = &[Terms::Open, Terms::LightUse, Terms::NoOffline, Terms::Restricted, Terms::Unknown];
 }
 
+/// Public services of mapping agencies, free and without a key, whose maps are open data (CC BY,
+/// CC0, public domain or a national open licence): what each one says was read on 2026-12-17.
+/// They ask for their name to be given: it is in the name of each suggested map.
+const OPEN_SERVICES: &[&str] = &[
+    // France, IGN: Licence Ouverte.
+    "data.geopf.fr",
+    // Germany, BKG: CC BY 4.0 (basemap.de), dl-de/by-2-0 (TopPlusOpen).
+    "sgx.geodatenzentrum.de",
+    // Switzerland, swisstopo: free geodata, source to be named.
+    "wmts.geo.admin.ch",
+    // Austria, basemap.at: CC BY 4.0.
+    "mapsneu.wien.gv.at",
+    // Spain, IGN: CC BY 4.0.
+    "www.ign.es",
+    // Netherlands, PDOK: CC BY.
+    "service.pdok.nl",
+    // Luxembourg, ACT: CC0.
+    "wmts1.geoportail.lu",
+    // Czechia, ČÚZK: open to any use, provider to be named.
+    "ags.cuzk.gov.cz",
+    // Poland, GUGiK: no restriction, source to be named.
+    "mapy.geoportal.gov.pl",
+    // United States, USGS: public domain.
+    "basemap.nationalmap.gov",
+    // Argentina, IGN: free reuse (Ley 27.275).
+    "wms.ign.gob.ar",
+    // Japan, GSI: apps may load its tiles, source to be named.
+    "cyberjapandata.gsi.go.jp",
+];
+
 /// The terms of the provider behind a host.
 pub fn terms_of(host: &str) -> Terms {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
@@ -255,26 +287,33 @@ pub fn terms_of(host: &str) -> Terms {
     let bing = ["virtualearth.net", "bing.com", "bing.net"];
     if google.iter().chain(&bing).any(|d| under(d)) || host.contains(".google.") {
         Terms::Restricted
-    } else if under("tile.openstreetmap.org") {
+    } else if under("tile.openstreetmap.org") || under("cartoweb.wmts.ngi.be") || under("services.arcgisonline.com") {
         Terms::NoOffline
-    } else if under("opentopomap.org") {
+    } else if under("opentopomap.org") || under("tiles.maps.eox.at") {
         Terms::LightUse
-    } else if under("data.geopf.fr") {
+    } else if OPEN_SERVICES.contains(&host.as_str()) {
         Terms::Open
     } else {
         Terms::Unknown
     }
 }
 
-/// A map source TeamTAK offers to add to an empty catalogue. Only providers whose terms allow
-/// a self-hosted platform to hand their URL to a few dozen phones: not OpenStreetMap's own
-/// tile servers (no offline use, attribution on the map, which ATAK does not show), never
-/// Google or Bing.
+/// A map source TeamTAK offers to add to the catalogue: topographic maps and aerial
+/// photographs, for the world, then country by country. Only providers whose terms allow a
+/// self-hosted platform to hand their URL to a few dozen phones, without a key: not
+/// OpenStreetMap's own tile servers (no offline use, attribution on the map, which ATAK does
+/// not show), never Google or Bing.
+///
+/// The zoom levels are those where the provider really has tiles: past its `maxZoom` ATAK
+/// enlarges the last level, where a blank tile would show nothing.
 #[derive(Debug, Clone, Copy)]
 pub struct Suggestion {
     /// Stable identifier, used by the API.
     pub key: &'static str,
+    /// The zone it covers ([`crate::regions`]).
+    pub region: &'static str,
     pub file_name: &'static str,
+    /// What ATAK lists. It names the provider, as the licences ask.
     pub name: &'static str,
     pub url: &'static str,
     pub min_zoom: u8,
@@ -284,7 +323,51 @@ pub struct Suggestion {
 
 pub const SUGGESTIONS: &[Suggestion] = &[
     Suggestion {
+        key: "opentopomap",
+        region: WORLD,
+        file_name: "OpenTopoMap.xml",
+        name: "OpenTopoMap",
+        url: "https://tile.opentopomap.org/{$z}/{$x}/{$y}.png",
+        min_zoom: 0,
+        max_zoom: 17,
+        tile_type: "png",
+    },
+    // The same tiles as the next BKG map: they stop at level 13 outside Europe and its surroundings.
+    Suggestion {
+        key: "topplus-world",
+        region: WORLD,
+        file_name: "BKG-TopPlusOpen-World.xml",
+        name: "BKG - TopPlusOpen World",
+        url: "https://sgx.geodatenzentrum.de/wmts_topplus_open/tile/1.0.0/web/default/WEBMERCATOR/{$z}/{$y}/{$x}.png",
+        min_zoom: 0,
+        max_zoom: 13,
+        tile_type: "png",
+    },
+    // The only open photograph of the whole world: 10 m a pixel. The mosaics of later years are
+    // for non-commercial use only.
+    Suggestion {
+        key: "sentinel2",
+        region: WORLD,
+        file_name: "EOX-Sentinel-2.xml",
+        name: "EOX - Sentinel-2 cloudless 2016",
+        url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{$z}/{$y}/{$x}.jpg",
+        min_zoom: 0,
+        max_zoom: 14,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "topplus-europe",
+        region: EUROPE,
+        file_name: "BKG-TopPlusOpen-Europe.xml",
+        name: "BKG - TopPlusOpen Europe",
+        url: "https://sgx.geodatenzentrum.de/wmts_topplus_open/tile/1.0.0/web/default/WEBMERCATOR/{$z}/{$y}/{$x}.png",
+        min_zoom: 0,
+        max_zoom: 16,
+        tile_type: "png",
+    },
+    Suggestion {
         key: "ign-plan",
+        region: "FR",
         file_name: "IGN-Plan.xml",
         name: "IGN - Plan IGN",
         url: "https://data.geopf.fr/tms/1.0.0/GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2/{$z}/{$x}/{$y}.png",
@@ -294,6 +377,7 @@ pub const SUGGESTIONS: &[Suggestion] = &[
     },
     Suggestion {
         key: "ign-ortho",
+        region: "FR",
         file_name: "IGN-Photographies-aeriennes.xml",
         name: "IGN - Photographies aeriennes",
         url: "https://data.geopf.fr/tms/1.0.0/ORTHOIMAGERY.ORTHOPHOTOS/{$z}/{$x}/{$y}.jpeg",
@@ -302,13 +386,204 @@ pub const SUGGESTIONS: &[Suggestion] = &[
         tile_type: "jpg",
     },
     Suggestion {
-        key: "opentopomap",
-        file_name: "OpenTopoMap.xml",
-        name: "OpenTopoMap",
-        url: "https://tile.opentopomap.org/{$z}/{$x}/{$y}.png",
+        key: "ign-lidar",
+        region: "FR",
+        file_name: "IGN-Relief-LiDAR-HD.xml",
+        name: "IGN - Relief LiDAR HD",
+        url: "https://data.geopf.fr/tms/1.0.0/IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.SHADOW/{$z}/{$x}/{$y}.png",
         min_zoom: 0,
-        max_zoom: 17,
+        max_zoom: 18,
         tile_type: "png",
+    },
+    Suggestion {
+        key: "de-basemap",
+        region: "DE",
+        file_name: "BKG-basemap-de.xml",
+        name: "BKG - basemap.de",
+        url: "https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{$z}/{$y}/{$x}.png",
+        min_zoom: 0,
+        max_zoom: 19,
+        tile_type: "png",
+    },
+    Suggestion {
+        key: "ch-topo",
+        region: "CH",
+        file_name: "swisstopo-Landeskarte.xml",
+        name: "swisstopo - Landeskarte",
+        url: "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{$z}/{$x}/{$y}.jpeg",
+        min_zoom: 0,
+        max_zoom: 19,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "ch-ortho",
+        region: "CH",
+        file_name: "swisstopo-SWISSIMAGE.xml",
+        name: "swisstopo - SWISSIMAGE",
+        url: "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{$z}/{$x}/{$y}.jpeg",
+        min_zoom: 0,
+        max_zoom: 20,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "at-basemap",
+        region: "AT",
+        file_name: "basemap-at.xml",
+        name: "basemap.at",
+        url: "https://mapsneu.wien.gv.at/basemap/geolandbasemap/normal/google3857/{$z}/{$y}/{$x}.png",
+        min_zoom: 6,
+        max_zoom: 19,
+        tile_type: "png",
+    },
+    Suggestion {
+        key: "at-ortho",
+        region: "AT",
+        file_name: "basemap-at-Orthofoto.xml",
+        name: "basemap.at - Orthofoto",
+        url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{$z}/{$y}/{$x}.jpeg",
+        min_zoom: 6,
+        max_zoom: 19,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "es-topo",
+        region: "ES",
+        file_name: "IGN-ES-Mapa-topografico.xml",
+        name: "IGN Espana - Mapa topografico",
+        url: "https://www.ign.es/wmts/mapa-raster?service=WMTS&request=GetTile&version=1.0.0&layer=MTN&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={$z}&tilerow={$y}&tilecol={$x}&format=image/jpeg",
+        min_zoom: 0,
+        max_zoom: 20,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "es-ortho",
+        region: "ES",
+        file_name: "IGN-ES-PNOA.xml",
+        name: "IGN Espana - Ortofotos PNOA",
+        url: "https://www.ign.es/wmts/pnoa-ma?service=WMTS&request=GetTile&version=1.0.0&layer=OI.OrthoimageCoverage&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={$z}&tilerow={$y}&tilecol={$x}&format=image/jpeg",
+        min_zoom: 0,
+        max_zoom: 19,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "nl-brt",
+        region: "NL",
+        file_name: "PDOK-BRT.xml",
+        name: "PDOK - BRT Achtergrondkaart",
+        url: "https://service.pdok.nl/brt/achtergrondkaart/wmts/v2_0/standaard/EPSG:3857/{$z}/{$x}/{$y}.png",
+        min_zoom: 0,
+        max_zoom: 19,
+        tile_type: "png",
+    },
+    Suggestion {
+        key: "nl-ortho",
+        region: "NL",
+        file_name: "PDOK-Luchtfoto.xml",
+        name: "PDOK - Luchtfoto",
+        url: "https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{$z}/{$x}/{$y}.jpeg",
+        min_zoom: 0,
+        max_zoom: 19,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "lu-topo",
+        region: "LU",
+        file_name: "ACT-LU-Carte-topographique.xml",
+        name: "ACT Luxembourg - Carte topographique",
+        url: "https://wmts1.geoportail.lu/opendata/wmts/topo_20k/GLOBAL_WEBMERCATOR_4_V3/{$z}/{$x}/{$y}.png",
+        min_zoom: 0,
+        max_zoom: 19,
+        tile_type: "png",
+    },
+    Suggestion {
+        key: "lu-ortho",
+        region: "LU",
+        file_name: "ACT-LU-Photographies-aeriennes.xml",
+        name: "ACT Luxembourg - Photographies aeriennes",
+        url: "https://wmts1.geoportail.lu/opendata/wmts/ortho_latest/GLOBAL_WEBMERCATOR_4_V3/{$z}/{$x}/{$y}.jpeg",
+        min_zoom: 0,
+        max_zoom: 19,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "cz-topo",
+        region: "CZ",
+        file_name: "CUZK-ZTM.xml",
+        name: "CUZK - Zakladni topograficka mapa",
+        url: "https://ags.cuzk.gov.cz/arcgis1/rest/services/ZTM_WM/MapServer/tile/{$z}/{$y}/{$x}",
+        min_zoom: 6,
+        max_zoom: 19,
+        tile_type: "png",
+    },
+    Suggestion {
+        key: "cz-ortho",
+        region: "CZ",
+        file_name: "CUZK-Ortofoto.xml",
+        name: "CUZK - Ortofoto",
+        url: "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{$z}/{$y}/{$x}",
+        min_zoom: 6,
+        max_zoom: 20,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "pl-ortho",
+        region: "PL",
+        file_name: "GUGiK-Ortofotomapa.xml",
+        name: "GUGiK - Ortofotomapa",
+        url: "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?service=WMTS&request=GetTile&version=1.0.0&layer=ORTOFOTOMAPA&style=default&tilematrixset=EPSG:3857&tilematrix=EPSG:3857:{$z}&tilerow={$y}&tilecol={$x}&format=image/jpeg",
+        min_zoom: 6,
+        max_zoom: 19,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "us-topo",
+        region: "US",
+        file_name: "USGS-Topo.xml",
+        name: "USGS - Topo",
+        url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{$z}/{$y}/{$x}",
+        min_zoom: 0,
+        max_zoom: 16,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "us-ortho",
+        region: "US",
+        file_name: "USGS-Imagery.xml",
+        name: "USGS - Imagery",
+        url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{$z}/{$y}/{$x}",
+        min_zoom: 0,
+        max_zoom: 16,
+        tile_type: "jpg",
+    },
+    Suggestion {
+        key: "ar-topo",
+        region: "AR",
+        file_name: "IGN-AR-Topografico.xml",
+        name: "IGN Argentina - Topografico",
+        url: "https://wms.ign.gob.ar/geoserver/gwc/service/wmts?service=WMTS&request=GetTile&version=1.0.0&layer=mapabase_topo&style=&tilematrixset=EPSG:3857&tilematrix=EPSG:3857:{$z}&tilerow={$y}&tilecol={$x}&format=image/png",
+        min_zoom: 3,
+        max_zoom: 13,
+        tile_type: "png",
+    },
+    Suggestion {
+        key: "jp-topo",
+        region: "JP",
+        file_name: "GSI-Standard-map.xml",
+        name: "GSI Japan - Standard map",
+        url: "https://cyberjapandata.gsi.go.jp/xyz/std/{$z}/{$x}/{$y}.png",
+        min_zoom: 5,
+        max_zoom: 18,
+        tile_type: "png",
+    },
+    Suggestion {
+        key: "jp-ortho",
+        region: "JP",
+        file_name: "GSI-Seamless-photo.xml",
+        name: "GSI Japan - Seamless photo",
+        url: "https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{$z}/{$x}/{$y}.jpg",
+        min_zoom: 2,
+        max_zoom: 18,
+        tile_type: "jpg",
     },
 ];
 
@@ -529,14 +804,14 @@ const SAMPLE_POINTS: &[(f64, f64)] = &[(46.6, 2.4), (0.0, 0.0), (40.7, -74.0)];
 /// The tiles a check tries, in order, until one works: the lowest zoom level the source
 /// offers, then a few levels deeper (some providers start lower than they serve), over a few
 /// points.
-pub fn sample_tiles(source: &MapSource) -> Vec<(u8, u32, u32)> {
+pub fn sample_tiles(source: &MapSource, region: Option<&Region>) -> Vec<(u8, u32, u32)> {
     let max = source.max_zoom.unwrap_or(19).min(22);
     let low = source.min_zoom.unwrap_or(0).min(max);
     let deeper = low.max(6).min(max);
     let mut tiles = Vec::new();
     for z in [low, deeper] {
-        for (lat, lon) in SAMPLE_POINTS {
-            let (x, y) = tile_of(*lat, *lon, z);
+        for (lat, lon) in region.map(|r| (r.lat, r.lon)).into_iter().chain(SAMPLE_POINTS.iter().copied()) {
+            let (x, y) = tile_of(lat, lon, z);
             if !tiles.contains(&(z, x, y)) {
                 tiles.push((z, x, y));
             }
@@ -701,9 +976,9 @@ impl TileChecker {
 
     /// Tries the sample tiles of a source until one is an image. The error is that of the
     /// first tile tried: the most telling one.
-    pub async fn check(&self, source: &MapSource) -> Result<(), CheckError> {
+    pub async fn check(&self, source: &MapSource, region: Option<&Region>) -> Result<(), CheckError> {
         let mut first_error = None;
-        for (z, x, y) in sample_tiles(source) {
+        for (z, x, y) in sample_tiles(source, region) {
             let Some(url) = tile_url(source, z, x, y) else { return Err(CheckError::UnsupportedUrl) };
             match self.fetch(&url).await {
                 Ok(()) => return Ok(()),
@@ -892,19 +1167,19 @@ mod tests {
     #[test]
     fn sample_tiles_start_at_the_lowest_level_over_france() {
         let map = parse_map_source(IGN_PLAN.as_bytes()).unwrap();
-        let tiles = sample_tiles(&map);
+        let tiles = sample_tiles(&map, None);
         assert_eq!(tiles[0], (0, 0, 0), "one tile covers the world at zoom 0");
         assert!(tiles.contains(&(6, 32, 22)), "France at zoom 6: {tiles:?}");
         let deep = parse_map_source(
             b"<customMapSource><name>A</name><minZoom>12</minZoom><maxZoom>16</maxZoom><url>https://h/{$z}/{$x}/{$y}</url></customMapSource>",
         )
         .unwrap();
-        assert!(sample_tiles(&deep).iter().all(|(z, _, _)| *z == 12), "never below the source's lowest level");
+        assert!(sample_tiles(&deep, None).iter().all(|(z, _, _)| *z == 12), "never below the source's lowest level");
         let shallow = parse_map_source(
             b"<customMapSource><name>A</name><minZoom>0</minZoom><maxZoom>3</maxZoom><url>https://h/{$z}/{$x}/{$y}</url></customMapSource>",
         )
         .unwrap();
-        assert!(sample_tiles(&shallow).iter().all(|(z, _, _)| *z <= 3), "never above its highest");
+        assert!(sample_tiles(&shallow, None).iter().all(|(z, _, _)| *z <= 3), "never above its highest");
     }
 
     #[test]
@@ -932,9 +1207,9 @@ mod tests {
     async fn a_check_never_reaches_a_private_address() {
         let checker = TileChecker::new().unwrap();
         let local = |url: &str| parse_map_source(source("A", url).as_bytes()).unwrap();
-        assert_eq!(checker.check(&local("http://127.0.0.1:9/{$z}/{$x}/{$y}.png")).await, Err(CheckError::PrivateAddress));
-        assert_eq!(checker.check(&local("http://[::1]/{$z}/{$x}/{$y}.png")).await, Err(CheckError::PrivateAddress));
-        assert_eq!(checker.check(&local("http://localhost:9/{$z}/{$x}/{$y}.png")).await, Err(CheckError::PrivateAddress), "by name too");
+        assert_eq!(checker.check(&local("http://127.0.0.1:9/{$z}/{$x}/{$y}.png"), None).await, Err(CheckError::PrivateAddress));
+        assert_eq!(checker.check(&local("http://[::1]/{$z}/{$x}/{$y}.png"), None).await, Err(CheckError::PrivateAddress));
+        assert_eq!(checker.check(&local("http://localhost:9/{$z}/{$x}/{$y}.png"), None).await, Err(CheckError::PrivateAddress), "by name too");
     }
 
     #[test]
@@ -963,6 +1238,9 @@ mod tests {
         assert_eq!(terms_of("a.tile.openstreetmap.org"), Terms::NoOffline);
         assert_eq!(terms_of("tile.opentopomap.org"), Terms::LightUse);
         assert_eq!(terms_of("data.geopf.fr"), Terms::Open);
+        assert_eq!(terms_of("cyberjapandata.gsi.go.jp"), Terms::Open);
+        assert_eq!(terms_of("tiles.maps.eox.at"), Terms::LightUse);
+        assert_eq!(terms_of("cartoweb.wmts.ngi.be"), Terms::NoOffline);
         assert_eq!(terms_of("tiles.example.org"), Terms::Unknown);
         assert_eq!(terms_of("notgoogle.com"), Terms::Unknown);
     }
@@ -974,7 +1252,44 @@ mod tests {
             assert_eq!(map.name, s.name);
             assert_eq!(source_file_name(Some(s.file_name), s.name), s.file_name);
             assert!(matches!(terms_of(&map.host), Terms::Open | Terms::LightUse), "{}", s.key);
+            assert!(crate::regions::region(s.region).is_some(), "{}", s.key);
+            assert!(tile_url(&map, 7, 1, 2).is_some(), "{}", s.key);
         }
+        let unique = |of: fn(&Suggestion) -> &'static str| SUGGESTIONS.iter().map(of).collect::<BTreeSet<_>>().len();
+        assert_eq!((unique(|s| s.key), unique(|s| s.file_name), unique(|s| s.name)), (SUGGESTIONS.len(), SUGGESTIONS.len(), SUGGESTIONS.len()));
+    }
+
+    #[test]
+    fn a_national_map_is_tried_in_its_country_first() {
+        let map = parse_map_source(
+            b"<customMapSource><name>A</name><minZoom>7</minZoom><maxZoom>17</maxZoom><url>https://h/{$z}/{$x}/{$y}</url></customMapSource>",
+        )
+        .unwrap();
+        let belgium = crate::regions::region("BE");
+        assert_eq!(sample_tiles(&map, belgium)[0], (7, 65, 42), "Brussels, not France");
+        assert_eq!(sample_tiles(&map, belgium)[1..], sample_tiles(&map, None), "then the usual points");
+    }
+
+    /// Goes out to every provider: run it by hand, when a suggestion is added or a doubt arises
+    /// (`cargo test -p teamtak-core suggested_map -- --ignored`).
+    #[tokio::test]
+    #[ignore = "fetches tiles from every provider"]
+    async fn every_suggested_map_works() {
+        let checker = TileChecker::new().unwrap();
+        let mut failed = Vec::new();
+        for s in SUGGESTIONS {
+            let map = parse_map_source(s.xml().as_bytes()).unwrap();
+            let region = crate::regions::region(s.region).unwrap();
+            if let Err(e) = checker.check(&map, Some(region)).await {
+                failed.push((s.key, e.to_string()));
+            }
+            // The deepest level has tiles too.
+            let (x, y) = tile_of(region.lat, region.lon, s.max_zoom);
+            if let Err(e) = checker.fetch(&tile_url(&map, s.max_zoom, x, y).unwrap()).await {
+                failed.push((s.key, format!("level {}: {e}", s.max_zoom)));
+            }
+        }
+        assert!(failed.is_empty(), "{failed:?}");
     }
 
     fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {

@@ -549,6 +549,13 @@ check: the enrollment profile turning that setting on after a QR code or a usern
 a device set up with a zip of TeamTAK 1.1.0 or older (the setting stays off until ticked or the
 zip is imported again); what iTAK does with TAK Server's profiles and with the maps' data package.
 
+**Maps by area, more suggested maps — done (2026-12-17), asked by the user.** Suggestions are
+topographic maps and aerial photographs only (no infrared, no 1950 map), for the world, Europe and a
+dozen countries, without a key. The catalogue, the suggestions and every choice of maps are sorted by
+area, the world first. An administrator who adds maps must say which area they cover; a team's own
+maps have none, and are listed apart from the administrators' catalogue. A map is checked in its
+area. CloudTAK keeps its three base maps: it has no areas to sort them by.
+
 **Team files — done (2026-11-22), the user's idea, built after a design checkpoint ("Yes, build
 it").** Decisions:
 - **What a team sees is what its devices would get now**: the data packages of Enterprise Sync

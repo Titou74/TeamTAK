@@ -53,9 +53,10 @@ fn data_package(files: &[(&str, &str)]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// Adds a file to the catalogue, as maps of France.
 async fn upload(admin: &Session, name: &str, bytes: &[u8]) -> Value {
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-    admin.post("/admin/map-sources", json!({ "name": name, "data": data })).await.ok()
+    admin.post("/admin/map-sources", json!({ "name": name, "data": data, "region": "FR" })).await.ok()
 }
 
 /// What became of each file of an upload: `file → outcome` (`rejected:code` for a refusal).
@@ -167,6 +168,18 @@ async fn a_teams_maps_reach_its_devices_and_no_other_teams() {
     let plan_id = source_id(&answer, &plan_file);
     let topo_id = source_id(&answer, &topo_file);
 
+    // The catalogue says which zone each map covers; the administrators may correct it.
+    let region_of = |catalogue: &Value, id: &str| {
+        catalogue["sources"].as_array().unwrap().iter().find(|s| s["id"] == id).map(|s| s["region"].clone()).unwrap()
+    };
+    let unknown = json!({ "name": "x.xml", "data": "", "region": "ZZ" });
+    admin.post("/admin/map-sources", unknown).await.expect_error(400, "invalid_input");
+    let region = format!("/admin/map-sources/{topo_id}/region");
+    admin.call("PUT", &region, Some(json!({ "region": "nowhere" }))).await.expect_error(400, "invalid_input");
+    assert_eq!(admin.call("PUT", &region, Some(json!({ "region": "001" }))).await.ok()["region"], "001");
+    let catalogue = admin.get("/admin/map-sources").await.ok();
+    assert_eq!((region_of(&catalogue, &plan_id), region_of(&catalogue, &topo_id)), (json!("FR"), json!("001")));
+
     let (alpha, alpha_access, alpha_identity, alpha_device) = team_with_device(&admin, "maps-alpha").await;
     let (bravo, _, bravo_identity, bravo_device) = team_with_device(&admin, "maps-bravo").await;
     let member = add_member(&alpha).await;
@@ -206,6 +219,9 @@ async fn a_teams_maps_reach_its_devices_and_no_other_teams() {
     let catalogue = admin.get("/admin/map-sources").await.ok();
     let listed = catalogue["sources"].as_array().unwrap().iter().find(|s| s["id"] == own_id.as_str()).cloned().unwrap();
     assert_eq!(listed["team_name"], alpha.name.as_str(), "the administrators see whose it is");
+    assert!(listed["region"].is_null(), "a team's own source is listed with the team, not by zone");
+    let region = format!("/admin/map-sources/{own_id}/region");
+    admin.call("PUT", &region, Some(json!({ "region": "FR" }))).await.expect_error(404, "not_found");
     // Checked again on request: it works.
     let checked = alpha.leader.post(&format!("/map-sources/{own_id}/check"), json!({})).await.ok();
     assert_eq!((checked["broken"].as_bool(), checked["problem"].is_null()), (Some(false), true), "{checked}");

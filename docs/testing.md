@@ -112,7 +112,8 @@ or makes an API token, however the request is written. Without CloudTAK, that th
 
 For the maps they prove that the catalogue takes an ATAK data package of map sources as it is and
 refuses what is not a map source, a source whose tiles do not come back (with the provider's
-answer) and a source that points inside the stack; that only administrators keep it and only
+answer) and a source that points inside the stack; that each map of the catalogue has an area, which
+an administrator can change; that only administrators keep it and only
 leaders pick a team's maps; that a leader's own source reaches the team's devices and no other
 team can see or pick it; that a device of the team, asking for its profiles as ATAK does when it
 connects, gets the team's map and a device of another team does not; that a phone enrolling with

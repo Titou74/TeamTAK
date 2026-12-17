@@ -499,6 +499,8 @@ export interface MapSource {
   /** The team that added it, which alone sees it; null for the administrators' catalogue. */
   team_id: string | null;
   team_name: string | null;
+  /** The zone it covers (`lib/regions.ts`); null for a team's source, or when it is still to be told. */
+  region: string | null;
   checked_at: string;
   /** Why the latest check failed; null when it worked. */
   problem: MapProblem | null;
@@ -523,6 +525,7 @@ export interface AdminMapSource extends MapSource {
 
 export interface MapSuggestion {
   key: string;
+  region: string;
   name: string;
   file_name: string;
   host: string;
@@ -534,6 +537,8 @@ export interface MapSuggestion {
 export interface MapCatalogue {
   sources: AdminMapSource[];
   suggestions: MapSuggestion[];
+  /** The zones a source can be given. */
+  regions: string[];
   limits: { upload_bytes: number; files: number; per_channel: number };
 }
 

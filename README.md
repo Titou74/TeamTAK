@@ -85,8 +85,8 @@ to invited addresses: two switches in the settings.
    or an event's, and gets the address to give the device. ATAK lists the stream by itself, to the
    members of that channel and to nobody else. Each stream has its own keys, never a TAK password.
 
-7. **Hand out maps.** An administrator keeps a catalogue of map sources (IGN, OpenTopoMap, or any
-   ATAK map source file), and a leader can add the team's own; the leader picks the team's maps,
+7. **Hand out maps.** An administrator keeps a catalogue of map sources, sorted by area (free maps of
+   the world and of a dozen countries are suggested, and any ATAK map source file can be added), and a leader can add the team's own; the leader picks the team's maps,
    and an event's organisers the event's. Each source is checked before anyone gets it, and again
    every few hours. TAK Server hands the maps to the devices of that channel when ATAK starts and
    connects, and ATAK lists them among its maps. For iTAK, the team page offers them as a data
