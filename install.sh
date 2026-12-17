@@ -426,7 +426,9 @@ info "TeamTAK ${TEAMTAK_VERSION:-of an unknown version}, Docker $(docker version
 
 mkdir -p "$DATA_DIR"
 ZIP=""
+FIRST_RUN=0
 if [ ! -f "$ENV_FILE" ]; then
+  FIRST_RUN=1
   if [ "$INTERACTIVE" = 1 ]; then
     log "Settings"
     say "First installation: a few questions. Press Enter to keep the value in brackets."
@@ -664,6 +666,8 @@ TAK_CLIENT_PORTS=$TAK_PORTS
 # administration pages, after signing in to the platform; off: not published
 TAK_ADMIN_PORT=$TAK_ADMIN_PORT
 COOKIE_SECURE=$COOKIE_SECURE
+# First administrator, created by the first run of install.sh only. Later:
+# docker compose exec app teamtak grant-admin <email>
 ADMIN_EMAIL=$ADMIN_EMAIL
 ACME_EMAIL=$ACME_EMAIL
 
@@ -1316,7 +1320,9 @@ if cloudtak_on "$CLOUDTAK"; then
   fi
 fi
 
-if [ -n "${ADMIN_EMAIL:-}" ]; then
+# On the first run only: the command gives the administrator role and a login code, which an
+# update must not do. Whoever missed the code runs the rescue command printed below.
+if [ "$FIRST_RUN" = 1 ] && [ -n "${ADMIN_EMAIL:-}" ]; then
   log "Administrator"
   compose exec -T app teamtak grant-admin "$ADMIN_EMAIL"
 fi
