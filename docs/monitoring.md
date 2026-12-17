@@ -11,9 +11,9 @@ probed while a page loads. It is split into tabs:
 - **Resolved alerts** lists the alerts resolved over the last 7 days (50 at most), with how long each
   lasted;
 - **Services** has TeamTAK's version with the **Check for updates** button, and the services in four
-  groups: the imported components, which TeamTAK requires to operate (PostgreSQL, Caddy, the video
-  server), TeamTAK (`app`, `agent` and the directory, `openldap`), TAK Server (`takserver` and its database, `takserver-db`)
-  and CloudTAK;
+  groups, in this order: TeamTAK (`app`, `agent` and the directory, `openldap`), the imported
+  components, which TeamTAK requires to operate (PostgreSQL, Caddy, the video server), TAK Server
+  (`takserver` and its database, `takserver-db`) and, when it is installed, CloudTAK;
 - **History** has the charts;
 - **Devices** (those connected to TAK Server), **Backups**, **Audit log** and **Settings**.
 

@@ -88,5 +88,5 @@ test("every_service_is_in_a_group", () => {
   for (const service of ["postgres", "caddy", "mediamtx"]) assert.equal(serviceGroup(service), "imported");
   assert.equal(serviceGroup("cloudtak-db"), "cloudtak");
   assert.equal(serviceGroup("one-of-tomorrow"), "imported");
-  assert.deepEqual(byServiceGroup(["takserver", "agent", "postgres"], (name) => name), [{ group: "imported", items: ["postgres"] }, { group: "teamtak", items: ["agent"] }, { group: "takserver", items: ["takserver"] }]);
+  assert.deepEqual(byServiceGroup(["cloudtak-db", "takserver", "postgres", "agent"], (name) => name), [{ group: "teamtak", items: ["agent"] }, { group: "imported", items: ["postgres"] }, { group: "takserver", items: ["takserver"] }, { group: "cloudtak", items: ["cloudtak-db"] }]);
 });

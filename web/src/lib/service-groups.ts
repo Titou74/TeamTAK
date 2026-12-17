@@ -1,8 +1,8 @@
 // The services of the platform by what they are for. A service this version does not know of is one
-// more imported component: nothing is ever left out of the page. The imported components come first:
-// TeamTAK relies on them.
+// more imported component: nothing is ever left out of the page. TeamTAK comes first, then the imported
+// components it relies on, TAK Server, and CloudTAK when it is installed.
 
-export const SERVICE_GROUPS = ["imported", "teamtak", "takserver", "cloudtak"] as const;
+export const SERVICE_GROUPS = ["teamtak", "imported", "takserver", "cloudtak"] as const;
 export type ServiceGroup = (typeof SERVICE_GROUPS)[number];
 
 /** Built on the server by TeamTAK and updated with it. */
