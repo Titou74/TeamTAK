@@ -48,6 +48,10 @@ const FORGET_WITHIN: Duration = Duration::from_secs(10);
 /// Where CloudTAK's map opens for somebody new: France, like the base maps it is given.
 const MAP_CENTER: &str = "2.5,46.6";
 const MAP_ZOOM: i64 = 5;
+/// The base maps it is given, among the platform's suggestions ([`SUGGESTIONS`]); the first one
+/// is shown to somebody new. Not all of them: CloudTAK lists its base maps in one go, without
+/// zones.
+const BASE_MAPS: &[&str] = &["ign-plan", "ign-ortho", "opentopomap"];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CloudTakError {
@@ -268,15 +272,15 @@ impl CloudTak {
     }
 
     /// CloudTAK comes with Google's maps, which it fetches from Google's tile servers directly,
-    /// against their terms: they give way to the sources the platform suggests for its own map
-    /// catalogue. Base maps anybody adds in CloudTAK are left alone.
+    /// against their terms: they give way to a few of the sources the platform suggests for its
+    /// own map catalogue ([`BASE_MAPS`]). Base maps anybody adds in CloudTAK are left alone.
     async fn set_base_maps(&self, token: &str) -> Result<(), CloudTakError> {
         let list = self.call(Method::GET, "/api/basemap?scope=server&limit=100&hidden=all", Some(token), None).await?;
         let maps: Vec<BaseMap> = serde_json::from_value(list["items"].clone()).unwrap_or_default();
         let shipped: Vec<&BaseMap> = maps.iter().filter(|m| is_google(&m.url)).collect();
         if maps.len() == shipped.len() {
             let mut default = None;
-            for source in SUGGESTIONS {
+            for source in BASE_MAPS.iter().filter_map(|key| SUGGESTIONS.iter().find(|s| s.key == *key)) {
                 let body = json!({
                     "name": source.name,
                     "scope": "server",
@@ -503,6 +507,7 @@ mod tests {
         ] {
             assert!(!is_google(kept), "{kept}");
         }
+        assert!(BASE_MAPS.iter().all(|key| SUGGESTIONS.iter().any(|s| s.key == *key)));
         assert!(SUGGESTIONS.iter().all(|s| !is_google(s.url) && matches!(s.tile_type, "png" | "jpg")));
     }
 

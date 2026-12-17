@@ -26,7 +26,7 @@ import {
   type TeamChoice,
 } from "@/components/events-section";
 import { EventDeadline, EventProgress } from "@/components/event-timing";
-import { MapChooserDialog, MapRow } from "@/components/maps-section";
+import { MapChooserDialog, MapRow, MapsByRegion } from "@/components/maps-section";
 import { Section } from "@/components/section";
 import { TeamMark } from "@/components/team-mark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -267,11 +267,7 @@ function EventMapsCard({ event, actions, scope }: { event: TeamEvent; actions: E
         (maps.length === 0 ? (
           <p className="text-sm">{t("events.page.maps.none")}</p>
         ) : (
-          <ul className="divide-y border-y">
-            {maps.map((source) => (
-              <MapRow key={source.id} source={source} />
-            ))}
-          </ul>
+          <MapsByRegion items={maps}>{(source) => <MapRow key={source.id} source={source} />}</MapsByRegion>
         ))}
       {event.phase === "scheduled" && maps.length > 0 && <p className="text-xs text-muted-foreground">{t("maps.channel.scheduledHelp")}</p>}
       {choosing && query.data && (

@@ -829,7 +829,6 @@
       "lastCheckFailed": "The last check failed ({{reason}}); after a second failure, the map will be suspended."
     },
     "owner": "Team {{team}}",
-    "ownSource": "Specific to the team",
     "check": {
       "action": "Check {{name}} again",
       "works": "{{name}} works",
@@ -880,11 +879,11 @@
     "terms": {
       "open": {
         "label": "Open data",
-        "help": "Open data, provided by a public service intended for this use (IGN's Géoplateforme)."
+        "help": "Open data, provided by a public service intended for this use, such as a national mapping agency. The source must be credited when the map is published."
       },
       "light_use": {
         "label": "Moderate use",
-        "help": "May be used from an application, without mass downloads: the server is run by volunteers. For offline use, download only small areas."
+        "help": "May be used from an application, without mass downloads: volunteers or a company provide the server free of charge. For offline use, download only small areas."
       },
       "no_offline": {
         "label": "No offline use",
@@ -923,30 +922,82 @@
     "suggestion": {
       "ign-plan": "IGN's map of France, provided by the Géoplateforme (open data, no key).",
       "ign-ortho": "IGN's aerial photographs of France, provided by the Géoplateforme (open data, no key).",
-      "opentopomap": "Topographic map of the world based on OpenStreetMap data, hosted by volunteers: no mass downloads."
+      "opentopomap": "Topographic map of the world based on OpenStreetMap data, hosted by volunteers: no mass downloads.",
+      "topplus-world": "Detailed map of the world by the German mapping agency (BKG), up to zoom level 13. For Europe, the Europe version is more precise.",
+      "sentinel2": "Satellite photograph of the whole world (Sentinel-2, 2016), at 10 m per pixel: useful for an overview, not precise enough for finding one's way on the ground.",
+      "topplus-europe": "Detailed map of Europe and its surroundings by the German mapping agency (BKG), up to zoom level 16.",
+      "ign-lidar": "Relief of the bare ground surveyed by laser by IGN, with vegetation and buildings removed: paths, ditches and banks appear even in forests. Some areas are not covered yet.",
+      "de-basemap": "Official map of Germany, produced by the federal government and the Länder.",
+      "ch-topo": "National topographic map of Switzerland (swisstopo).",
+      "ch-ortho": "Aerial photographs of Switzerland (swisstopo).",
+      "at-basemap": "Official map of Austria, produced by the Länder.",
+      "at-ortho": "Aerial photographs of Austria.",
+      "es-topo": "National topographic map of Spain (Spain's IGN).",
+      "es-ortho": "Aerial photographs of Spain (national PNOA plan).",
+      "nl-brt": "Official map of the Netherlands, based on the national topographic data.",
+      "nl-ortho": "Aerial photographs of the Netherlands.",
+      "lu-topo": "Topographic map of Luxembourg at 1:20,000.",
+      "lu-ortho": "Aerial photographs of Luxembourg.",
+      "cz-topo": "Base topographic map of Czechia (ČÚZK).",
+      "cz-ortho": "Aerial photographs of Czechia (ČÚZK).",
+      "pl-ortho": "Aerial photographs of Poland (GUGiK).",
+      "us-topo": "Topographic map of the United States (USGS).",
+      "us-ortho": "Aerial photographs of the United States (USGS).",
+      "ar-topo": "Topographic map of Argentina (Argentina's IGN), up to zoom level 13.",
+      "jp-topo": "Topographic map of Japan (GSI), in Japanese.",
+      "jp-ortho": "Aerial photographs of Japan (GSI)."
     },
     "catalogue": {
       "title_one": "Map catalogue ({{count}} source)",
       "title_other": "Map catalogue ({{count}} sources)",
-      "description": "The map sources offered to teams and events, and those that teams have added for their own use. The choice of the providers, and compliance with their terms, are the responsibility of the operator of this server.",
+      "description": "The map sources offered to teams and events, sorted by area. The choice of the providers, and compliance with their terms, are the responsibility of the operator of this server.",
       "upload": "Add map sources",
       "uploadHelp": "Map source files (.xml, customMapSource) or a zip file containing them, such as a data package exported from ATAK, up to {{max}} files. Each one is checked beforehand: one of its tiles must be obtained in the form of an image. A file with the same name as an existing file replaces it, including on the phones.",
       "uploaded_one": "{{count}} map source saved",
       "uploaded_other": "{{count}} map sources saved",
-      "removed": "{{name}} has been removed from the catalogue",
+      "removed": "{{name}} has been removed",
       "none": "No map source in the catalogue.",
       "uses": "Teams: {{teams}} · events: {{events}}",
       "remove": "Remove {{name}}",
       "removeTitle": "Remove {{name}}?",
-      "removeText": "It is removed from the catalogue and from the channels that use it ({{teams}} teams, {{events}} events). The phones that already have it keep it.",
+      "removeText": "It is removed from TeamTAK and from the channels that use it ({{teams}} teams, {{events}} events). The phones that already have it keep it.",
       "removeConfirm": "Remove",
       "restrictedTitle": "Sources subject to restrictive terms",
       "restrictedText": "Some sources come from providers that allow their tiles only in their own applications (Google, Bing…). They are indicated wherever they can be selected; TeamTAK never suggests them."
     },
     "suggestions": {
       "title": "Suggested sources",
-      "description": "Providers whose terms allow a server such as this one to transmit their address to a few dozen phones. OpenStreetMap's tile servers are not included: they prohibit offline use and require an attribution that ATAK does not display.",
+      "description": "Topographic maps and aerial photographs, free of charge and without a key, from providers whose terms allow a server such as this one to transmit their address to a few dozen phones. OpenStreetMap's tile servers are not included: they prohibit offline use and require an attribution that ATAK does not display.",
       "add": "Add"
+    },
+    "region": {
+      "label": "Area covered",
+      "choose": "Select an area",
+      "wide": "World and continents",
+      "countries": "Countries and territories",
+      "none": "Area to be specified",
+      "own": "Specific to the team",
+      "pickFiles": "Select the files",
+      "uploadHelp": "Specify the area these maps cover: they are sorted by area in the catalogue and in the teams' selection, and checked in that area. For maps of different areas, proceed in several steps.",
+      "change": "Change the area of {{name}}",
+      "changeTitle": "Area covered by {{name}}",
+      "changeHelp": "The map is sorted under this area, where TeamTAK now checks its tiles.",
+      "changed": "{{name}} is now sorted under “{{region}}”",
+      "names": {
+        "001": "World",
+        "002": "Africa",
+        "003": "North America",
+        "005": "South America",
+        "009": "Oceania",
+        "142": "Asia",
+        "150": "Europe"
+      }
+    },
+    "teamSources": {
+      "title_one": "Maps added by the teams ({{count}} source)",
+      "title_other": "Maps added by the teams ({{count}} sources)",
+      "description": "The map sources that teams have added for their own use. Each one is available only to its team and is not part of the catalogue.",
+      "none": "No team has added a map source."
     }
   },
   "files": {

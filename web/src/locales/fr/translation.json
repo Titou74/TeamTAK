@@ -856,7 +856,6 @@
       "lastCheckFailed": "La dernière vérification a échoué ({{reason}}) ; après un second échec, la carte sera suspendue."
     },
     "owner": "Équipe {{team}}",
-    "ownSource": "Propre à l'équipe",
     "check": {
       "action": "Vérifier à nouveau {{name}}",
       "works": "{{name}} fonctionne",
@@ -908,11 +907,11 @@
     "terms": {
       "open": {
         "label": "Données ouvertes",
-        "help": "Données ouvertes, fournies par un service public destiné à cet usage (Géoplateforme de l'IGN)."
+        "help": "Données ouvertes, fournies par un service public destiné à cet usage, tel qu'un institut cartographique national. La source doit être citée lorsque la carte est diffusée."
       },
       "light_use": {
         "label": "Usage modéré",
-        "help": "Utilisable depuis une application, sans téléchargement massif : le serveur est exploité par des bénévoles. Pour un usage hors ligne, ne téléchargez que de petites zones."
+        "help": "Utilisable depuis une application, sans téléchargement massif : des bénévoles ou une entreprise mettent le serveur à disposition gratuitement. Pour un usage hors ligne, ne téléchargez que de petites zones."
       },
       "no_offline": {
         "label": "Usage hors ligne interdit",
@@ -951,32 +950,85 @@
     "suggestion": {
       "ign-plan": "Plan de la France de l'IGN, fourni par la Géoplateforme (données ouvertes, sans clé).",
       "ign-ortho": "Photographies aériennes de la France de l'IGN, fournies par la Géoplateforme (données ouvertes, sans clé).",
-      "opentopomap": "Carte topographique du monde établie à partir des données OpenStreetMap, hébergée par des bénévoles : pas de téléchargement massif."
+      "opentopomap": "Carte topographique du monde établie à partir des données OpenStreetMap, hébergée par des bénévoles : pas de téléchargement massif.",
+      "topplus-world": "Carte détaillée du monde de l'agence cartographique allemande (BKG), jusqu'au niveau de zoom 13. Pour l'Europe, la version Europe est plus précise.",
+      "sentinel2": "Photographie satellite du monde entier (Sentinel-2, 2016), de 10 m par pixel : utile pour une vue d'ensemble, trop peu précise pour se repérer au sol.",
+      "topplus-europe": "Carte détaillée de l'Europe et de ses abords de l'agence cartographique allemande (BKG), jusqu'au niveau de zoom 16.",
+      "ign-lidar": "Relief du sol nu relevé au laser par l'IGN, végétation et bâtiments retirés : chemins, fossés et talus y apparaissent même en forêt. Certaines zones ne sont pas encore couvertes.",
+      "de-basemap": "Carte officielle de l'Allemagne, établie par l'État fédéral et les Länder.",
+      "ch-topo": "Carte nationale topographique de la Suisse (swisstopo).",
+      "ch-ortho": "Photographies aériennes de la Suisse (swisstopo).",
+      "at-basemap": "Carte officielle de l'Autriche, établie par les Länder.",
+      "at-ortho": "Photographies aériennes de l'Autriche.",
+      "es-topo": "Carte topographique nationale de l'Espagne (IGN espagnol).",
+      "es-ortho": "Photographies aériennes de l'Espagne (plan national PNOA).",
+      "nl-brt": "Plan officiel des Pays-Bas, établi à partir des données topographiques nationales.",
+      "nl-ortho": "Photographies aériennes des Pays-Bas.",
+      "lu-topo": "Carte topographique du Luxembourg au 1:20 000.",
+      "lu-ortho": "Photographies aériennes du Luxembourg.",
+      "cz-topo": "Carte topographique de base de la Tchéquie (ČÚZK).",
+      "cz-ortho": "Photographies aériennes de la Tchéquie (ČÚZK).",
+      "pl-ortho": "Photographies aériennes de la Pologne (GUGiK).",
+      "us-topo": "Carte topographique des États-Unis (USGS).",
+      "us-ortho": "Photographies aériennes des États-Unis (USGS).",
+      "ar-topo": "Carte topographique de l'Argentine (IGN argentin), jusqu'au niveau de zoom 13.",
+      "jp-topo": "Carte topographique du Japon (GSI), en japonais.",
+      "jp-ortho": "Photographies aériennes du Japon (GSI)."
     },
     "catalogue": {
       "title_one": "Catalogue de cartes ({{count}} source)",
       "title_many": "Catalogue de cartes ({{count}} sources)",
       "title_other": "Catalogue de cartes ({{count}} sources)",
-      "description": "Les sources de cartes proposées aux équipes et aux événements, ainsi que celles que les équipes ont ajoutées pour leur propre usage. Le choix des fournisseurs et le respect de leurs conditions relèvent de l'exploitant de ce serveur.",
+      "description": "Les sources de cartes proposées aux équipes et aux événements, classées par zone. Le choix des fournisseurs et le respect de leurs conditions relèvent de l'exploitant de ce serveur.",
       "upload": "Ajouter des sources de cartes",
       "uploadHelp": "Fichiers de sources de cartes (.xml, customMapSource) ou fichier zip les contenant, tel qu'un data package exporté d'ATAK, dans la limite de {{max}} fichiers. Chacun est vérifié au préalable : une de ses tuiles doit être obtenue sous forme d'image. Un fichier portant le même nom qu'un fichier existant le remplace, y compris sur les téléphones.",
       "uploaded_one": "{{count}} source de carte enregistrée",
       "uploaded_many": "{{count}} sources de cartes enregistrées",
       "uploaded_other": "{{count}} sources de cartes enregistrées",
-      "removed": "{{name}} a été retirée du catalogue",
+      "removed": "{{name}} a été retirée",
       "none": "Aucune source de carte dans le catalogue.",
       "uses": "Équipes : {{teams}} · événements : {{events}}",
       "remove": "Retirer {{name}}",
       "removeTitle": "Retirer {{name}} ?",
-      "removeText": "Elle est retirée du catalogue et des canaux qui l'utilisent ({{teams}} équipes, {{events}} événements). Les téléphones qui la possèdent déjà la conservent.",
+      "removeText": "Elle est retirée de TeamTAK et des canaux qui l'utilisent ({{teams}} équipes, {{events}} événements). Les téléphones qui la possèdent déjà la conservent.",
       "removeConfirm": "Retirer",
       "restrictedTitle": "Sources soumises à des conditions restrictives",
       "restrictedText": "Certaines sources proviennent de fournisseurs qui n'autorisent leurs tuiles que dans leurs propres applications (Google, Bing…). Elles sont signalées partout où elles peuvent être sélectionnées ; TeamTAK ne les propose jamais."
     },
     "suggestions": {
       "title": "Sources suggérées",
-      "description": "Fournisseurs dont les conditions autorisent un serveur tel que celui-ci à transmettre leur adresse à quelques dizaines de téléphones. Les serveurs de tuiles d'OpenStreetMap n'en font pas partie : ils interdisent l'usage hors ligne et exigent une mention de la source qu'ATAK n'affiche pas.",
+      "description": "Cartes topographiques et photographies aériennes, gratuites et sans clé, de fournisseurs dont les conditions autorisent un serveur tel que celui-ci à transmettre leur adresse à quelques dizaines de téléphones. Les serveurs de tuiles d'OpenStreetMap n'en font pas partie : ils interdisent l'usage hors ligne et exigent une mention de la source qu'ATAK n'affiche pas.",
       "add": "Ajouter"
+    },
+    "region": {
+      "label": "Zone couverte",
+      "choose": "Sélectionnez une zone",
+      "wide": "Monde et continents",
+      "countries": "Pays et territoires",
+      "none": "Zone à préciser",
+      "own": "Propres à l'équipe",
+      "pickFiles": "Sélectionner les fichiers",
+      "uploadHelp": "Indiquez la zone que couvrent ces cartes : elles sont classées par zone dans le catalogue et dans la sélection des équipes, et vérifiées dans cette zone. Pour des cartes de zones différentes, procédez en plusieurs fois.",
+      "change": "Modifier la zone de {{name}}",
+      "changeTitle": "Zone couverte par {{name}}",
+      "changeHelp": "La carte est classée dans cette zone, où TeamTAK vérifie désormais ses tuiles.",
+      "changed": "{{name}} est classée dans la zone « {{region}} »",
+      "names": {
+        "001": "Monde",
+        "002": "Afrique",
+        "003": "Amérique du Nord",
+        "005": "Amérique du Sud",
+        "009": "Océanie",
+        "142": "Asie",
+        "150": "Europe"
+      }
+    },
+    "teamSources": {
+      "title_one": "Cartes ajoutées par les équipes ({{count}} source)",
+      "title_many": "Cartes ajoutées par les équipes ({{count}} sources)",
+      "title_other": "Cartes ajoutées par les équipes ({{count}} sources)",
+      "description": "Les sources de cartes que des équipes ont ajoutées pour leur propre usage. Chacune n'est accessible qu'à son équipe et ne fait pas partie du catalogue.",
+      "none": "Aucune équipe n'a ajouté de source de carte."
     }
   },
   "files": {

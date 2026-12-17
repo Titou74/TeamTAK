@@ -306,9 +306,10 @@ export const api = {
     json<Synced>("PUT", `/admin/events/${eventId}/maps`, { source_ids: sourceIds }),
   // The map catalogue (administrators).
   mapCatalogue: () => json<MapCatalogue>("GET", "/admin/map-sources"),
-  /** One file, a map source or a zip of them; `data` is its content in base64. */
-  uploadMapSource: (name: string, data: string) =>
-    json<Synced & { results: MapUploadResult[] }>("POST", "/admin/map-sources", { name, data }),
+  /** One file, a map source or a zip of them, and the zone its maps cover; `data` is its content in base64. */
+  uploadMapSource: (name: string, data: string, region: string) =>
+    json<Synced & { results: MapUploadResult[] }>("POST", "/admin/map-sources", { name, data, region }),
+  setMapSourceRegion: (id: string, region: string) => json<MapSource>("PUT", `/admin/map-sources/${id}/region`, { region }),
   addMapSuggestions: (keys: string[]) => json<{ results: MapUploadResult[] }>("POST", "/admin/map-sources/suggestions", { keys }),
   removeMapSource: (id: string) => json<Synced>("DELETE", `/admin/map-sources/${id}`),
   decideTeam: (id: string, approve: boolean, options: { member_cap?: number; note?: string }) =>

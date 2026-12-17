@@ -16,6 +16,7 @@ pub mod names;
 pub mod package;
 pub mod policy;
 pub mod reconcile;
+pub mod regions;
 pub mod secret;
 pub mod tak;
 pub mod versions;

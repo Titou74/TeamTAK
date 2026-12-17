@@ -505,13 +505,22 @@ server or to the phone in advance.
   with `{$z}`, `{$x}` and `{$y}` (or `{$q}`), and no DTD, since it goes to phones as it is. A
   device keeps a map source by its file name, so the catalogue keeps the uploaded name when it is
   plain (`IGN-Plan.xml`), and a file of the same name replaces the old one, on the phones too.
+- **The catalogue is sorted by area.** An administrator who adds maps says which area they cover:
+  the world, a continent or a country. The catalogue, the suggested sources, the maps of a team or
+  of an event and the dialog that picks them list the maps under the name of their area, the world
+  first. The area of a map can be changed afterwards (its next checks look there), and a map
+  added before 1.15 whose area could not be told from its provider is listed under *Area to be
+  specified*. An area is a region code of Unicode's CLDR (`001` the world, `150` Europe, `FR`
+  France; `teamtak_core::regions`). The browser names the countries in the reader's language.
 - **A team's leaders add sources of their own** from the team page, the same way (a file or a
   zip). Only their team sees them; they go on the team's channel at once, and the leaders can also
-  pick them for an event their team hosts. The administrators see them in the catalogue, with the
-  team's name, and can remove them.
+  pick them for an event their team hosts. They have no area: they are listed apart, as the team's
+  own. The administrators see them in a list of their own, below the catalogue, with the team's
+  name, and can remove them.
 - **Every source is checked before anyone gets it.** Besides reading the file, TeamTAK fetches
   one of its tiles, the way a phone would: the lowest zoom level the source offers, then a few
-  levels deeper, over France, the equator and New York, until one comes back as an image (PNG,
+  levels deeper, in the area it covers (the capital of a country: a national map has no tile
+  elsewhere), then over France, the equator and New York, until one comes back as an image (PNG,
   JPEG, GIF or WebP). A source with no such tile is refused, with what the provider answered.
   The fetch goes to public addresses only: a name or address that leads to a private, local or
   reserved network (the stack's own services among them) is refused, even after a redirect.
@@ -521,11 +530,12 @@ server or to the phone in advance.
   once. A check runs from the server: a provider that answers the server differently from the
   phones (a blocked address range, a key bound to an app) gives a different result.
 - **What each provider allows** is shown next to each source, as far as TeamTAK knows it: open
-  data (IGN's Géoplateforme), light use without mass downloads (OpenTopoMap, a volunteer server),
-  no offline use (OpenStreetMap's own tile servers, whose policy also wants an attribution on the
-  map, which ATAK does not show), restricted (Google, Bing: their tiles only through their own
-  applications and terms), or unknown. Only the first two kinds are suggested: IGN's plan and
-  aerial photographs, and OpenTopoMap. A restricted source can still be added, by an
+  data (the public services of mapping agencies), light use without mass downloads (OpenTopoMap, a
+  volunteer server; EOX's Sentinel-2 mosaic), no offline use (OpenStreetMap's own tile servers,
+  whose policy also wants an attribution on the map, which ATAK does not show; Belgium's CartoWeb;
+  Esri's World Imagery), restricted (Google, Bing: their tiles only through their own
+  applications and terms), or unknown. Only the first two kinds are suggested
+  ([Suggested maps](#suggested-maps)). A restricted source can still be added, by an
   administrator or by a team's leaders; it is flagged wherever it is picked.
 - **Who picks.** A team's leaders pick the maps of the team's channel, an event's organisers the
   maps of the event (the leaders of the host team, from the catalogue and their team's own
@@ -571,6 +581,42 @@ server or to the phone in advance.
   - Offline maps (MBTiles, SQLite) are not handed out: they are large. Downloading an area for
     offline use from a map source is up to the user, only where its provider allows it, and only
     for an event's zone.
+
+### Suggested maps
+
+Topographic maps and aerial photographs that need neither a key nor an account, and whose terms let
+a server hand their address to a few dozen phones (`SUGGESTIONS` in `crates/core/src/maps.rs`; terms
+read and tiles fetched on 2026-12-17). Their name in ATAK carries the provider's, which most licences
+ask for and which ATAK shows nowhere on the map.
+
+| Area | Topographic map | Aerial photographs |
+|---|---|---|
+| World | OpenTopoMap; TopPlusOpen World (zoom 13) | Sentinel-2 2016 (10 m a pixel) |
+| Europe | TopPlusOpen Europe (zoom 16) | |
+| France | Plan IGN; LiDAR HD relief | IGN |
+| Germany | basemap.de | |
+| Switzerland | swisstopo | SWISSIMAGE |
+| Austria | basemap.at | basemap.at |
+| Spain | IGN MTN | PNOA |
+| Netherlands | BRT | Luchtfoto |
+| Luxembourg | ACT | ACT |
+| Czechia | ČÚZK | ČÚZK |
+| Poland | | GUGiK |
+| United States | USGS Topo (zoom 16) | USGS (zoom 16) |
+| Argentina | IGN (zoom 13) | |
+| Japan | GSI | GSI |
+
+Looked at and left out: precise photographs of the whole world (none is open: Google, Bing and Esri
+restrict theirs, and Sentinel-2 mosaics after 2016 are for non-commercial use); CyclOSM and the other
+servers of OpenStreetMap France (public, non-profit sites only, attribution on the map); Belgium's
+CartoWeb (non-commercial, no copies); Norway (the present service closes on 13 April 2027, a new one
+opens in January); Canada (the base map without names); Finland and New Zealand (a key). An
+administrator can still add one of them by hand, where its terms are met. To check every suggestion
+against its provider:
+
+```bash
+cargo test -p teamtak-core suggested_map -- --ignored
+```
 
 ## Team files
 

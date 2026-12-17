@@ -4,8 +4,8 @@
 //! The rules (what a map source file must hold, how a source is checked, the device profiles
 //! TAK Server keeps, the terms of the providers) are in `teamtak_core::maps`. Here:
 //!
-//! - the catalogue, for the administrators: upload a map source file or a zip of them, add
-//!   the suggested sources, check one again, remove one;
+//! - the catalogue, for the administrators: upload a map source file or a zip of them, saying
+//!   which zone it covers, add the suggested sources, check one again, remove one;
 //! - the team page: the maps of the team's channel and of its events, which the leaders pick
 //!   from the catalogue and from the team's own sources (they add those themselves), and a
 //!   data package of them for devices that do not take TAK Server's profiles (iTAK). The
@@ -32,6 +32,7 @@ use teamtak_core::maps::{
     CheckError, DesiredProfile, MapSource, SourceError, TileChecker, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, SUGGESTIONS,
 };
 use teamtak_core::policy::{can, Action};
+use teamtak_core::regions::{region, Region, REGIONS};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -76,6 +77,8 @@ pub struct SourceRow {
     /// The team that added it; `None` for the administrators' catalogue.
     pub team_id: Option<Uuid>,
     pub team_name: Option<String>,
+    /// The zone it covers; `None` for a team's, and for one of the catalogue still to be told.
+    pub region: Option<String>,
     pub checked_at: OffsetDateTime,
     pub check_error: Option<String>,
     pub check_status: Option<i32>,
@@ -87,7 +90,7 @@ pub struct SourceRow {
 macro_rules! source_columns {
     () => {
         "s.id, s.file_name, s.name, s.url, s.url_host, s.min_zoom, s.max_zoom, s.tile_type, s.team_id, o.name AS team_name,
-         s.checked_at, s.check_error, s.check_status, s.broken, s.updated_at"
+         s.region, s.checked_at, s.check_error, s.check_status, s.broken, s.updated_at"
     };
 }
 
@@ -112,6 +115,7 @@ fn source_view(source: &SourceRow) -> Value {
         "tile_type": source.tile_type,
         "team_id": source.team_id,
         "team_name": source.team_name,
+        "region": source.region,
         "checked_at": rfc3339(source.checked_at),
         // Why the latest check failed, even when the source is not held back yet.
         "problem": problem,
@@ -152,18 +156,25 @@ async fn source_by_id(db: &PgPool, id: Uuid) -> sqlx::Result<Option<SourceRow>> 
     sqlx::query_as(concat!("SELECT ", source_columns!(), source_from!(), " WHERE s.id = $1")).bind(id).fetch_optional(db).await
 }
 
-/// Who a source belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Who a source belongs to; for the catalogue, with the zone it covers.
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Owner {
-    Catalogue,
+    Catalogue(&'static Region),
     Team(Uuid),
 }
 
 impl Owner {
     fn team_id(self) -> Option<Uuid> {
         match self {
-            Owner::Catalogue => None,
+            Owner::Catalogue(_) => None,
             Owner::Team(id) => Some(id),
+        }
+    }
+
+    fn region(self) -> Option<&'static Region> {
+        match self {
+            Owner::Catalogue(region) => Some(region),
+            Owner::Team(_) => None,
         }
     }
 }
@@ -210,8 +221,8 @@ fn rejected(file: &str, problem: Problem) -> (Value, Outcome) {
 }
 
 /// Checks a source, within [`CHECK_BUDGET`].
-async fn check(checker: &TileChecker, source: &MapSource) -> Result<(), CheckError> {
-    tokio::time::timeout(CHECK_BUDGET, checker.check(source)).await.unwrap_or(Err(CheckError::Unreachable))
+async fn check(checker: &TileChecker, source: &MapSource, region: Option<&Region>) -> Result<(), CheckError> {
+    tokio::time::timeout(CHECK_BUDGET, checker.check(source, region)).await.unwrap_or(Err(CheckError::Unreachable))
 }
 
 /// A file name no other owner's source has: the one asked for, or the same with `-2`, `-3`…
@@ -239,7 +250,7 @@ async fn store_source(state: &SharedState, by: &Account, owner: Owner, team: Opt
         Ok(parsed) => parsed,
         Err(e) => return Ok(rejected(uploaded_name, Problem::File(e))),
     };
-    if let Err(e) = check(&state.map_checker, &parsed).await {
+    if let Err(e) = check(&state.map_checker, &parsed, owner.region()).await {
         tracing::info!(file = uploaded_name, host = %parsed.host, problem = e.code(), "map source refused: it does not work");
         return Ok(rejected(uploaded_name, Problem::Check(e)));
     }
@@ -247,19 +258,20 @@ async fn store_source(state: &SharedState, by: &Account, owner: Owner, team: Opt
     // Checked as UTF-8 by the parser; a byte-order mark is dropped.
     let content = String::from_utf8_lossy(data).trim_start_matches('\u{feff}').to_string();
     let mut tx = state.db.begin().await?;
-    let existing: Option<(Uuid, String, Option<Uuid>)> =
-        sqlx::query_as("SELECT id, content, team_id FROM map_sources WHERE lower(file_name) = lower($1) FOR UPDATE")
+    let region = owner.region().map(|r| r.code);
+    let existing: Option<(Uuid, String, Option<Uuid>, Option<String>)> =
+        sqlx::query_as("SELECT id, content, team_id, region FROM map_sources WHERE lower(file_name) = lower($1) FOR UPDATE")
             .bind(&wanted)
             .fetch_optional(&mut *tx)
             .await?;
-    let mine = existing.as_ref().filter(|(_, _, team)| *team == owner.team_id());
+    let mine = existing.as_ref().filter(|(_, _, team, _)| *team == owner.team_id());
     let (id, file_name, outcome) = match (mine, &existing) {
-        (Some((id, old, _)), _) if *old == content => (*id, wanted.clone(), Outcome::Unchanged),
-        (Some((id, _, _)), _) => {
+        (Some((id, old, _, zone)), _) if *old == content && zone.as_deref() == region => (*id, wanted.clone(), Outcome::Unchanged),
+        (Some((id, ..)), _) => {
             sqlx::query(
                 "UPDATE map_sources SET name = $2, content = $3, url = $4, url_host = $5, min_zoom = $6, max_zoom = $7,
                         tile_type = $8, checked_at = now(), check_failures = 0, check_error = NULL, check_status = NULL,
-                        broken = false, updated_at = now()
+                        broken = false, region = $9, updated_at = now()
                   WHERE id = $1",
             )
             .bind(id)
@@ -270,12 +282,13 @@ async fn store_source(state: &SharedState, by: &Account, owner: Owner, team: Opt
             .bind(parsed.min_zoom.map(i16::from))
             .bind(parsed.max_zoom.map(i16::from))
             .bind(&parsed.tile_type)
+            .bind(region)
             .execute(&mut *tx)
             .await?;
             (*id, wanted.clone(), Outcome::Updated)
         }
         // A team uploads a file the catalogue has as it is.
-        (None, Some((id, old, None))) if owner != Owner::Catalogue && *old == content => (*id, wanted.clone(), Outcome::Unchanged),
+        (None, Some((id, old, None, _))) if owner.team_id().is_some() && *old == content => (*id, wanted.clone(), Outcome::Unchanged),
         (None, _) => {
             let (count,): (i64,) = sqlx::query_as("SELECT count(*) FROM map_sources").fetch_one(&mut *tx).await?;
             if count >= MAX_SOURCES {
@@ -284,8 +297,8 @@ async fn store_source(state: &SharedState, by: &Account, owner: Owner, team: Opt
             let file_name = free_file_name(&mut tx, &wanted).await?;
             let id = Uuid::new_v4();
             sqlx::query(
-                "INSERT INTO map_sources (id, file_name, name, content, url, url_host, min_zoom, max_zoom, tile_type, team_id, created_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                "INSERT INTO map_sources (id, file_name, name, content, url, url_host, min_zoom, max_zoom, tile_type, team_id, created_by, region)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             )
             .bind(id)
             .bind(&file_name)
@@ -298,6 +311,7 @@ async fn store_source(state: &SharedState, by: &Account, owner: Owner, team: Opt
             .bind(&parsed.tile_type)
             .bind(owner.team_id())
             .bind(by.id)
+            .bind(region)
             .execute(&mut *tx)
             .await?;
             (id, file_name, Outcome::Added)
@@ -382,7 +396,7 @@ fn decode(body: &UploadBody) -> ApiResult<Vec<u8>> {
 }
 
 /// `GET /api/admin/map-sources`: every source, the catalogue's and the teams', how many teams
-/// and events use each, and the suggested sources.
+/// and events use each, the suggested sources, and the zones a source can be given.
 pub async fn admin_catalogue(State(state): State<SharedState>, AdminAccount(account): AdminAccount) -> ApiResult<Json<Value>> {
     account.require_platform(Action::ManageMapCatalogue)?;
     let sources = sources_in(&state.db, Scope::All).await?;
@@ -413,6 +427,7 @@ pub async fn admin_catalogue(State(state): State<SharedState>, AdminAccount(acco
             let host = s.url.split('/').nth(2).unwrap_or_default();
             json!({
                 "key": s.key,
+                "region": s.region,
                 "name": s.name,
                 "file_name": s.file_name,
                 "host": host,
@@ -424,22 +439,32 @@ pub async fn admin_catalogue(State(state): State<SharedState>, AdminAccount(acco
     Ok(Json(json!({
         "sources": views,
         "suggestions": suggestions,
+        "regions": REGIONS.iter().map(|r| r.code).collect::<Vec<_>>(),
         "limits": { "upload_bytes": MAX_UPLOAD_BYTES, "files": MAX_UPLOAD_FILES, "per_channel": MAX_MAPS_PER_CHANNEL },
     })))
 }
 
+#[derive(Deserialize)]
+pub struct CatalogueUploadBody {
+    #[serde(flatten)]
+    file: UploadBody,
+    /// The zone its maps cover ([`teamtak_core::regions`]).
+    region: String,
+}
+
 /// `POST /api/admin/map-sources`: one file, a map source or a zip of them (an ATAK data
-/// package of map sources works as it is), for the catalogue. Each map source that is read
+/// package of map sources works as it is), for the catalogue, and the zone its maps cover. Each map source that is read
 /// and works is added, or replaces the catalogue's one with the same file name; the others
 /// are reported and skipped.
 pub async fn upload(
     State(state): State<SharedState>,
     AdminAccount(account): AdminAccount,
-    Json(body): Json<UploadBody>,
+    Json(body): Json<CatalogueUploadBody>,
 ) -> ApiResult<Json<Value>> {
     account.require_platform(Action::ManageMapCatalogue)?;
-    let data = decode(&body)?;
-    let results = store_upload(&state, &account, Owner::Catalogue, None, &body.name, &data).await?;
+    let region = region(&body.region).ok_or(ApiError::InvalidInput)?;
+    let data = decode(&body.file)?;
+    let results = store_upload(&state, &account, Owner::Catalogue(region), None, &body.file.name, &data).await?;
     // A new source is in no channel yet; a replaced one may be in several.
     let replaced = results.iter().any(|(_, outcome)| *outcome == Outcome::Updated);
     let synced = !replaced || apply_change(&state).await;
@@ -461,10 +486,36 @@ pub async fn add_suggestions(
     let mut results = Vec::new();
     for key in &body.keys {
         let suggestion = SUGGESTIONS.iter().find(|s| s.key == key).ok_or(ApiError::InvalidInput)?;
-        let (view, _) = store_source(&state, &account, Owner::Catalogue, None, suggestion.file_name, suggestion.xml().as_bytes()).await?;
+        let region = region(suggestion.region).ok_or(ApiError::Internal)?;
+        let (view, _) = store_source(&state, &account, Owner::Catalogue(region), None, suggestion.file_name, suggestion.xml().as_bytes()).await?;
         results.push(view);
     }
     Ok(Json(json!({ "results": results })))
+}
+
+#[derive(Deserialize)]
+pub struct RegionBody {
+    region: String,
+}
+
+/// `PUT /api/admin/map-sources/{id}/region`: the zone a source of the catalogue covers. Nothing
+/// changes on the devices.
+pub async fn set_region(
+    State(state): State<SharedState>,
+    AdminAccount(account): AdminAccount,
+    Path(id): Path<Uuid>,
+    Json(body): Json<RegionBody>,
+) -> ApiResult<Json<Value>> {
+    account.require_platform(Action::ManageMapCatalogue)?;
+    let region = region(&body.region).ok_or(ApiError::InvalidInput)?;
+    let source = source_by_id(&state.db, id).await?.filter(|s| s.team_id.is_none()).ok_or(ApiError::NotFound)?;
+    if source.region.as_deref() != Some(region.code) {
+        sqlx::query("UPDATE map_sources SET region = $2, updated_at = now() WHERE id = $1").bind(id).bind(region.code).execute(&state.db).await?;
+        let details = Details::new().text(Detail::File, &source.file_name);
+        audit::record(&state.db, audit::Actor::Account(&account), AuditAction::MapSourceUpdated, Target::object(&source.name), details).await;
+    }
+    let source = source_by_id(&state.db, id).await?.ok_or(ApiError::NotFound)?;
+    Ok(Json(source_view(&source)))
 }
 
 /// Removes a source from TeamTAK and from every channel. Devices that have it keep it: a
@@ -585,19 +636,20 @@ struct Stored {
     check_failures: i32,
     team_id: Option<Uuid>,
     team_name: Option<String>,
+    region: Option<String>,
 }
 
 async fn check_stored(state: &SharedState, id: Uuid, by: audit::Actor<'_>) -> ApiResult<bool> {
     let row: Option<Stored> = sqlx::query_as(
-        "SELECT s.content, s.name, s.file_name, s.check_failures, s.team_id, o.name AS team_name
+        "SELECT s.content, s.name, s.file_name, s.check_failures, s.team_id, o.name AS team_name, s.region
            FROM map_sources s LEFT JOIN teams o ON o.id = s.team_id WHERE s.id = $1",
     )
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
-    let Stored { content, name, file_name, check_failures: failures, team_id, team_name } = row.ok_or(ApiError::NotFound)?;
+    let Stored { content, name, file_name, check_failures: failures, team_id, team_name, region: zone } = row.ok_or(ApiError::NotFound)?;
     let result = match parse_map_source(content.as_bytes()) {
-        Ok(source) => check(&state.map_checker, &source).await,
+        Ok(source) => check(&state.map_checker, &source, zone.as_deref().and_then(region)).await,
         Err(_) => Err(CheckError::UnsupportedUrl),
     };
     let (broken, changed) = record_check(&state.db, id, failures, result).await?;
@@ -945,6 +997,9 @@ mod tests {
             }
             for outcome in ["added", "updated", "unchanged", "rejected"] {
                 assert!(ui.pointer(&format!("/maps/outcome/{outcome}")).is_some(), "{language}: maps.outcome.{outcome}");
+            }
+            for r in REGIONS.iter().filter(|r| r.code.starts_with(|c: char| c.is_ascii_digit())) {
+                assert!(ui.pointer(&format!("/maps/region/names/{}", r.code)).is_some(), "{language}: maps.region.names.{}", r.code);
             }
             for s in SUGGESTIONS {
                 assert!(ui.pointer(&format!("/maps/suggestion/{}", s.key)).is_some(), "{language}: maps.suggestion.{}", s.key);
